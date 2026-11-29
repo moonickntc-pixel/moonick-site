@@ -246,6 +246,13 @@ html[data-school] .slider {
   font-size: 15px;
   grid-template-columns: 52px 1fr 58px;
 }
+html[data-school] .slider.tempo-row {
+  grid-template-columns: 52px 1fr 58px auto;
+}
+html[data-school] .tap-btn {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--player-text);
+}
 html[data-school] .slider input[type="range"] { accent-color: var(--accent); }
 html[data-school] #tempoNum {
   color: var(--player-text);
@@ -443,6 +450,9 @@ html[data-school] .close-measure { color: var(--accent-press); }
   html[data-school] .slider {
     font-size: 12px;
     grid-template-columns: 28px minmax(0, 1fr) 34px;
+  }
+  html[data-school] .slider.tempo-row {
+    grid-template-columns: 28px minmax(0, 1fr) 34px auto;
   }
   html[data-school] #tempoNum { font-size: 15px; width: 34px; }
   html[data-school] #sheetWrap {

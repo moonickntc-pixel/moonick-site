@@ -147,12 +147,13 @@ export function groupSize(division, top, bottom) {
 
 /** Smallest usable width of one grid cell, in px. Denser grids need a slightly smaller floor so a measure can still fit, but not so small the dots become unusable. */
 export function minCellWidthForCount(perBeat, { narrow = false } = {}) {
-  // Desktop 32nd-note (8 cells/beat) measures used to wrap two-across at 1440
-  // and shrink dots to ~18px. Prefer a wider floor so a shared row only happens
-  // when both measures can keep readable dots; otherwise stay one per row.
-  if (perBeat >= 24) return narrow ? 10 : 18;
-  if (perBeat >= 12) return narrow ? 12 : 20;
-  if (perBeat >= 8) return narrow ? 14 : 22;
+  // Desktop 32nd-note (8 cells/beat) measures must stay one-per-row unless
+  // every cell can keep a normal size (~32px, the single-column size at
+  // 1280) AND both columns fully fit in the real container. A 22px floor
+  // still allowed two cramped ~25px columns from about 1792px up.
+  if (perBeat >= 24) return narrow ? 10 : 22;
+  if (perBeat >= 12) return narrow ? 12 : 28;
+  if (perBeat >= 8) return narrow ? 14 : 32;
   if (perBeat >= 4) return narrow ? 16 : 18;
   return narrow ? 22 : 28;
 }

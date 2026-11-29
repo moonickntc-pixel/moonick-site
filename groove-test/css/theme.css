@@ -244,16 +244,17 @@ html[data-school] #loopBtn.on {
 html[data-school] .slider {
   color: var(--player-text);
   font-size: 15px;
-  grid-template-columns: 52px 1fr 58px;
+  grid-template-columns: 52px minmax(0, 1fr) 58px;
+  min-width: 0;
 }
 html[data-school] .slider.tempo-row {
-  grid-template-columns: 52px 1fr 58px auto;
+  grid-template-columns: 52px minmax(0, 1fr) 58px auto;
 }
 html[data-school] .tap-btn {
   background: rgba(255, 255, 255, 0.16);
   color: var(--player-text);
 }
-html[data-school] .slider input[type="range"] { accent-color: var(--accent); }
+html[data-school] .slider input[type="range"] { accent-color: var(--accent); min-width: 0; width: 100%; }
 html[data-school] #tempoNum {
   color: var(--player-text);
   background: transparent;
@@ -266,12 +267,23 @@ html[data-school] #stage {
 html[data-school] .paper { background: var(--paper); color: var(--ink); }
 html[data-school] #sheetWrap {
   margin: 6px 6px 0;
+  width: auto;
+  max-width: none;
+  box-sizing: border-box;
   border-radius: 18px 18px 0 0;
   box-shadow: 0 10px 28px rgba(36, 49, 43, 0.08);
 }
-html[data-school] #meta { margin: 0 6px; }
+html[data-school] #meta {
+  margin: 0 6px;
+  width: auto;
+  max-width: none;
+  box-sizing: border-box;
+}
 html[data-school] #grid {
   margin: 0 6px 4px;
+  width: auto;
+  max-width: none;
+  box-sizing: border-box;
   border-radius: 0 0 20px 20px;
   box-shadow: 0 12px 24px rgba(36, 49, 43, 0.06);
 }

@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261129u";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261129u";
+import * as M from "./model.js?v=20261130t";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130t";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -340,6 +340,26 @@ function wrapOptions() {
   };
 }
 
+function gridAvailableWidth(grid, opts) {
+  // Always prefer the grid's real content box. The old fallback used
+  // innerWidth - 74, but the themed rail is 84px and the card has margins
+  // and padding, so the script could think two columns fit when they do not.
+  if (grid.clientWidth > 0) return grid.clientWidth;
+  const root = getComputedStyle(document.documentElement);
+  const rail = opts.narrow ? 0 : (parseFloat(root.getPropertyValue("--rail")) || 84);
+  return Math.max(0, window.innerWidth - rail - 32);
+}
+
+function applyWrapVars(grid, layout, plusW) {
+  state.mpr = layout.mpr;
+  grid.dataset.mpr = String(layout.mpr);
+  grid.style.setProperty("--mpr", String(layout.mpr));
+  grid.style.setProperty("--grid-plus", `${plusW}px`);
+  grid.style.setProperty("--measure-min", `${layout.measure}px`);
+  grid.style.setProperty("--cell-min", `${layout.cell}px`);
+  grid.style.setProperty("--group-gap", `${layout.gap}px`);
+}
+
 /** Decide how many measures share a row, and set CSS so they wrap instead of shrinking to unusable dots. */
 function applyGridWrap() {
   const grid = $("grid");
@@ -348,15 +368,19 @@ function applyGridWrap() {
   const opts = wrapOptions();
   const plus = grid.querySelector(".add-measure");
   const plusW = plus ? Math.ceil(plus.getBoundingClientRect().width) + 8 : opts.plusWidth;
-  const available = grid.clientWidth || Math.max(0, window.innerWidth - (opts.narrow ? 0 : 74));
-  const layout = M.wrapLayout(g, available, { ...opts, plusWidth: plusW });
-  state.mpr = layout.mpr;
-  grid.dataset.mpr = String(layout.mpr);
-  grid.style.setProperty("--mpr", String(layout.mpr));
-  grid.style.setProperty("--grid-plus", `${plusW}px`);
-  grid.style.setProperty("--measure-min", `${layout.measure}px`);
-  grid.style.setProperty("--cell-min", `${layout.cell}px`);
-  grid.style.setProperty("--group-gap", `${layout.gap}px`);
+  const available = gridAvailableWidth(grid, opts);
+  let layout = M.wrapLayout(g, available, { ...opts, plusWidth: plusW });
+  applyWrapVars(grid, layout, plusW);
+  // Safety: if the chosen row is still wider than the container, drop to one column.
+  if (layout.mpr > 1) {
+    const row = grid.querySelector(".measures");
+    const box = (row && row.clientWidth > 0 ? row.clientWidth : available - plusW);
+    const need = layout.mpr * layout.measure + (layout.mpr - 1) * (layout.gap || 6);
+    if ((row && row.scrollWidth > row.clientWidth + 1) || need > box + 1) {
+      layout = M.wrapLayout(g, Math.min(available, layout.measure + plusW), { ...opts, plusWidth: plusW });
+      applyWrapVars(grid, layout, plusW);
+    }
+  }
   return layout.mpr;
 }
 
@@ -544,7 +568,9 @@ function renderNotation() {
         // Dense 12/24 grids used to force one bar per system, which for 6 bars
         // of 混合 24 ate the viewport and left the wrapping grid with no room.
         // Prefer at most about two systems so the grid can sit underneath.
-        preferredMeasuresPerLine: narrow ? 1 : (g.division >= 24 ? Math.max(2, Math.ceil(g.measures / 2)) : g.measures),
+        // 32nd-note bars overflow a 2-bar system and get clipped; keep one bar
+        // per staff line so the whole measure stays on screen.
+        preferredMeasuresPerLine: narrow ? 1 : (g.division >= 24 ? 1 : g.measures),
       },
       selectionColor: "#bdebdd",
     });
@@ -790,20 +816,28 @@ function revealStaffTop(svg) {
   const view = svg.viewBox.baseVal;
   let minY = Infinity;
   let maxY = -Infinity;
+  let minX = Infinity;
+  let maxX = -Infinity;
   svg.querySelectorAll(".abcjs-staff, .abcjs-note, .abcjs-clef, .abcjs-time-signature, .abcjs-tempo, .abcjs-beam, .abcjs-ledger, .abcjs-decoration, .rs-mark, text").forEach((el) => {
     let box;
     try { box = el.getBBox(); } catch { return; }
     if (!box || (!box.width && !box.height)) return;
     minY = Math.min(minY, box.y);
     maxY = Math.max(maxY, box.y + box.height);
+    minX = Math.min(minX, box.x);
+    maxX = Math.max(maxX, box.x + box.width);
   });
   if (!(minY < maxY) || !view.width) return;
   const padTop = window.innerWidth <= 600 ? 3 : 4;
   const padBottom = window.innerWidth <= 600 ? 5 : 6;
+  const padX = 2;
   const nextY = minY - padTop;
   const nextH = maxY - minY + padTop + padBottom;
-  const nextW = view.width;
-  svg.setAttribute("viewBox", `${view.x} ${nextY} ${nextW} ${nextH}`);
+  const inkLeft = Number.isFinite(minX) ? Math.min(view.x, minX - padX) : view.x;
+  const inkRight = Number.isFinite(maxX) ? Math.max(view.x + view.width, maxX + padX) : view.x + view.width;
+  const nextW = Math.max(view.width, inkRight - inkLeft);
+  const nextX = inkLeft;
+  svg.setAttribute("viewBox", `${nextX} ${nextY} ${nextW} ${nextH}`);
   svg.setAttribute("preserveAspectRatio", "xMinYMin meet");
   const narrow = window.innerWidth <= 520;
   // Phone keeps the engraving zoom and scrolls sideways. Desktop fits the

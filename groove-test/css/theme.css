@@ -297,9 +297,16 @@ html[data-school] .lyric-spacer {
 }
 html[data-school] #legendBtn,
 html[data-school] .abc-actions button,
-html[data-school] .modal button.primary {
+html[data-school] .modal button.primary,
+html[data-school] .lyric-paste-main,
+html[data-school] .lyric-paste-btn {
   background: var(--accent);
   color: var(--accent-text);
+}
+html[data-school] #legendBtn,
+html[data-school] .abc-actions button,
+html[data-school] .modal button.primary,
+html[data-school] .lyric-paste-main {
   min-height: 44px;
   font-size: 16px;
 }

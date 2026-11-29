@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261123t";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261123t";
+import * as M from "./model.js?v=20261129t";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261129t";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -63,15 +63,17 @@ const $ = (id) => document.getElementById(id);
 const menu = $("menu");
 const popover = $("popover");
 const modal = $("modal");
+let lastLyricMeasure = 0;
+let lastLyricAlign = "kick";
 
-function toast(text) {
+function toast(text, ms = 2400) {
   const el = $("toast");
   el.textContent = text;
   el.hidden = false;
   clearTimeout(toast._t);
   toast._t = setTimeout(() => {
     el.hidden = true;
-  }, 2400);
+  }, ms);
 }
 
 function commit(next, { history = true } = {}) {
@@ -261,9 +263,13 @@ function paintGrid() {
         ? "混合 24：每拍 24 點。藍線是六連音（每 4 點），金線是八連音（每 3 點）。16 分音符每 6 點，8 分三連音每 8 點。"
         : "";
   let html = mixNote ? `<p class="mix-key">${mixNote}</p>` : "";
+  html += `<div class="lyric-paste-bar">
+      <button type="button" class="lyric-paste-main" data-action="paste-lyrics" aria-label="貼整句歌詞，自動對到拍點">貼整句歌詞</button>
+      <span class="lyric-paste-hint">貼上整句或整段，自動對到大鼓拍點。一個中文字對一下，空格和標點會略過；也可改對小鼓或每個格子。</span>
+    </div>`;
   html += '<div class="editor-row"><div class="measures">';
   for (let m = 0; m < g.measures; m++) {
-    const labels = [`<div class="lyric-spacer">歌詞</div>`, `<div class="beat-spacer"></div>`];
+    const labels = [`<div class="lyric-spacer">歌詞<button type="button" class="lyric-paste-btn" data-action="paste-lyrics" data-m="${m}" title="從第 ${m + 1} 小節貼上整句歌詞">貼整句</button></div>`, `<div class="beat-spacer"></div>`];
     if (showStick) labels.push(`<button type="button" class="stick-label" data-label="sticking" data-m="${m}">Stickings</button>`);
     for (const [inst, name, shown] of rows) {
       const muted = g.mute[inst][m] ? " muted" : "";
@@ -319,7 +325,7 @@ function paintGrid() {
   if (g.measures < M.MAX_MEASURES) {
     html += '<button type="button" class="add-measure" data-action="add-measure" aria-label="Add measure">+</button>';
   }
-  html += `</div><p class="hint">點格子寫音符。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞。混合 12、混合 24 還是整首共用的密格子。</p>`;
+  html += `</div><p class="hint">點格子寫音符。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12、混合 24 還是整首共用的密格子。</p>`;
   $("grid").innerHTML = html;
   requestAnimationFrame(fitWritingArea);
 }
@@ -1344,7 +1350,7 @@ function openHelp(which) {
       <li><b>Right-click</b> the <b>Hi-hat</b> name (long-press on a phone) for a fill menu: pick a cymbal-row sound (Hi-hat, Ride, Ride Bell, Crash, Cow Bell, Stacker, and the other voices in the cell menu) and a pattern (4ths, 8ths, 16ths, downbeats, upbeats, all on, clear), or a one-tap combo such as Ride on the beat and Bell on the &amp;s, for this bar or every bar. Pattern fills keep notes that are not in the pattern; only Clear wipes the row.</li>
       <li><b>Beat numbers</b> above the grid (1, 2, 3, 4) open a small menu to set just that beat to 8ths, 16ths, 8th triplets (3連音), sextuplets (6連音), or 32nds (8連音). Other beats keep the global grid. 還原 puts that beat back. Changing the left-hand global grid (1/8, 1/16, triplets, MIX) clears all per-beat settings. Undo restores them.</li>
       <li><b>MIX 12</b> is 12 dots per beat, so 16ths and 8th triplets can share a bar. <b>MIX 24</b> is 24 dots per beat, so sextuplets (六連音, every 4th dot) and octuplets (八連音, every 3rd dot) can share a bar. Prefer a normal 8th or 16th grid plus per-beat 連音 when only a fill needs them.</li>
-      <li><b>Words</b> sit on each timing point. Click the box and type English or Traditional Chinese. The syllable prints above that note and travels with the share link.</li>
+      <li><b>歌詞</b>可以打在每一格上方，也會出現在五線譜上，並跟著分享連結走。按「貼整句歌詞」可一次貼上整句或整段：預設一個中文字對一下大鼓，空格和標點會略過，英文單字算一個，跨小節自動往下填。也可改對小鼓或每個格子。對齊後若要改回來，按「復原」。</li>
       <li><b>Stickings</b> can be Off, Right, Left, R/L, or Count. Count prints the syllable (1 e &amp; a). The measure menu also offers paradiddle, double paradiddle, and paradiddle-diddle when those patterns fit the grid.</li>
       <li><b>Metronome</b> options: solo, count-in, auto speed up, and an offset click that moves the strong beat to the e, &amp;, or a, or rotates each loop.</li>
       <li><b>Swing</b> delays the upbeats in playback only. 33% is a triplet shuffle. 50% is a dotted-eighth and sixteenth. The printed chart stays straight. Tuplet beats (3連音 / 6連音) are not swung.</li>
@@ -1397,6 +1403,115 @@ async function downloadPng() {
   ctx.drawImage(img, 0, 0);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   downloadBlob(`${fileStem()}.png`, blob);
+}
+
+
+function lyricAlignLabel(align) {
+  if (align === "snare") return "小鼓";
+  if (align === "all") return "格子";
+  return "大鼓";
+}
+
+function defaultPasteMeasure(el) {
+  if (el && el.dataset && el.dataset.m != null && el.dataset.m !== "") {
+    const m = Number(el.dataset.m);
+    if (Number.isInteger(m) && m >= 0 && m < state.groove.measures) return m;
+  }
+  return Math.max(0, Math.min(state.groove.measures - 1, lastLyricMeasure || 0));
+}
+
+function openLyricPaste(el) {
+  const g = state.groove;
+  const start = defaultPasteMeasure(el);
+  const options = Array.from({ length: g.measures }, (_, i) => {
+    const selected = i === start ? " selected" : "";
+    return `<option value="${i}"${selected}>第 ${i + 1} 小節</option>`;
+  }).join("");
+  const align = lastLyricAlign === "snare" || lastLyricAlign === "all" ? lastLyricAlign : "kick";
+  openModal(`
+    <h2>貼整句歌詞</h2>
+    <p>把整句或整段貼進來，會依序對到拍點。空格和標點會自動略過；一個中文字對一下，英文單字算一個，跨小節會自動往下填。</p>
+    <textarea id="lyricPasteText" class="lyric-paste-text" rows="6" placeholder="在這裡貼上歌詞…"></textarea>
+    <div class="lyric-paste-opts">
+      <label>對齊到
+        <select id="lyricPasteAlign">
+          <option value="kick"${align === "kick" ? " selected" : ""}>大鼓（Kick 有打的格子）</option>
+          <option value="snare"${align === "snare" ? " selected" : ""}>小鼓（Snare 有打的格子）</option>
+          <option value="all"${align === "all" ? " selected" : ""}>每個格子</option>
+        </select>
+      </label>
+      <label>從哪一小節開始
+        <select id="lyricPasteStart">${options}</select>
+      </label>
+    </div>
+    <p id="lyricPastePreview" class="lyric-paste-preview"></p>
+    <div class="modal-actions">
+      <button type="button" class="ghost" data-action="close-modal">取消</button>
+      <button type="button" class="primary" data-action="lyric-paste-apply">對齊到拍點</button>
+    </div>`);
+  const text = $("lyricPasteText");
+  const preview = () => updateLyricPastePreview();
+  text.addEventListener("input", preview);
+  $("lyricPasteAlign").addEventListener("change", preview);
+  $("lyricPasteStart").addEventListener("change", preview);
+  preview();
+  setTimeout(() => text.focus(), 0);
+}
+
+function lyricPasteSettings() {
+  const alignEl = $("lyricPasteAlign");
+  const startEl = $("lyricPasteStart");
+  const textEl = $("lyricPasteText");
+  const align = alignEl ? alignEl.value : "kick";
+  const startMeasure = startEl ? Number(startEl.value) : 0;
+  const text = textEl ? textEl.value : "";
+  return { align, startMeasure, text };
+}
+
+function updateLyricPastePreview() {
+  const box = $("lyricPastePreview");
+  if (!box) return;
+  const { align, startMeasure, text } = lyricPasteSettings();
+  const tokens = M.tokenizeLyrics(text);
+  const slots = M.lyricAlignSlots(state.groove, { align, startMeasure });
+  const where = `從第 ${startMeasure + 1} 小節起`;
+  const target = lyricAlignLabel(align);
+  if (!tokens.length) {
+    box.textContent = `${where}有 ${slots.length} 個${target}拍點。貼上歌詞後就可以對齊。`;
+    return;
+  }
+  if (!slots.length) {
+    box.textContent = `${where}沒有可對齊的${target}拍點。請改對齊方式、換起始小節，或先打上${target}。`;
+    return;
+  }
+  if (tokens.length <= slots.length) {
+    box.textContent = `這段有 ${tokens.length} 個字，${where}有 ${slots.length} 個${target}拍點，可以全部放完。`;
+    return;
+  }
+  box.textContent = `這段有 ${tokens.length} 個字，${where}只有 ${slots.length} 個${target}拍點，會剩 ${tokens.length - slots.length} 個字沒放。`;
+}
+
+function applyLyricPaste() {
+  const { align, startMeasure, text } = lyricPasteSettings();
+  lastLyricAlign = align === "snare" || align === "all" ? align : "kick";
+  lastLyricMeasure = startMeasure;
+  if (!M.tokenizeLyrics(text).length) {
+    toast("請先貼上歌詞");
+    return;
+  }
+  const result = M.alignPastedLyrics(state.groove, text, { align, startMeasure });
+  if (!result.slots.length) {
+    toast(`從第 ${startMeasure + 1} 小節起沒有可對齊的${lyricAlignLabel(align)}拍點，請改對齊方式或先打上拍點。`, 4000);
+    return;
+  }
+  closeModal();
+  commit(result.groove);
+  if (result.leftover) {
+    const left = result.leftoverTokens.join("");
+    toast(`已對齊 ${result.placed} 個字，還剩 ${result.leftover} 個字沒放：${left}。不對的話按「復原」。`, 6000);
+  } else {
+    toast(`已對齊 ${result.placed} 個字。不對的話按「復原」。`, 4000);
+  }
 }
 
 function handleAction(el, event) {
@@ -1565,6 +1680,8 @@ function handleAction(el, event) {
     downloadBlob(`${fileStem()}.abc`, new Blob([$("abc").value], { type: "text/plain" }));
   } else if (action === "add-measure") commit(M.addMeasure(state.groove));
   else if (action === "close-measure") commit(M.removeMeasure(state.groove, Number(el.dataset.m)));
+  else if (action === "paste-lyrics") openLyricPaste(el);
+  else if (action === "lyric-paste-apply") applyLyricPaste();
   else if (action === "close-modal") closeModal();
   else if (action === "solo") {
     const next = M.cloneGroove(state.groove);
@@ -1844,6 +1961,11 @@ function boot() {
   $("grid").addEventListener("focusin", (event) => {
     if (!event.target.classList || !event.target.classList.contains("lyric")) return;
     if (!lyricBase) lyricBase = M.cloneGroove(state.groove);
+    const index = Number(event.target.dataset.i);
+    if (Number.isInteger(index) && index >= 0) {
+      const npm = M.notesPerMeasureOf(state.groove);
+      if (npm > 0) lastLyricMeasure = Math.max(0, Math.min(state.groove.measures - 1, Math.floor(index / npm)));
+    }
   });
   $("grid").addEventListener("input", (event) => {
     const input = event.target;
@@ -1978,6 +2100,17 @@ function boot() {
     else if (event.ctrlKey || event.metaKey) setCell(cell.dataset.inst, Number(cell.dataset.i), "on");
   });
 
+  const tapBtn = $("tapBtn");
+  if (tapBtn) {
+    tapBtn.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      tapTempo();
+    });
+    // 鍵盤（Enter）操作時 click 的 detail 是 0；滑鼠／觸控已由 pointerdown 處理。
+    tapBtn.addEventListener("click", (event) => {
+      if (event.detail === 0) tapTempo();
+    });
+  }
   $("tempo").addEventListener("input", () => {
     setTempo(Number($("tempo").value));
     $("tempoNum").value = state.groove.tempo;
@@ -2106,6 +2239,23 @@ function retimeSoon() {
     retimeFrame = 0;
     transport.retime();
   });
+}
+
+// Tap 測速度：連點，用最近 4 個間隔取平均；超過 2 秒沒點就重來。
+const TAP_RESET_MS = 2000;
+const TAP_MAX_INTERVALS = 4;
+let tapTimes = [];
+function tapTempo(now = performance.now()) {
+  if (tapTimes.length && now - tapTimes[tapTimes.length - 1] > TAP_RESET_MS) tapTimes = [];
+  tapTimes.push(now);
+  if (tapTimes.length > TAP_MAX_INTERVALS + 1) tapTimes.shift();
+  if (tapTimes.length < 2) return null;
+  const avg = (tapTimes[tapTimes.length - 1] - tapTimes[0]) / (tapTimes.length - 1);
+  const bpm = Math.round(Math.min(M.MAX_TEMPO, Math.max(M.MIN_TEMPO, 60000 / avg)));
+  setTempo(bpm);
+  $("tempo").value = state.groove.tempo;
+  $("tempoNum").value = state.groove.tempo;
+  return bpm;
 }
 
 function setTempo(value) {

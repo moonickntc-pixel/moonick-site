@@ -1225,6 +1225,96 @@ export function lyricsFromParam(value, length) {
   return out;
 }
 
+/** Split pasted lyrics: one CJK character per token, one English/number word per token. Spaces and punctuation are skipped. */
+export function tokenizeLyrics(text) {
+  const tokens = [];
+  const chars = [...String(text || "")];
+  for (let i = 0; i < chars.length; ) {
+    const ch = chars[i];
+    if (isLyricSkip(ch)) {
+      i += 1;
+      continue;
+    }
+    if (isLyricWordChar(ch)) {
+      let word = ch;
+      i += 1;
+      while (i < chars.length && isLyricWordChar(chars[i])) {
+        word += chars[i];
+        i += 1;
+      }
+      while (i < chars.length && isLyricWordJoin(chars[i]) && i + 1 < chars.length && isLyricWordChar(chars[i + 1])) {
+        word += chars[i] + chars[i + 1];
+        i += 2;
+        while (i < chars.length && isLyricWordChar(chars[i])) {
+          word += chars[i];
+          i += 1;
+        }
+      }
+      tokens.push(word.slice(0, 12));
+      continue;
+    }
+    tokens.push(ch);
+    i += 1;
+  }
+  return tokens;
+}
+
+function isLyricSkip(ch) {
+  return /\s/u.test(ch) || /\p{P}/u.test(ch);
+}
+
+function isLyricWordChar(ch) {
+  return /[A-Za-z0-9]/.test(ch);
+}
+
+function isLyricWordJoin(ch) {
+  return ch === "'" || ch === "’" || ch === "-";
+}
+
+/** Visible grid slots to drop lyrics onto, from startMeasure (0-based) onward. align: kick | snare | all */
+export function lyricAlignSlots(g, { align = "kick", startMeasure = 0 } = {}) {
+  const last = Math.max(0, (g.measures || 1) - 1);
+  const start = Math.max(0, Math.min(last, Number(startMeasure) || 0));
+  const slots = [];
+  const mode = align === "snare" || align === "all" ? align : "kick";
+  forEachVisible(g, (idx, m) => {
+    if (m < start) return;
+    if (mode === "all") slots.push(idx);
+    else if (mode === "snare") {
+      if (g.snare && g.snare[idx]) slots.push(idx);
+    } else if (g.kick && g.kick[idx]) slots.push(idx);
+  });
+  return slots;
+}
+
+/** Place tokens onto slots. Later unfilled slots are left as they were. */
+export function applyLyricsToSlots(g, tokens, slots) {
+  const next = cloneGroove(g);
+  if (!Array.isArray(next.lyrics) || next.lyrics.length !== stepCount(next)) {
+    next.lyrics = fill(stepCount(next), "");
+  }
+  const list = Array.isArray(tokens) ? tokens : [];
+  const places = Array.isArray(slots) ? slots : [];
+  const placed = Math.min(list.length, places.length);
+  for (let i = 0; i < placed; i++) {
+    const idx = places[i];
+    if (!Number.isInteger(idx) || idx < 0 || idx >= next.lyrics.length) continue;
+    next.lyrics[idx] = String(list[i] || "").slice(0, 12);
+  }
+  return {
+    groove: next,
+    placed,
+    leftover: Math.max(0, list.length - placed),
+    leftoverTokens: list.slice(placed),
+  };
+}
+
+export function alignPastedLyrics(g, text, { align = "kick", startMeasure = 0 } = {}) {
+  const tokens = tokenizeLyrics(text);
+  const slots = lyricAlignSlots(g, { align, startMeasure });
+  return { ...applyLyricsToSlots(g, tokens, slots), tokens, slots };
+}
+
 function barWrap(flat, npm) {
   let out = "|";
   for (let i = 0; i < flat.length; i += npm) out += flat.slice(i, i + npm) + "|";

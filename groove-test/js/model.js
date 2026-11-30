@@ -184,12 +184,13 @@ export function measureMinWidth(g, { narrow = false, labelWidth, cellWidth } = {
   return labels + widest + gaps * gapW + 8;
 }
 
-/** Visual gap between beat groups, in px. Dense grids use a tighter gap so a measure can still fit. */
+/** Visual gap between beat groups, in px. A small 4–6px separator so each beat is easier to read, without shrinking the click targets. Measure-to-measure CSS gap is kept at least as large (12px). */
 export function groupGapWidth(g, { narrow = false } = {}) {
+  // Dense mixed grids keep a 4px floor so a measure can still fit on a phone.
   const perBeat = notesPerBeat(g.division, g.bottom);
+  if (narrow) return 4;
   if (perBeat >= 24) return 4;
-  if (perBeat >= 12) return 6;
-  return narrow ? 4 : 8;
+  return 6;
 }
 
 /**

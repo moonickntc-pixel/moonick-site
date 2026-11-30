@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261130u";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130u";
+import * as M from "./model.js?v=20261130v";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130v";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -336,7 +336,8 @@ function wrapOptions() {
     narrow,
     plusWidth: narrow ? 36 : 40,
     labelWidth: narrow ? 64 : 72,
-    gap: narrow ? 8 : 6,
+    // Gap between measures (at least the grown beat-gap cap of 12px).
+    gap: 12,
   };
 }
 
@@ -375,7 +376,7 @@ function applyGridWrap() {
   if (layout.mpr > 1) {
     const row = grid.querySelector(".measures");
     const box = (row && row.clientWidth > 0 ? row.clientWidth : available - plusW);
-    const need = layout.mpr * layout.measure + (layout.mpr - 1) * (layout.gap || 6);
+    const need = layout.mpr * layout.measure + (layout.mpr - 1) * (opts.gap || 12);
     if ((row && row.scrollWidth > row.clientWidth + 1) || need > box + 1) {
       layout = M.wrapLayout(g, Math.min(available, layout.measure + plusW), { ...opts, plusWidth: plusW });
       applyWrapVars(grid, layout, plusW);

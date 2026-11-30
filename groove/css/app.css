@@ -256,10 +256,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 #grid { padding: 8px 8px 12px; overflow-x: auto; border-top: 1px solid #eee; flex: 0 0 auto; width: auto; max-width: 100%; min-width: 0; box-sizing: border-box; }
 .editor-row { display: flex; align-items: flex-start; width: 100%; min-width: 0; }
-.measures { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: visible; }
+.measures { display: flex; align-items: stretch; flex-wrap: wrap; gap: 28px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: visible; }
 .measure {
   position: relative;
-  flex: 1 1 calc((100% - var(--grid-plus, 40px)) / var(--mpr, 1) - 8px);
+  flex: 1 1 calc((100% - var(--grid-plus, 40px)) / var(--mpr, 1) - 28px);
   min-width: min(100%, var(--measure-min, min-content));
   max-width: 100%;
 }
@@ -291,6 +291,17 @@ button:disabled { opacity: 0.4; cursor: default; }
   touch-action: manipulation;
 }
 .staff-row { display: flex; align-items: stretch; width: 100%; }
+/* A light rule in the 28px gutter when two or more measures share a row. */
+#grid:not([data-mpr="1"]) .measure + .measure::before {
+  content: "";
+  position: absolute;
+  left: -15px;
+  top: 10%;
+  bottom: 10%;
+  width: 1px;
+  background: #c4c0b6;
+  pointer-events: none;
+}
 .labels { width: 118px; flex: none; display: flex; flex-direction: column; justify-content: flex-start; padding: 0; }
 .labels button {
   border: 0;
@@ -426,7 +437,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .col.pip-both { box-shadow: inset 0 3px 0 #62c04c; }
 #grid[data-density="12"] .col { min-width: var(--cell-min, 22px); }
 #grid[data-density="12"] { --cell-h: 48px; }
-#grid[data-density="12"] .group-gap { width: var(--group-gap, 10px); }
+#grid[data-density="12"] .group-gap { width: var(--group-gap, 20px); flex: none; min-width: var(--group-gap, 20px); }
 #grid[data-density="24"] .col { min-width: var(--cell-min, 18px); }
 #grid[data-density="24"] { --cell-h: 40px; }
 #grid[data-density="24"] .head { width: 16px; height: 16px; }
@@ -434,11 +445,49 @@ button:disabled { opacity: 0.4; cursor: default; }
 #grid[data-density="12"] .cell.hh .mark { font-size: 26px; }
 #grid[data-density="24"] .cell.hh .mark { font-size: 20px; -webkit-text-stroke-width: 0.4px; }
 #grid[data-density="24"] .lyric { font-size: 16px; }
-#grid[data-density="24"] .group-gap { width: var(--group-gap, 8px); }
+#grid[data-density="24"] .group-gap { width: var(--group-gap, 20px); flex: none; min-width: var(--group-gap, 20px); }
 #sheet .abcjs-annotation { font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif !important; font-weight: 700; }
-.columns { display: flex; position: relative; flex: 1 1 auto; min-width: 0; }
-.group-gap { width: 14px; flex: none; }
-.col { display: flex; flex-direction: column; width: auto; min-width: var(--cell-min, 12px); flex: 1 1 0; position: relative; z-index: 1; }
+.columns { display: flex; position: relative; flex: 1 1 auto; min-width: 0; align-items: stretch; }
+/* One tinted, rounded card per beat, with a wide gutter so groups are obvious. */
+.beat-group {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: stretch;
+  border-radius: 8px;
+  background: #eef3fa;
+  box-shadow: inset 0 0 0 1px rgba(30, 60, 90, 0.12);
+}
+.beat-group.beat-b {
+  background: #f6f1e4;
+  box-shadow: inset 0 0 0 1px rgba(90, 70, 20, 0.12);
+}
+html[data-school="rhythm"] .beat-group.beat-a {
+  background: #e8f4ed;
+  box-shadow: inset 0 0 0 1px rgba(30, 90, 50, 0.14);
+}
+html[data-school="rhythm"] .beat-group.beat-b {
+  background: #f7f2e3;
+  box-shadow: inset 0 0 0 1px rgba(90, 70, 20, 0.12);
+}
+html[data-school="moonick"] .beat-group.beat-a {
+  background: #e8f0fa;
+  box-shadow: inset 0 0 0 1px rgba(30, 60, 110, 0.14);
+}
+html[data-school="moonick"] .beat-group.beat-b {
+  background: #f6f1e4;
+  box-shadow: inset 0 0 0 1px rgba(90, 70, 20, 0.12);
+}
+.group-gap {
+  width: var(--group-gap, 20px);
+  flex: none;
+  min-width: var(--group-gap, 20px);
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+  background: var(--paper, #fff);
+}
+.col { display: flex; flex-direction: column; width: auto; min-width: var(--cell-min, 12px); flex: 1 1 var(--cell-min, 12px); position: relative; z-index: 2; }
 .col.now { background: #bdebdd; }
 .beat-no { height: 28px; text-align: center; color: #333; font-size: 16px; font-weight: 800; }
 button.beat-subdiv {
@@ -621,7 +670,7 @@ button.beat-subdiv.custom {
   height: 2px;
   margin-top: -1px;
   background: #c9c3b8;
-  z-index: 0;
+  z-index: 1;
   pointer-events: none;
 }
 .add-measure {
@@ -684,10 +733,15 @@ button.beat-subdiv.custom {
   .head { width: 14px; height: 14px; border-width: 2px; }
   .cell.hh .mark, .cell.hh.on .mark { font-size: 12px; -webkit-text-stroke-width: 0.15px; }
   .col { min-width: var(--cell-min, 12px); }
-  .group-gap { width: 3px; }
-  .measures { flex-wrap: wrap; overflow-x: auto; overflow-y: visible; gap: 2px 6px; }
+  .group-gap {
+    flex: none;
+    width: var(--group-gap, 20px);
+    min-width: var(--group-gap, 20px);
+    max-width: none;
+  }
+  .measures { flex-wrap: wrap; overflow-x: auto; overflow-y: visible; gap: 28px; }
   .measure {
-    flex: 1 1 calc((100% - var(--grid-plus, 40px)) / var(--mpr, 1) - 6px);
+    flex: 1 1 calc((100% - var(--grid-plus, 40px)) / var(--mpr, 1) - 28px);
     min-width: min(100%, var(--measure-min, 200px));
     max-width: 100%;
   }
@@ -1013,7 +1067,8 @@ body.viewing #viewBtn { display: flex; }
   .labels { width: 64px; }
   .labels button { font-size: 13px; padding: 0 2px 0 0; white-space: nowrap; }
   .lyric-spacer { font-size: 17px; padding-right: 2px; }
-  .group-gap { width: 2px; }
+  .group-gap { width: var(--group-gap, 12px); flex: none; min-width: var(--group-gap, 12px); background: var(--paper, #fff); }
+  .beat-group { border-radius: 6px; }
   .measure-no { left: 2px; right: auto; top: 12px; line-height: 1; }
   .add-measure { position: sticky; top: 8px; align-self: flex-start; z-index: 8; background: var(--paper, #fff); }
   button.beat-subdiv { min-height: 28px; font-size: 15px; }

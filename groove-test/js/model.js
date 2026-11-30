@@ -184,13 +184,10 @@ export function measureMinWidth(g, { narrow = false, labelWidth, cellWidth } = {
   return labels + widest + gaps * gapW + 8;
 }
 
-/** Visual gap between beat groups, in px. A small 4–6px separator so each beat is easier to read, without shrinking the click targets. Measure-to-measure CSS gap is kept at least as large (12px). */
+/** Visual gap between beat groups, in px. Wide enough that each beat reads as a group (about 14–20px on desktop, at least 4× the 0px intra-beat cell gap). Measure-to-measure CSS gap is larger (28px). */
 export function groupGapWidth(g, { narrow = false } = {}) {
-  // Dense mixed grids keep a 4px floor so a measure can still fit on a phone.
-  const perBeat = notesPerBeat(g.division, g.bottom);
-  if (narrow) return 4;
-  if (perBeat >= 24) return 4;
-  return 6;
+  if (narrow) return 12;
+  return 20;
 }
 
 /**
@@ -211,15 +208,18 @@ export function wrapLayout(g, availableWidth, opts = {}) {
     cell = Math.max(cell, minCellWidthForCount(defaultCellsPerBeat(g), { narrow }));
   }
   const usable = Math.max(0, (availableWidth || 0) - (plusWidth || 0));
-  const hardFloor = hasBeatDivs(g) ? (narrow ? 16 : 18) : narrow ? 9 : 10;
+  const comfortable = cell;
+  let hardFloor = hasBeatDivs(g) ? (narrow ? 16 : 18) : narrow ? 9 : 10;
+  // Desktop 32nd-note grids (comfortable floor 32px) must not shrink below 32.
+  if (!narrow && comfortable >= 32) hardFloor = comfortable;
   const natural = measureMinWidth(g, { ...opts, cellWidth: cell });
   if (mpr === 1 && usable > 0 && natural > usable) {
     const npm = Math.max(...Array.from({ length: g.measures }, (_, m) => visibleCellsInMeasure(g, m)));
     const chrome = measureMinWidth(g, { ...opts, cellWidth: 0 });
     const fit = npm > 0 ? Math.floor((usable - chrome) / npm) : cell;
     // Only shrink when a single measure can still fit at a usable cell size.
-    // If even the hard floor would not fit (a 混合 24 bar on a phone, or a
-    // mixed 6+8 bar), keep the usual minimum and let the grid scroll sideways.
+    // If even the hard floor would not fit, keep the usual minimum and let
+    // the grid scroll sideways instead of crushing the click targets.
     if (fit >= hardFloor) cell = Math.min(cell, fit);
   }
   return {

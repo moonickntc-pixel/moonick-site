@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261130v";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130v";
+import * as M from "./model.js?v=20261130w";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130w";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -285,6 +285,7 @@ function paintGrid() {
     for (let b = 0; b < g.top; b++) {
       const beatCells = M.cellsPerBeat(g, m, b);
       const custom = M.hasBeatDivs(g) && g.beatDivs[m * g.top + b] != null;
+      let beatCols = "";
       for (let c = 0; c < beatCells; c++) {
         const i = M.tickIndex(g, m, b, c);
         const pip = custom ? (c === 0 ? "pip-beat" : "") : pipClass(defaultCells, c);
@@ -300,9 +301,11 @@ function paintGrid() {
         for (const [inst, , shown] of rows) {
           cells += cellHtml(inst, i, g[inst][i], shown);
         }
-        cols += `<div class="col ${pip}" data-col="${i}" style="flex: ${1} 1 0;">${cells}</div>`;
+        beatCols += `<div class="col ${pip}" data-col="${i}">${cells}</div>`;
       }
-      if (b !== g.top - 1) cols += '<div class="group-gap"></div>';
+      const parity = b % 2 === 0 ? "beat-a" : "beat-b";
+      cols += `<div class="beat-group ${parity}" data-b="${b}">${beatCols}</div>`;
+      if (b !== g.top - 1) cols += '<div class="group-gap" aria-hidden="true"></div>';
     }
     const lineTop = 48 + 28 + (showStick ? 40 : 0);
     const cellH = densest >= 24 ? 40 : densest >= 12 ? 48 : 58;
@@ -336,8 +339,8 @@ function wrapOptions() {
     narrow,
     plusWidth: narrow ? 36 : 40,
     labelWidth: narrow ? 64 : 72,
-    // Gap between measures (at least the grown beat-gap cap of 12px).
-    gap: 12,
+    // Gap between measures (larger than the 20px beat gap).
+    gap: 28,
   };
 }
 
@@ -376,7 +379,7 @@ function applyGridWrap() {
   if (layout.mpr > 1) {
     const row = grid.querySelector(".measures");
     const box = (row && row.clientWidth > 0 ? row.clientWidth : available - plusW);
-    const need = layout.mpr * layout.measure + (layout.mpr - 1) * (opts.gap || 12);
+    const need = layout.mpr * layout.measure + (layout.mpr - 1) * (opts.gap || 28);
     if ((row && row.scrollWidth > row.clientWidth + 1) || need > box + 1) {
       layout = M.wrapLayout(g, Math.min(available, layout.measure + plusW), { ...opts, plusWidth: plusW });
       applyWrapVars(grid, layout, plusW);
@@ -576,8 +579,10 @@ function fitWritingArea() {
     const sample = columns.querySelector(".cell:not(.slot-hidden):not(.sticking)");
     if (!sample) return;
     const h = sample.getBoundingClientRect().height;
+    const box = columns.getBoundingClientRect();
+    const sampleTop = sample.getBoundingClientRect().top - box.top;
     columns.querySelectorAll(".track").forEach((track, index) => {
-      track.style.top = `${sample.offsetTop + index * h + h / 2}px`;
+      track.style.top = `${sampleTop + index * h + h / 2}px`;
     });
   });
 }

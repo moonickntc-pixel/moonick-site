@@ -666,9 +666,11 @@ button.beat-subdiv.custom {
   #meta label span { flex: 0 0 auto; white-space: nowrap; }
   #meta input { width: auto; flex: 1 1 0; min-width: 0; height: 28px; padding: 2px 8px; font-size: 14px; }
   #legendBtn, html[data-school] #legendBtn { margin-left: 0; min-height: 28px; height: 28px; padding: 0 12px; font-size: 14px; }
-  #grid { order: 3; padding: 0 6px 4px; }
-  #toolbar { order: 4; padding: 4px 8px 8px; }
-  #abcPanel { order: 5; padding: 2px 12px 10px; }
+  #splitter { order: 2; }
+  #meta { order: 3; }
+  #grid { order: 4; padding: 0 6px 4px; }
+  #toolbar { order: 5; padding: 4px 8px 8px; }
+  #abcPanel { order: 6; padding: 2px 12px 10px; }
   .labels { width: 72px; }
   .labels button { font-size: 12px; padding-right: 4px; }
   .labels button.stick-label { height: 22px; font-size: 12px; }
@@ -1138,4 +1140,59 @@ html[data-school] .menu .chip-row button.on {
   #grid .col { min-width: var(--cell-min, 12px); }
   #grid .col > * { min-width: 0; }
   #grid .head { width: min(calc(var(--cell-h, 24px) * 0.6), 92%); height: auto; aspect-ratio: 1; }
+}
+
+/* Desktop: reserve the grid, let the staff pane scroll, and offer a drag splitter. */
+@media (min-width: 521px) {
+  #stage {
+    height: calc(100vh - var(--top) - var(--player));
+    overflow: hidden;
+  }
+  #sheetWrap {
+    flex: 1 1 auto;
+    min-height: 110px;
+    overflow-x: auto;
+    overflow-y: auto;
+  }
+  #splitter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 12px;
+    height: 12px;
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background: transparent;
+    position: relative;
+    z-index: 6;
+  }
+  #splitter::before {
+    content: "";
+    width: 48px;
+    height: 4px;
+    border-radius: 999px;
+    background: #bbb;
+  }
+  #splitter:hover::before,
+  #splitter.dragging::before { background: var(--blue, #2484c0); }
+  #grid {
+    flex: 1 1 auto;
+    min-height: 160px;
+    overflow-y: auto;
+  }
+  html[data-school] #stage {
+    height: calc(100vh - var(--brand-h) - var(--top) - var(--player));
+  }
+  html[data-school] #splitter {
+    margin: 0 6px;
+    background: var(--paper, #fff);
+  }
+}
+@media (max-width: 520px) {
+  #splitter { display: none !important; }
+}
+@media print {
+  #splitter { display: none !important; }
 }

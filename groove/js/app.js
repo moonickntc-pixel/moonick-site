@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261130b";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130b";
+import * as M from "./model.js?v=20261130c";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130c";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -384,6 +384,152 @@ function applyGridWrap() {
   return layout.mpr;
 }
 
+const SPLIT_KEY = "groove-split-ratio";
+const MIN_SHEET_PANE = 110;
+const MIN_CELL_H = 32;
+
+function isNarrowWindow() {
+  return window.innerWidth <= 520;
+}
+
+function readSplitRatio() {
+  try {
+    const n = Number(localStorage.getItem(SPLIT_KEY));
+    if (Number.isFinite(n) && n > 0.08 && n < 0.92) return n;
+  } catch {}
+  return null;
+}
+
+function saveSplitRatio(ratio) {
+  try { localStorage.setItem(SPLIT_KEY, String(ratio)); } catch {}
+}
+
+function clearSplitRatio() {
+  try { localStorage.removeItem(SPLIT_KEY); } catch {}
+}
+
+/** Height needed to show one measure's visible rows at a clickable size, plus the paste bar. */
+function measureGridMinHeight(grid) {
+  const col = grid.querySelector(".col");
+  if (!col) return 240;
+  const paste = grid.querySelector(".lyric-paste-bar");
+  const pasteH = paste ? Math.ceil(paste.getBoundingClientRect().height) : 40;
+  let rowsH = 0;
+  [...col.children].forEach((el) => {
+    if (el.classList.contains("slot-hidden")) return;
+    const isDrum = el.classList.contains("cell") && !el.classList.contains("sticking") && !el.classList.contains("stick");
+    const isLyric = el.classList.contains("lyric") || el.classList.contains("lyric-spacer");
+    const isStick = el.classList.contains("sticking") || el.classList.contains("stick") || el.classList.contains("stick-label");
+    const h = el.getBoundingClientRect().height;
+    if (isDrum) rowsH += Math.max(MIN_CELL_H, h || MIN_CELL_H);
+    else if (isLyric || isStick) rowsH += Math.max(28, h || 32);
+    else rowsH += Math.max(16, h || 18);
+  });
+  return Math.ceil(pasteH + rowsH + 16);
+}
+
+function applySheetGridSplit() {
+  const stage = $("stage");
+  const sheet = $("sheetWrap");
+  const grid = $("grid");
+  const handle = $("splitter");
+  const toolbar = $("toolbar");
+  const meta = $("meta");
+  if (!stage || !sheet || !grid || !toolbar) return;
+  if (isNarrowWindow() || document.body.classList.contains("viewing")) {
+    stage.style.height = "";
+    sheet.style.flex = "";
+    sheet.style.height = "";
+    sheet.style.maxHeight = "";
+    grid.style.minHeight = "";
+    if (handle) handle.hidden = true;
+    return;
+  }
+  if (handle) handle.hidden = false;
+  const stageH = Math.max(0, window.innerHeight - Math.round(stage.getBoundingClientRect().top));
+  stage.style.height = `${stageH}px`;
+  const metaH = meta && !meta.hidden ? meta.offsetHeight : 0;
+  const toolH = toolbar.offsetHeight || 48;
+  const splitH = handle && !handle.hidden ? (handle.offsetHeight || 12) : 0;
+  const warn = $("warnings");
+  const warnH = warn && !warn.hidden ? warn.offsetHeight : 0;
+  const available = Math.max(0, stageH - metaH - toolH - splitH - warnH);
+  const gridMin = Math.max(180, Math.min(available - MIN_SHEET_PANE, measureGridMinHeight(grid)));
+  const sheetMin = MIN_SHEET_PANE;
+  const sheetMax = Math.max(sheetMin, available - gridMin);
+  const ratio = readSplitRatio();
+  let sheetH = ratio != null ? Math.round(available * ratio) : sheetMax;
+  sheetH = Math.max(sheetMin, Math.min(sheetH, available - Math.min(gridMin, available - sheetMin)));
+  sheet.style.flex = `0 0 ${sheetH}px`;
+  sheet.style.height = `${sheetH}px`;
+  sheet.style.maxHeight = `${sheetH}px`;
+  grid.style.minHeight = `${Math.max(160, available - sheetH)}px`;
+}
+
+function bindSheetGridSplit() {
+  const handle = $("splitter");
+  if (!handle || handle.dataset.bound) return;
+  handle.dataset.bound = "1";
+  let dragging = false;
+  let startY = 0;
+  let startH = 0;
+  let lastTap = 0;
+  const pointerY = (event) => (event.touches && event.touches[0] ? event.touches[0].clientY : event.clientY);
+  const onMove = (event) => {
+    if (!dragging) return;
+    event.preventDefault();
+    const stage = $("stage");
+    const sheet = $("sheetWrap");
+    const meta = $("meta");
+    const toolbar = $("toolbar");
+    const warn = $("warnings");
+    if (!stage || !sheet || !handle) return;
+    const other = (meta ? meta.offsetHeight : 0) + (toolbar ? toolbar.offsetHeight : 0) + handle.offsetHeight + (warn && !warn.hidden ? warn.offsetHeight : 0);
+    const available = Math.max(1, stage.clientHeight - other);
+    const next = Math.max(MIN_SHEET_PANE, Math.min(startH + (pointerY(event) - startY), available - 160));
+    saveSplitRatio(next / available);
+    applySheetGridSplit();
+  };
+  const onUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("dragging");
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("touchmove", onMove);
+    window.removeEventListener("touchend", onUp);
+    requestAnimationFrame(fitWritingArea);
+  };
+  handle.addEventListener("pointerdown", (event) => {
+    if (isNarrowWindow()) return;
+    dragging = true;
+    startY = pointerY(event);
+    startH = $("sheetWrap").getBoundingClientRect().height;
+    handle.classList.add("dragging");
+    if (event.pointerId != null && handle.setPointerCapture) handle.setPointerCapture(event.pointerId);
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onUp);
+    event.preventDefault();
+  });
+  const resetSplit = () => {
+    clearSplitRatio();
+    applySheetGridSplit();
+    requestAnimationFrame(fitWritingArea);
+  };
+  handle.addEventListener("dblclick", resetSplit);
+  handle.addEventListener("touchend", (event) => {
+    if (dragging) return;
+    const now = Date.now();
+    if (now - lastTap < 400) {
+      resetSplit();
+      lastTap = 0;
+      event.preventDefault();
+    } else lastTap = now;
+  });
+}
+
 function fitWritingArea() {
   const grid = $("grid");
   const toolbar = $("toolbar");
@@ -391,38 +537,37 @@ function fitWritingArea() {
   if (!grid || !toolbar || !col || document.body.classList.contains("viewing")) return;
   const density = Number(grid.dataset.density || 4);
   const narrow = window.innerWidth <= 520;
-  const base = narrow ? (density >= 24 ? 36 : density >= 12 ? 42 : 46) : 24;
+  const base = narrow ? (density >= 24 ? 36 : density >= 12 ? 42 : 46) : MIN_CELL_H;
   grid.style.setProperty("--cell-h", `${base}px`);
   const mpr = applyGridWrap();
-  // On desktop, #meta sits above the grid, so only the toolbar needs room below.
-  const bottomNeed = narrow ? 8 : toolbar.offsetHeight + 8;
-  const gridTop = grid.getBoundingClientRect().top;
-  const maxH = Math.floor(window.innerHeight - gridTop - bottomNeed);
-  const capGrid = (height) => {
-    if (!narrow && height >= 40 && grid.scrollHeight > height + 1) {
-      grid.style.maxHeight = `${height}px`;
+  if (!narrow) {
+    applySheetGridSplit();
+    const pane = grid.clientHeight;
+    const rowsPerMeasure = [...col.children].filter((el) => el.classList.contains("cell") && !el.classList.contains("slot-hidden") && !el.classList.contains("sticking")).length;
+    const visualRows = Math.ceil(Math.max(1, state.groove.measures) / Math.max(1, mpr));
+    const totalRows = rowsPerMeasure * Math.max(1, visualRows);
+    if (totalRows > 0 && pane > 0) {
+      const free = pane - grid.scrollHeight;
+      if (free > 8) {
+        const colW = col.getBoundingClientRect().width;
+        const widthCap = Math.floor((colW * 0.8) / 0.6);
+        const grown = Math.min(60, widthCap, base + Math.floor(free / totalRows));
+        if (grown > base) grid.style.setProperty("--cell-h", `${grown}px`);
+      }
+    }
+    grid.style.maxHeight = "";
+    grid.style.overflowY = grid.scrollHeight > grid.clientHeight + 1 ? "auto" : "";
+  } else {
+    const bottomNeed = 8;
+    const gridTop = grid.getBoundingClientRect().top;
+    const maxH = Math.floor(window.innerHeight - gridTop - bottomNeed);
+    if (maxH >= 40 && grid.scrollHeight > maxH + 1) {
+      grid.style.maxHeight = `${maxH}px`;
       grid.style.overflowY = "auto";
     } else {
       grid.style.maxHeight = "";
       grid.style.overflowY = "";
     }
-  };
-  capGrid(maxH);
-  if (!narrow) {
-    // 電腦版：小節少、下面有空位時，把格子放大到用滿畫面（最大 60px）
-    const rowsPerMeasure = [...col.children].filter((el) => el.classList.contains("cell") && !el.classList.contains("slot-hidden") && !el.classList.contains("sticking")).length;
-    const visualRows = Math.ceil(Math.max(1, state.groove.measures) / Math.max(1, mpr));
-    const totalRows = rowsPerMeasure * Math.max(1, visualRows);
-    const cap = maxH > 140 ? maxH : window.innerHeight - gridTop - bottomNeed;
-    const free = cap - grid.scrollHeight;
-    if (totalRows > 0 && free > 8) {
-      // 圓點不能比一格寬，不然會擠爆、蓋到加小節的「＋」
-      const colW = col.getBoundingClientRect().width;
-      const widthCap = Math.floor((colW * 0.8) / 0.6);
-      const grown = Math.min(60, widthCap, base + Math.floor(free / totalRows));
-      if (grown > base) grid.style.setProperty("--cell-h", `${grown}px`);
-    }
-    capGrid(maxH);
   }
   const rowCells = [...col.children].filter((el) => el.classList.contains("cell") && !el.classList.contains("slot-hidden"));
   if (!rowCells.length) return;
@@ -849,7 +994,9 @@ function revealStaffTop(svg) {
   svg.style.width = narrow ? `${displayWidth}px` : "100%";
   svg.style.height = `${displayHeight}px`;
   svg.style.aspectRatio = `${nextW} / ${nextH}`;
-  sheet.style.minHeight = `${Math.ceil(displayHeight)}px`;
+  // Let the sheet pane scroll if the engraving is taller than the reserved height,
+  // so a three-system 32nd-note staff cannot squeeze the grid away.
+  sheet.style.minHeight = "";
 }
 
 function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = false }) {
@@ -1989,6 +2136,7 @@ function boot() {
   renderPerm();
   setSampleStatus("載入音色中");
   kit.load(rememberedKit()).then(() => setSampleStatus("")).catch(() => setSampleStatus("音色載入失敗"));
+  bindSheetGridSplit();
   window.addEventListener("resize", fitWritingArea);
 
   let lyricBase = null;

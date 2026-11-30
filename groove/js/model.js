@@ -1639,19 +1639,67 @@ export function toAbc(g) {
     `Q:1/4=${g.tempo}`,
     "K:C perc",
     abcHeader(),
-    "V:1 perc stem=up",
   ].filter(Boolean);
   const group = groupSize(g.division, g.top, g.bottom);
-  const measures = [];
-  for (let m = 0; m < g.measures; m++) {
-    measures.push(hasBeatDivs(g) ? layoutMixedBar(g, m, unit) : layoutUniformBar(g, m, npm, group));
+  const handsUsed = voiceHasNotes(g, "hands");
+  const feetUsed = voiceHasNotes(g, "feet");
+  const ctx = { hasHands: handsUsed, hasFeet: feetUsed };
+  const voices = [];
+  if (handsUsed && feetUsed) {
+    lines.push("%%score (1 2)");
+    voices.push({ id: "1", stem: "up", voice: "hands" });
+    voices.push({ id: "2", stem: "down", voice: "feet" });
+  } else if (feetUsed) {
+    voices.push({ id: "1", stem: "down", voice: "feet" });
+  } else {
+    voices.push({ id: "1", stem: "up", voice: "hands" });
   }
+  for (const v of voices) {
+    lines.push(`V:${v.id} perc stem=${v.stem}`);
+    const measures = [];
+    for (let m = 0; m < g.measures; m++) {
+      measures.push(hasBeatDivs(g)
+        ? layoutMixedBar(g, m, unit, v.voice, ctx)
+        : layoutUniformBar(g, m, npm, group, v.voice, ctx));
+    }
+    lines.push(joinBars(measures));
+  }
+  return lines.join("\n");
+}
+
+function joinBars(measures) {
   let body = "";
   measures.forEach((bar, i) => {
     body += bar + (i % 2 === 1 || i === measures.length - 1 ? "|\n" : "|");
   });
-  lines.push(body.trim());
-  return lines.join("\n");
+  return body.trim();
+}
+
+function abcVoiceParts(g, idx, voice) {
+  const kick = g.kick[idx];
+  const hh = g.hh[idx];
+  const feet = [];
+  const hands = [];
+  if (kick === "normal" || kick === "both") feet.push(PITCH.kick);
+  if (kick === "splash" || kick === "both" || kick === "foot_open") feet.push(PITCH.foot);
+  if (hh === "foot_only") feet.push(PITCH.foot);
+  if (g.showToms >= 3 && g.tom3[idx]) hands.push(PITCH.tom3);
+  const snare = g.snare[idx];
+  if (snare) hands.push(snarePitch(snare));
+  if (g.showToms >= 2 && g.tom2[idx]) hands.push(PITCH.tom2);
+  if (g.showToms >= 1 && g.tom1[idx]) hands.push(PITCH.tom1);
+  if (hh && hh !== "foot_only") hands.push(hhPitch(hh));
+  if (voice === "feet") return feet;
+  if (voice === "hands") return hands;
+  return hands.concat(feet);
+}
+
+function voiceHasNotes(g, voice) {
+  const total = Math.min(stepCount(g), notesPerMeasureOf(g) * g.measures);
+  for (let i = 0; i < total; i++) {
+    if (abcVoiceParts(g, i, voice).length) return true;
+  }
+  return false;
 }
 
 export function abcUnit(division) {
@@ -1670,19 +1718,19 @@ export function abcUnitFor(g) {
   return 8;
 }
 
-function layoutUniformBar(g, m, npm, group) {
+function layoutUniformBar(g, m, npm, group, voice, ctx) {
   const tokens = [];
-  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i));
+  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
   return layoutBar(tokens, g.division, group);
 }
 
 /** One bar with per-beat subdivisions: tuplet brackets for 3/6, 32nds for 8, existing beaming otherwise. */
-function layoutMixedBar(g, m, unit) {
+function layoutMixedBar(g, m, unit, voice, ctx) {
   const beats = [];
   for (let b = 0; b < g.top; b++) {
     const cells = cellsPerBeat(g, m, b);
     const tokens = [];
-    for (let c = 0; c < cells; c++) tokens.push(abcToken(g, tickIndex(g, m, b, c)));
+    for (let c = 0; c < cells; c++) tokens.push(abcToken(g, tickIndex(g, m, b, c), voice, ctx));
     beats.push(layoutCustomBeat(tokens, cells, unit));
   }
   return beats.join(" ");
@@ -1775,12 +1823,10 @@ const SIMPLE_LENGTHS = new Set(
 // filler 16th rests. Rests only appear before the first hit of the beat.
 // "e" and "a" only reads as 16th rest, 8th, 16th.
 function collapseStraight(tokens, division) {
-  if (division === 8 || division === 16) return sustainBeat(tokens, division);
-  return renderPieceRun(
-    tokens.map((token) => (token === "z" ? { rest: 1 } : { text: token })),
-    division,
-    false
-  );
+  // Every straight grid (including 32nds) sustains a hit until the next hit
+  // or the end of the beat, and merges leftover empty cells into as few rests
+  // as possible (16th, 8th, dotted, or a quarter rest for a silent beat).
+  return sustainBeat(tokens, division);
 }
 
 function sustainBeat(tokens, division) {
@@ -1885,16 +1931,31 @@ export function staffMarks(g) {
   return marks;
 }
 
-function abcToken(g, idx) {
-  const { parts } = soundingParts(g, idx);
+function shouldAttachMark(voice, kind, parts, otherParts, ctx) {
+  const hasHands = !ctx || ctx.hasHands !== false;
+  const hasFeet = !ctx || ctx.hasFeet !== false;
+  if (!voice || voice === "all") return true;
+  if (parts.length) {
+    if (otherParts.length) return kind === "stick" ? voice === "hands" : voice === "hands";
+    return true;
+  }
+  if (otherParts.length) return false;
+  if (hasHands && hasFeet) return voice === "hands";
+  return true;
+}
+
+function abcToken(g, idx, voice = "all", ctx = null) {
+  const parts = voice === "hands" || voice === "feet" ? abcVoiceParts(g, idx, voice) : soundingParts(g, idx).parts;
   const snare = g.snare[idx];
   const hh = g.hh[idx];
   let token = parts.length === 0 ? "z" : parts.length === 1 ? parts[0] : `[${parts.join("")}]`;
-  const decos = [];
-  if (snare === "accent" || CYMBAL_ACCENT_KINDS.has(hh)) decos.push("!accent!");
-  token = decos.join("") + token;
-  if (snare === "flam") token = "{/c}" + token;
-  if (snare === "drag") token = "{/cc}" + token;
+  if (voice !== "feet") {
+    const decos = [];
+    if (snare === "accent" || CYMBAL_ACCENT_KINDS.has(hh)) decos.push("!accent!");
+    token = decos.join("") + token;
+    if (snare === "flam") token = "{/c}" + token;
+    if (snare === "drag") token = "{/cc}" + token;
+  }
   const lyric = cleanAnnotation(g.lyrics && g.lyrics[idx]);
   const stick =
     g.showStickings && g.sticking[idx]
@@ -1904,11 +1965,15 @@ function abcToken(g, idx) {
           ? "R/L"
           : g.sticking[idx]
       : "";
+  const otherVoice = voice === "hands" ? "feet" : voice === "feet" ? "hands" : null;
+  const otherParts = otherVoice ? abcVoiceParts(g, idx, otherVoice) : [];
+  const useLyric = lyric && shouldAttachMark(voice, "lyric", parts, otherParts, ctx);
+  const useStick = stick && shouldAttachMark(voice, "stick", parts, otherParts, ctx);
   // Stickings always sit under the staff. Putting them above when there was no
   // lyric made 16th-note R/L collide with neighbouring lyrics once the type grew.
-  if (lyric && stick) token = `"^${lyric}""_${stick}"${token}`;
-  else if (lyric) token = `"^${lyric}"${token}`;
-  else if (stick) token = `"_${stick}"${token}`;
+  if (useLyric && useStick) token = `"^${lyric}""_${stick}"${token}`;
+  else if (useLyric) token = `"^${lyric}"${token}`;
+  else if (useStick) token = `"_${stick}"${token}`;
   return token;
 }
 

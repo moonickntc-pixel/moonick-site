@@ -1672,10 +1672,50 @@ export function toAbc(g) {
   return lines.join("\n");
 }
 
-// 32 分格子：真正的 32 分音符（三條橫線），踩鈸、小鼓、大鼓合成同一個聲部、符干一律朝上。
-// 沒有音的格子用隱形休止符（x）佔位：時值照 32 分算，所以 4/4 小節時值正確，拍號照常顯示，畫面上不出現休止符。
+// 32 分格子：單一聲部、符干一律朝上，採「每個音寫到下一個音為止」的標準延長規則。
+// 一拍 8 點：間隔 1 點＝32 分（三條橫線）、間隔 2 點＝16 分（兩條）、間隔 3 點＝附點 16 分，以此類推。
+// 最後一個音延到小節尾；音符不跨拍，除非整拍起頭、並剛好延到拍尾或小節尾。
+// 空點只在第一個音之前、或音符寫不滿時，用隱形休止符（x）佔位，畫面上不顯示。
 function isSingleBeam32(g) {
   return g.division === 32 && !hasBeatDivs(g);
+}
+
+const DRAWABLE_32 = [32, 24, 16, 12, 8, 6, 4, 3, 2, 1];
+
+function sustainBar32(g, m, npm, ctx) {
+  const tokens = [];
+  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, "all", ctx));
+  const onsets = [];
+  tokens.forEach((t, i) => { if (!/z$/.test(t)) onsets.push(i); });
+  const segs = [];
+  onsets.forEach((start, k) => {
+    const next = k + 1 < onsets.length ? onsets[k + 1] : npm;
+    const span = next - start;
+    const beatEnd = (Math.floor(start / 8) + 1) * 8;
+    const limit = start % 8 === 0 && next % 8 === 0 ? span : Math.min(span, beatEnd - start);
+    const take = DRAWABLE_32.find((n) => n <= limit) || 1;
+    segs.push({ start, len: take, text: tokens[start] + (take > 1 ? take : "") });
+  });
+  const beats = [];
+  let pos = 0;
+  let s = 0;
+  const hidden = (n) => (n <= 0 ? "" : n === 1 ? "x" : `x${n}`);
+  for (let b = 0; b < npm; b += 8) {
+    if (b < pos) continue;
+    const end = Math.min(npm, b + 8);
+    let out = "";
+    let at = b;
+    while (s < segs.length && segs[s].start < end) {
+      const seg = segs[s];
+      out += hidden(seg.start - at) + seg.text;
+      at = seg.start + seg.len;
+      s++;
+    }
+    pos = Math.max(at, end);
+    if (at < end) out += hidden(end - at);
+    beats.push(out);
+  }
+  return beats.join(" ");
 }
 
 function toAbcSingleBeam32(g, lines, npm) {
@@ -1683,18 +1723,7 @@ function toAbcSingleBeam32(g, lines, npm) {
   out.push("V:1 perc stem=up");
   const ctx = { hasHands: true, hasFeet: false };
   const bars = [];
-  for (let m = 0; m < g.measures; m++) {
-    const beats = [];
-    for (let i = 0; i < npm; i += 8) {
-      let beat = "";
-      for (let k = 0; k < 8 && i + k < npm; k++) {
-        // 沒有音的格子用隱形休止符（x）佔位：不畫出來，但間距仍和格線對齊。
-        beat += abcToken(g, m * npm + i + k, "all", ctx).replace(/z$/, "x");
-      }
-      beats.push(beat);
-    }
-    bars.push(beats.join(" "));
-  }
+  for (let m = 0; m < g.measures; m++) bars.push(sustainBar32(g, m, npm, ctx));
   out.push(joinBars(bars));
   return out.join("\n");
 }

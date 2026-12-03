@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261203b";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261203b";
+import * as M from "./model.js?v=20261203c";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261203c";
 
 const kit = createKit();
 const transport = createTransport(kit);

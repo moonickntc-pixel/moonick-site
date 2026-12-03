@@ -1672,18 +1672,14 @@ export function toAbc(g) {
   return lines.join("\n");
 }
 
-// 32 分格子：只用「一條橫線」連桔，踩鈸、小鼓、大鼓放同一個聲部。
-// 每一格畫成一個 8 分音符（一格對一個音或一個休止），用自由拍號避免小節長度不符。
+// 32 分格子：真正的 32 分音符（三條橫線），踩鈸、小鼓、大鼓合成同一個聲部、符干一律朝上。
+// 沒有音的格子用隱形休止符（x）佔位：時值照 32 分算，所以 4/4 小節時值正確，拍號照常顯示，畫面上不出現休止符。
 function isSingleBeam32(g) {
   return g.division === 32 && !hasBeatDivs(g);
 }
 
 function toAbcSingleBeam32(g, lines, npm) {
-  const out = lines.map((line) => {
-    if (line.startsWith("M:")) return "M:none";
-    if (line.startsWith("L:1/")) return "L:1/8";
-    return line;
-  });
+  const out = lines.slice();
   out.push("V:1 perc stem=up");
   const ctx = { hasHands: true, hasFeet: false };
   const bars = [];

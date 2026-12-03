@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261203c";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261203c";
+import * as M from "./model.js?v=20261203d";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261203d";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -467,7 +467,8 @@ function applySheetGridSplit() {
   // full grid height, so on a tall mode such as 混合 24 the handle moved but the
   // pane snapped back. Without a saved ratio, open tall enough for the whole chart.
   const svgEl0 = sheet.querySelector("#sheet svg");
-  const svgNeed = svgEl0 ? Math.ceil(svgEl0.getBoundingClientRect().height) + 24 : 0;
+  const barNeed = $("barNowWrap") ? $("barNowWrap").offsetHeight : 0;
+  const svgNeed = svgEl0 ? Math.ceil(svgEl0.getBoundingClientRect().height) + 24 + barNeed : 0;
   const hardMax = Math.max(sheetMin, available - 160);
   let sheetH = ratio != null ? Math.round(available * ratio) : Math.max(sheetMax, Math.min(svgNeed, hardMax));
   sheetH = Math.max(sheetMin, Math.min(sheetH, hardMax));
@@ -707,7 +708,7 @@ function renderNotation() {
   const sheetText = text
     .replace(/%%staffsep \d+/, `%%staffsep ${staffSep}`)
     .replace(/%%sysstaffsep \d+/, `%%sysstaffsep ${staffSep}`)
-    .replace(/\nK:C perc/, `\n%%annotationfont * ${annotSize}\nK:C perc`);
+    .replace(/\nK:C perc/, `\n%%annotationfont * ${annotSize}\n%%barnumbers 1\nK:C perc`);
   try {
     const tunes = window.ABCJS.renderAbc("sheet", sheetText, {
       add_classes: true,
@@ -744,11 +745,142 @@ function renderNotation() {
   enlargeNoteheads();
   if (!state.abcDirty) paintRockschoolMarks(sourceGroove());
   requestAnimationFrame(fitWritingArea);
+  scheduleBarNow();
+}
+
+// 目前小節提示：譜面上方固定一條，捲動譜面或格子區時更新「第 N 小節」。
+let barNowSource = "sheet";
+let barNowRaf = 0;
+
+function barFloatHeight() {
+  const bar = $("barNow");
+  return bar && bar.classList.contains("float") ? bar.offsetHeight : 0;
+}
+
+function currentBarFromSheet() {
+  const sheet = $("sheet");
+  const svg = sheet && sheet.querySelector("svg");
+  if (!svg) return 1;
+  const box = sheet.getBoundingClientRect();
+  const limitTop = Math.max(box.top, barFloatHeight());
+  const els = svg.querySelectorAll("g.abcjs-note, g.abcjs-rest");
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    if (r.bottom <= limitTop + (box.bottom - limitTop) * 0.35 || r.top >= box.bottom || r.right <= box.left + 2 || r.left >= box.right) continue;
+    const m = /abcjs-mm(\d+)/.exec(el.getAttribute("class") || "");
+    if (m) return Number(m[1]) + 1;
+  }
+  return 1;
+}
+
+function currentBarFromGrid() {
+  const grid = $("grid");
+  const list = grid ? grid.querySelectorAll(".measure") : [];
+  if (!list.length) return 1;
+  const gb = grid.getBoundingClientRect();
+  const limitTop = Math.max(gb.top, barFloatHeight());
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].getBoundingClientRect().bottom > limitTop + 40) return i + 1;
+  }
+  return list.length;
+}
+
+function updateBarNow() {
+  barNowRaf = 0;
+  const bar = $("barNow");
+  const wrap = $("barNowWrap");
+  if (!bar || !wrap || !state.groove) return;
+  const narrow = window.innerWidth <= 520;
+  bar.classList.toggle("float", narrow && wrap.getBoundingClientRect().top < 0);
+  const total = state.groove.measures;
+  let n;
+  if (barNowSource === "grid") n = currentBarFromGrid();
+  else n = currentBarFromSheet();
+  n = Math.max(1, Math.min(total, n));
+  $("barNowNum").textContent = String(n);
+  $("barNowTotal").textContent = ` / 共 ${total} 小節`;
+  bar.dataset.bar = String(n);
+}
+
+function scheduleBarNow(source) {
+  if (source) barNowSource = source;
+  if (!barNowRaf) barNowRaf = requestAnimationFrame(updateBarNow);
+}
+
+function bindBarNow() {
+  document.addEventListener("scroll", (event) => {
+    const t = event.target;
+    const el = t && t.nodeType === 1 ? t : null;
+    if (el && el.closest("#grid")) scheduleBarNow("grid");
+    else if (el && el.closest("#sheetWrap")) scheduleBarNow("sheet");
+    else {
+      // 整頁捲動（手機）：譜面還看得到就跟譜面，否則跟格子區。
+      const sb = $("sheet").getBoundingClientRect();
+      scheduleBarNow(sb.bottom > barFloatHeight() + 40 ? "sheet" : "grid");
+    }
+  }, true);
+  window.addEventListener("resize", () => scheduleBarNow());
+}
+
+// abcjs 的小節號從第 2 小節才開始標；這裡補上第 1 小節，樣式和位置對齊其他小節號。
+function addFirstBarNumber(svg) {
+  if (svg.querySelector(".abcjs-bar-number.first-bar-no")) return;
+  const staff = svg.querySelector(".abcjs-staff");
+  if (!staff) return;
+  const box = staff.getBBox();
+  const ref = svg.querySelector(".abcjs-bar-number");
+  const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  text.setAttribute("class", "abcjs-bar-number first-bar-no abcjs-l0 abcjs-m0 abcjs-v0");
+  text.setAttribute("data-name", "bar-number");
+  text.setAttribute("stroke", "none");
+  text.setAttribute("font-size", ref ? ref.getAttribute("font-size") : "19");
+  text.setAttribute("font-style", "italic");
+  text.setAttribute("font-family", "Times New Roman");
+  text.setAttribute("text-anchor", "middle");
+  text.setAttribute("x", "5.25");
+  text.setAttribute("y", String(box.y - 5.53));
+  text.textContent = "1";
+  (ref ? ref.parentNode : svg).appendChild(text);
+}
+
+// 譜面小節號改成「第N小節」加底色標籤，和拍號（4/4）明顯不同；只加在譜面外，不影響音符。
+function labelBarNumbers(svg) {
+  svg.querySelectorAll(".bar-label-bg").forEach((el) => el.remove());
+  svg.querySelectorAll("text.abcjs-bar-number").forEach((t) => {
+    const n = (t.textContent || "").replace(/\D/g, "") || t.getAttribute("data-n");
+    if (!n) return;
+    t.setAttribute("data-n", n);
+    while (t.firstChild) t.removeChild(t.firstChild);
+    t.textContent = `第${n}小節`;
+    const x0 = Number(t.getAttribute("x")) || 0;
+    t.removeAttribute("font-style");
+    t.setAttribute("font-family", "'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif");
+    t.setAttribute("font-weight", "800");
+    t.setAttribute("font-size", "10");
+    t.setAttribute("y", String((Number(t.getAttribute("y")) || 0) - 30));
+    t.setAttribute("fill", "#1b3a2c");
+    t.setAttribute("text-anchor", "start");
+    t.setAttribute("x", String(x0 < 40 ? 4 : x0 - 6));
+    let box;
+    try { box = t.getBBox(); } catch { return; }
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("class", "bar-label-bg rs-mark");
+    rect.setAttribute("x", String(box.x - 4));
+    rect.setAttribute("y", String(box.y - 1));
+    rect.setAttribute("width", String(box.width + 8));
+    rect.setAttribute("height", String(box.height + 2));
+    rect.setAttribute("rx", "7");
+    rect.setAttribute("fill", "#ffe08a");
+    t.parentNode.insertBefore(rect, t);
+  });
 }
 
 function enlargeNoteheads() {
   const svg = document.querySelector("#sheet svg");
   if (!svg) return;
+  addFirstBarNumber(svg);
+  labelBarNumbers(svg);
   svg.querySelectorAll(".abcjs-notehead").forEach((path) => {
     const box = path.getBBox();
     if (!box.width || !box.height) return;
@@ -1018,7 +1150,8 @@ function revealStaffTop(svg) {
   sheet.style.height = "auto";
   if (!narrow && wrapEl && wrapEl.clientHeight > 0) {
     const wcs = getComputedStyle(wrapEl);
-    const room = wrapEl.clientHeight - (parseFloat(wcs.paddingTop) || 0) - (parseFloat(wcs.paddingBottom) || 0);
+    const barH = $("barNowWrap") ? $("barNowWrap").offsetHeight : 0;
+    const room = wrapEl.clientHeight - (parseFloat(wcs.paddingTop) || 0) - (parseFloat(wcs.paddingBottom) || 0) - barH;
     sheet.style.maxHeight = `${Math.max(60, Math.floor(room))}px`;
     sheet.style.overflowY = "auto";
   } else {
@@ -2165,6 +2298,7 @@ function boot() {
   setSampleStatus("載入音色中");
   kit.load(rememberedKit()).then(() => setSampleStatus("")).catch(() => setSampleStatus("音色載入失敗"));
   bindSheetGridSplit();
+  bindBarNow();
   window.addEventListener("resize", fitWritingArea);
 
   let lyricBase = null;

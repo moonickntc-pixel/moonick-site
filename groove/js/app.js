@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261130d";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130d";
+import * as M from "./model.js?v=20261203a";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261203a";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -462,8 +462,15 @@ function applySheetGridSplit() {
   const sheetMin = MIN_SHEET_PANE;
   const sheetMax = Math.max(sheetMin, available - gridMin);
   const ratio = readSplitRatio();
-  let sheetH = ratio != null ? Math.round(available * ratio) : sheetMax;
-  sheetH = Math.max(sheetMin, Math.min(sheetH, available - Math.min(gridMin, available - sheetMin)));
+  // The drag handle may take the sheet pane up to the point where only 160px of
+  // grid is left (the same limit the drag itself uses). The old clamp used the
+  // full grid height, so on a tall mode such as 混合 24 the handle moved but the
+  // pane snapped back. Without a saved ratio, open tall enough for the whole chart.
+  const svgEl0 = sheet.querySelector("#sheet svg");
+  const svgNeed = svgEl0 ? Math.ceil(svgEl0.getBoundingClientRect().height) + 24 : 0;
+  const hardMax = Math.max(sheetMin, available - 160);
+  let sheetH = ratio != null ? Math.round(available * ratio) : Math.max(sheetMax, Math.min(svgNeed, hardMax));
+  sheetH = Math.max(sheetMin, Math.min(sheetH, hardMax));
   sheet.style.flex = `0 0 ${sheetH}px`;
   sheet.style.height = `${sheetH}px`;
   sheet.style.maxHeight = `${sheetH}px`;
@@ -1003,6 +1010,21 @@ function revealStaffTop(svg) {
   // Let the sheet pane scroll if the engraving is taller than the reserved height,
   // so a three-system 32nd-note staff cannot squeeze the grid away.
   sheet.style.minHeight = "";
+  // abcjs sets an inline height and overflow:hidden from the engraving before the
+  // fit above rescales the svg. That fixed height was shorter than the svg and cut
+  // off the lower half of the chart. Size the box from the real svg and scroll only
+  // when the sheet pane itself is shorter.
+  const wrapEl = $("sheetWrap");
+  sheet.style.height = "auto";
+  if (!narrow && wrapEl && wrapEl.clientHeight > 0) {
+    const wcs = getComputedStyle(wrapEl);
+    const room = wrapEl.clientHeight - (parseFloat(wcs.paddingTop) || 0) - (parseFloat(wcs.paddingBottom) || 0);
+    sheet.style.maxHeight = `${Math.max(60, Math.floor(room))}px`;
+    sheet.style.overflowY = "auto";
+  } else {
+    sheet.style.maxHeight = "";
+    sheet.style.overflowY = "visible";
+  }
 }
 
 function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = false }) {

@@ -324,7 +324,10 @@ function applyDefaults(g) {
   for (let m = 0; m < g.measures; m++) {
     for (let i = 0; i < npm; i++) {
       const idx = m * npm + i;
-      if (notesPerBeat(g.division, g.bottom) < 12) g.hh[idx] = "normal";
+      const perBeat = notesPerBeat(g.division, g.bottom);
+      // 32 分格子（每拍 8 格）只填 16 分位置，不把 32 格全部點滿。
+      const hhStep = perBeat >= 8 && perBeat < 12 ? perBeat / 4 : 1;
+      if (perBeat < 12 && i % hhStep === 0) g.hh[idx] = "normal";
       const group = i / (npm / g.top);
       if (Number.isInteger(group) && group % 2 === 1) g.snare[idx] = "accent";
       if (Number.isInteger(group) && group % 2 === 0) g.kick[idx] = "normal";
@@ -1642,6 +1645,7 @@ export function toAbc(g) {
     abcHeader(),
   ].filter(Boolean);
   const group = groupSize(g.division, g.top, g.bottom);
+  if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm);
   const handsUsed = voiceHasNotes(g, "hands");
   const feetUsed = voiceHasNotes(g, "feet");
   const ctx = { hasHands: handsUsed, hasFeet: feetUsed };
@@ -1666,6 +1670,37 @@ export function toAbc(g) {
     lines.push(joinBars(measures));
   }
   return lines.join("\n");
+}
+
+// 32 分格子：只用「一條橫線」連桔，踩鈸、小鼓、大鼓放同一個聲部。
+// 每一格畫成一個 8 分音符（一格對一個音或一個休止），用自由拍號避免小節長度不符。
+function isSingleBeam32(g) {
+  return g.division === 32 && !hasBeatDivs(g);
+}
+
+function toAbcSingleBeam32(g, lines, npm) {
+  const out = lines.map((line) => {
+    if (line.startsWith("M:")) return "M:none";
+    if (line.startsWith("L:1/")) return "L:1/8";
+    return line;
+  });
+  out.push("V:1 perc stem=up");
+  const ctx = { hasHands: true, hasFeet: false };
+  const bars = [];
+  for (let m = 0; m < g.measures; m++) {
+    const beats = [];
+    for (let i = 0; i < npm; i += 8) {
+      let beat = "";
+      for (let k = 0; k < 8 && i + k < npm; k++) {
+        // 沒有音的格子用隱形休止符（x）佔位：不畫出來，但間距仍和格線對齊。
+        beat += abcToken(g, m * npm + i + k, "all", ctx).replace(/z$/, "x");
+      }
+      beats.push(beat);
+    }
+    bars.push(beats.join(" "));
+  }
+  out.push(joinBars(bars));
+  return out.join("\n");
 }
 
 function joinBars(measures) {

@@ -452,7 +452,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .beat-group {
   display: flex;
   flex: 1 1 0;
-  min-width: 0;
+  /* 每一拍至少要放得下自己的格子（格數 × 最小格寬），不然連音／32 分這種格子多的拍
+     會被平均分到的寬度擠出拍框、蓋到下一拍。其他拍再分剩下的寬度。 */
+  min-width: calc(var(--n, 1) * var(--cell-min, 12px));
   align-items: stretch;
   border-radius: 8px;
   background: #eef3fa;

@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261204t";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261204t";
+import * as M from "./model.js?v=20261204v";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261204v";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -399,6 +399,10 @@ function applyGridWrap() {
 
 const SPLIT_KEY = "groove-split-ratio";
 const MIN_SHEET_PANE = 110;
+// Enough for the bar label, tempo, a tuplet number, beams, and one percussion
+// staff with heads. A leftover 0.1 split ratio used to leave only 110px and
+// clip everything but the "3" and a sliver of beam.
+const ONE_STAFF_CAP = 360;
 const MIN_CELL_H = 32;
 
 function isNarrowWindow() {
@@ -441,13 +445,42 @@ function measureGridMinHeight(grid) {
   return Math.ceil(pasteH + rowsH + 16);
 }
 
+function sheetAvailableHeight() {
+  const stage = $("stage");
+  const sheet = $("sheetWrap");
+  const handle = $("splitter");
+  const toolbar = $("toolbar");
+  const meta = $("meta");
+  if (!stage || !sheet || !toolbar) return 0;
+  const stageH = Math.max(0, window.innerHeight - Math.round(stage.getBoundingClientRect().top));
+  const metaH = meta && !meta.hidden ? meta.offsetHeight : 0;
+  const toolH = toolbar.offsetHeight || 48;
+  const splitH = handle && !handle.hidden ? (handle.offsetHeight || 12) : 0;
+  const warn = $("warnings");
+  const warnH = warn && !warn.hidden ? warn.offsetHeight : 0;
+  return { stageH, available: Math.max(0, stageH - metaH - toolH - splitH - warnH) };
+}
+
+function sheetSvgNeed() {
+  const wrap = $("sheetWrap");
+  const svgEl0 = wrap && wrap.querySelector("#sheet svg");
+  const barNeed = $("barNowWrap") ? $("barNowWrap").offsetHeight : 0;
+  return svgEl0 ? Math.ceil(svgEl0.getBoundingClientRect().height) + 16 + barNeed : 0;
+}
+
+/** Minimum pane height that still shows one full staff (not just the tuplet "3"). */
+function sheetViewFloor(available) {
+  const svgNeed = sheetSvgNeed();
+  const hardMax = Math.max(MIN_SHEET_PANE, available - 160);
+  return Math.min(hardMax, svgNeed ? Math.min(svgNeed, ONE_STAFF_CAP) : 280);
+}
+
 function applySheetGridSplit() {
   const stage = $("stage");
   const sheet = $("sheetWrap");
   const grid = $("grid");
   const handle = $("splitter");
   const toolbar = $("toolbar");
-  const meta = $("meta");
   if (!stage || !sheet || !grid || !toolbar) return;
   if (isNarrowWindow() || document.body.classList.contains("viewing")) {
     stage.style.height = "";
@@ -459,27 +492,20 @@ function applySheetGridSplit() {
     return;
   }
   if (handle) handle.hidden = false;
-  const stageH = Math.max(0, window.innerHeight - Math.round(stage.getBoundingClientRect().top));
+  const { stageH, available } = sheetAvailableHeight();
   stage.style.height = `${stageH}px`;
-  const metaH = meta && !meta.hidden ? meta.offsetHeight : 0;
-  const toolH = toolbar.offsetHeight || 48;
-  const splitH = handle && !handle.hidden ? (handle.offsetHeight || 12) : 0;
-  const warn = $("warnings");
-  const warnH = warn && !warn.hidden ? warn.offsetHeight : 0;
-  const available = Math.max(0, stageH - metaH - toolH - splitH - warnH);
-  const gridMin = Math.max(180, Math.min(available - MIN_SHEET_PANE, measureGridMinHeight(grid)));
-  const sheetMin = MIN_SHEET_PANE;
+  const viewFloor = sheetViewFloor(available);
+  const gridMin = Math.max(180, Math.min(available - viewFloor, measureGridMinHeight(grid)));
+  const sheetMin = Math.max(MIN_SHEET_PANE, viewFloor);
   const sheetMax = Math.max(sheetMin, available - gridMin);
   const ratio = readSplitRatio();
   // The drag handle may take the sheet pane up to the point where only 160px of
   // grid is left (the same limit the drag itself uses). The old clamp used the
   // full grid height, so on a tall mode such as 混合 24 the handle moved but the
   // pane snapped back. Without a saved ratio, open tall enough for the whole chart.
-  const svgEl0 = sheet.querySelector("#sheet svg");
-  const barNeed = $("barNowWrap") ? $("barNowWrap").offsetHeight : 0;
-  const svgNeed = svgEl0 ? Math.ceil(svgEl0.getBoundingClientRect().height) + 24 + barNeed : 0;
+  const svgNeed = sheetSvgNeed();
   const hardMax = Math.max(sheetMin, available - 160);
-  let sheetH = ratio != null ? Math.round(available * ratio) : Math.max(sheetMax, Math.min(svgNeed, hardMax));
+  let sheetH = ratio != null ? Math.round(available * ratio) : Math.max(sheetMax, Math.min(svgNeed || sheetMin, hardMax));
   sheetH = Math.max(sheetMin, Math.min(sheetH, hardMax));
   sheet.style.flex = `0 0 ${sheetH}px`;
   sheet.style.height = `${sheetH}px`;
@@ -507,7 +533,8 @@ function bindSheetGridSplit() {
     if (!stage || !sheet || !handle) return;
     const other = (meta ? meta.offsetHeight : 0) + (toolbar ? toolbar.offsetHeight : 0) + handle.offsetHeight + (warn && !warn.hidden ? warn.offsetHeight : 0);
     const available = Math.max(1, stage.clientHeight - other);
-    const next = Math.max(MIN_SHEET_PANE, Math.min(startH + (pointerY(event) - startY), available - 160));
+    const floor = Math.max(MIN_SHEET_PANE, sheetViewFloor(available));
+    const next = Math.max(floor, Math.min(startH + (pointerY(event) - startY), available - 160));
     saveSplitRatio(next / available);
     applySheetGridSplit();
   };

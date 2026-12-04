@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261204v";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261204v";
+import * as M from "./model.js?v=20261205a";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261205a";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -313,7 +313,7 @@ function paintGrid() {
         beatCols += `<div class="col ${pip}" data-col="${i}">${cells}</div>`;
       }
       const parity = b % 2 === 0 ? "beat-a" : "beat-b";
-      cols += `<div class="beat-group ${parity}" data-b="${b}">${beatCols}</div>`;
+      cols += `<div class="beat-group ${parity}" data-b="${b}" style="--n:${beatCells}">${beatCols}</div>`;
       if (b !== g.top - 1) cols += '<div class="group-gap" aria-hidden="true"></div>';
     }
     const lineTop = 48 + 28 + (showStick ? 40 : 0);

@@ -6,9 +6,9 @@
     mode: "browse",
     board: "guitar",
     inst: "acoustic",
-    key: 4, // E
+    key: 0, // C
     useEnh: false,
-    scale: "harMinor",
+    scale: "major",
     pattern: 3, // La
     showAll: false,
     label: "name",
@@ -22,6 +22,7 @@
     pendingLevelUp: false,
     shapeLock: "all"
   };
+  var CAGED_TO_SOLFA = { C: "mi", A: "sol", G: "la", E: "do", D: "re" };
   var INLAYS = { 3: 1, 5: 1, 7: 1, 9: 1, 12: 2, 15: 1 };
 
   function tonicName() {
@@ -35,7 +36,7 @@
     var tun = T.TUNINGS[state.board];
     if (state.showAll && state.mode === "browse") {
       var all = [], seen = {};
-      T.PATTERNS.forEach(function (p) {
+      (state.showAll === "caged" ? T.CAGED_PATTERNS : T.PATTERNS).forEach(function (p) {
         var an = T.anchorFrets(tonicName(), state.scale, p.id, tun.frets);
         an.anchors.forEach(function (a) {
           T.patternNotes(state.board, tonicName(), state.scale, p.id, a).forEach(function (n) {
@@ -376,6 +377,15 @@
       b.textContent = p.label.replace(" 指型", "");
       box.appendChild(b);
     });
+    T.CAGED_PATTERNS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("data-shape", String(p.id));
+      b.setAttribute("data-system", "caged");
+      b.setAttribute("role", "radio");
+      b.textContent = p.label;
+      box.appendChild(b);
+    });
     box.setAttribute("data-ready", "1");
   }
 
@@ -431,13 +441,15 @@
     });
     document.querySelectorAll("#shapeLockBtns button").forEach(function (b) {
       b.classList.toggle("on", b.getAttribute("data-shape") === String(state.shapeLock));
+      if (b.getAttribute("data-system") === "caged") b.hidden = state.board === "bass";
     });
     var lv = T.levelById(state.level);
     var lockHint = document.getElementById("shapeLockHint");
     if (state.shapeLock !== "all") {
       lockHint.textContent = "現在只練" + T.patternLabel(+state.shapeLock) + "，每一級都出這個指型。";
+      if (T.isCagedPattern(state.shapeLock)) lockHint.textContent += "題目會用該型的和弦形狀位置出題。";
     } else {
-      lockHint.textContent = "選「全部／依關卡」時，前面關卡先練 La 指型，愈後面指型愈多。也可以鎖成單一指型，專門練那一個。";
+      lockHint.textContent = "選「全部／依關卡」時，前面關卡先練 La 指型，愈後面指型愈多。也可以鎖成單一指型（唱名指型或 CAGED 型），專門練那一個。CAGED 型只有吉他。";
     }
     document.getElementById("levelHint").textContent = lv.blurb || "";
     var how;
@@ -534,15 +546,24 @@
   }
 
   function render() {
+    // CAGED 指型只在吉他顯示；切到 Bass 時退回 La 指型（唱名指型）。
+    if (state.board === "bass") {
+      if (T.isCagedPattern(state.pattern)) state.pattern = 3;
+      if (state.showAll === "caged") state.showAll = "solfa";
+      if (T.isCagedPattern(state.shapeLock)) state.shapeLock = "all";
+    }
+    var cagedGroup = document.getElementById("cagedGroup");
+    if (cagedGroup) cagedGroup.hidden = state.board === "bass";
     fillSelects();
     setSeg("#modeBtns", "data-mode", state.mode);
     setSeg("#boardBtns", "data-board", state.board);
     setSeg("#instBtns", "data-inst", state.inst);
     setSeg("#labelBtns", "data-label", state.label);
-    document.querySelectorAll("#patBtns button").forEach(function (b) {
+    document.querySelectorAll("#patBtns button, #cagedBtns button").forEach(function (b) {
       var id = b.getAttribute("data-pattern");
       b.classList.toggle("on", !state.showAll && String(state.pattern) === id);
-      if (id === "all") b.classList.toggle("on", !!state.showAll);
+      if (id === "all") b.classList.toggle("on", state.showAll === "solfa");
+      if (id === "all-caged") b.classList.toggle("on", state.showAll === "caged");
     });
     document.getElementById("instHint").textContent = (A.INSTRUMENTS[state.inst].hint || "");
     var isMode = T.isModeScale(state.scale);
@@ -552,14 +573,20 @@
     var an = T.anchorFrets(tonicName(), state.scale, state.pattern, T.TUNINGS[state.board].frets);
     var solfaLab = an.lowSolfaLabel || T.solfaDisplay(an.solfa);
     var tonicSolfa = T.isMinorSystem(state.scale) ? "La" : "Do";
-    document.querySelectorAll("#patBtns button[data-pattern]").forEach(function (b) {
+    document.querySelectorAll("#patBtns button[data-pattern], #cagedBtns button[data-pattern]").forEach(function (b) {
       var id = b.getAttribute("data-pattern");
-      if (id === "all") return;
+      if (id === "all" || id === "all-caged") return;
       b.textContent = T.patternLabel(+id);
     });
     if (state.showAll && state.mode === "browse") {
       document.getElementById("boardHint").textContent =
-        "上面是最細的弦（1 弦），跟 TAB 譜一樣。指板可左右滑動。正在顯示這個音階的全部把位。主音當 " + tonicSolfa + "。";
+        "上面是最細的弦（1 弦），跟 TAB 譜一樣。指板可左右滑動。正在顯示這個音階的全部" + (state.showAll === "caged" ? " CAGED 指型" : "把位") + "。主音當 " + tonicSolfa + "。";
+    } else if (an.caged) {
+      document.getElementById("boardHint").textContent =
+        "上面是最細的弦（1 弦），跟 TAB 譜一樣。指板可左右滑動。這是 " + an.shape + " 型：把開放 " + an.shape + " 和弦的形狀，平移到 Do＝" + an.namesakeName + " " +
+        (T.isMinorSystem(state.scale) ? "（小調的相對大調）" : "") + "的位置。這個型在" +
+        T.anchorsRangeText(state.pattern, an.anchors, T.TUNINGS[state.board].frets) +
+        "。和唱名指型的 " + T.solfaDisplay(CAGED_TO_SOLFA[an.shape]) + " 是同一區。";
     } else {
       document.getElementById("boardHint").textContent =
         "上面是最細的弦（1 弦），跟 TAB 譜一樣。指板可左右滑動。這個指型在" +
@@ -685,8 +712,27 @@
     all.type = "button";
     all.setAttribute("data-pattern", "all");
     all.textContent = "全部把位";
-    all.addEventListener("click", function () { state.showAll = true; render(); });
+    all.addEventListener("click", function () { state.showAll = "solfa"; render(); });
     document.getElementById("patBtns").appendChild(all);
+    T.CAGED_PATTERNS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("data-pattern", String(p.id));
+      b.setAttribute("role", "radio");
+      b.textContent = p.label;
+      b.addEventListener("click", function () {
+        state.pattern = p.id;
+        state.showAll = false;
+        render();
+      });
+      document.getElementById("cagedBtns").appendChild(b);
+    });
+    var allC = document.createElement("button");
+    allC.type = "button";
+    allC.setAttribute("data-pattern", "all-caged");
+    allC.textContent = "全部 CAGED";
+    allC.addEventListener("click", function () { state.showAll = "caged"; render(); });
+    document.getElementById("cagedBtns").appendChild(allC);
 
     fillLevelBtns();
     fillShapeLockBtns();
@@ -719,6 +765,7 @@
       var b = e.target.closest("button[data-board]");
       if (!b) return;
       state.board = b.getAttribute("data-board");
+      if (state.board === "bass" && T.isCagedPattern(state.shapeLock)) state.shapeLock = "all";
       if (state.autoInst) state.inst = defaultInstForBoard();
       if (state.mode === "quiz") newQuestion();
       else render();

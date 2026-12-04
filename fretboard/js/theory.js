@@ -26,12 +26,26 @@
   //（例如 A Dorian 是 6 7 1 2 3 #4 5，唱名框架的 do 是 C，但 F 變成 F#）。
   // 五個指型由低到高：Mi、Sol、La、Do、Re。介面只用唱名，不寫編號。
   var PATTERNS = [
-    { id: 1, solfa: "mi", parentDeg: 2, label: "Mi 指型" },
-    { id: 2, solfa: "sol", parentDeg: 4, label: "Sol 指型" },
-    { id: 3, solfa: "la", parentDeg: 5, label: "La 指型" },
-    { id: 4, solfa: "do", parentDeg: 0, label: "Do 指型" },
-    { id: 5, solfa: "re", parentDeg: 1, label: "Re 指型" }
+    { id: 1, solfa: "mi", parentDeg: 2, label: "Mi 指型", system: "solfa" },
+    { id: 2, solfa: "sol", parentDeg: 4, label: "Sol 指型", system: "solfa" },
+    { id: 3, solfa: "la", parentDeg: 5, label: "La 指型", system: "solfa" },
+    { id: 4, solfa: "do", parentDeg: 0, label: "Do 指型", system: "solfa" },
+    { id: 5, solfa: "re", parentDeg: 1, label: "Re 指型", system: "solfa" }
   ];
+
+  // CAGED 指型（只用在吉他）：以開放和弦的形狀為準，依調往上平移。
+  // rootPc：該形狀原本開放和弦的根音（C、A、G、E、D）。span：和弦形狀佔的格數（從平移起點算起）。
+  // 平移格數 n＝唱名框架的 do（大調系的主音，小調系的相對大調主音）與形狀根音差幾個半音。
+  // 把位窗：[n-1, n+span]，也就是和弦形狀所在格再往低音方向多一格（食指伸展）。
+  // 以 C 大調為例：C 型 0–4（開放把位時窗寬不變，補回一格）、A 型 2–5、G 型 4–8、E 型 7–10、D 型 9–13。同音高只留一顆的規則與唱名指型相同。
+  var CAGED_PATTERNS = [
+    { id: 11, shape: "C", rootPc: 0, span: 3, label: "C 型", system: "caged" },
+    { id: 12, shape: "A", rootPc: 9, span: 2, label: "A 型", system: "caged" },
+    { id: 13, shape: "G", rootPc: 7, span: 3, label: "G 型", system: "caged" },
+    { id: 14, shape: "E", rootPc: 4, span: 2, label: "E 型", system: "caged" },
+    { id: 15, shape: "D", rootPc: 2, span: 3, label: "D 型", system: "caged" }
+  ];
+  function isCagedPattern(id) { return Number(id) >= 11; }
 
   // parent：要找到「do」相對於主音的半音數與字母數（主音走到 do）。
   var SCALES = [
@@ -75,6 +89,7 @@
   }
   function patternById(id) {
     for (var i = 0; i < PATTERNS.length; i++) if (PATTERNS[i].id === id) return PATTERNS[i];
+    for (var j = 0; j < CAGED_PATTERNS.length; j++) if (CAGED_PATTERNS[j].id === id) return CAGED_PATTERNS[j];
     return null;
   }
 
@@ -204,6 +219,17 @@
     if (maxFret == null) maxFret = 16;
     var spelled = spellScale(tonicName, scaleId);
     var pat = patternById(patternId);
+    if (pat.system === "caged") {
+      var shift = (spelled.parent.pc - pat.rootPc + 12) % 12;
+      var cagedOut = [];
+      if (boxFits(pat.id, shift, maxFret)) cagedOut.push(shift);
+      if (boxFits(pat.id, shift + 12, maxFret)) cagedOut.push(shift + 12);
+      return {
+        namesakePc: spelled.parent.pc, namesakeDegree: "1", namesakeName: spelled.parent.name,
+        anchors: cagedOut, solfa: "", solfaLabel: "", lowSolfa: "", lowSolfaLabel: "", altered: false,
+        pattern: pat.id, parent: spelled.parent, caged: true, shape: pat.shape
+      };
+    }
     var rec = namesakeInScale(tonicName, scaleId, patternId);
     var namesakePc = rec.pc;
     var openPc = 4; // 最低弦都是 E
@@ -233,6 +259,7 @@
   // 若 anchor+lo < 0：夾到空弦（不把整個窗移高八度），開放把位仍保留。超過指板上限的把位不採用。
   function boxOffset(patternId) {
     var id = Number(patternId);
+    if (id >= 11) { var cp = patternById(id); return { lo: -1, hi: cp.span }; }
     if (id === 2 || id === 3 || id === 5) return { lo: -1, hi: 3 };
     if (id === 4) return { lo: -1, hi: 2 };
     return { lo: 0, hi: 4 };
@@ -244,7 +271,11 @@
     var hi = anchor + off.hi;
     var clampedLow = false;
     var clampedHigh = false;
-    if (lo < 0) { lo = 0; clampedLow = true; }
+    if (lo < 0) {
+      // CAGED 型在開放把位時，窗寬保持不變（往高音方向補回被夾掉的那一格），形狀才完整。
+      if (isCagedPattern(patternId)) hi += -lo;
+      lo = 0; clampedLow = true;
+    }
     if (maxFret != null && hi > maxFret) { hi = maxFret; clampedHigh = true; }
     return { lo: lo, hi: hi, anchor: anchor, clampedLow: clampedLow, clampedHigh: clampedHigh };
   }
@@ -719,7 +750,7 @@
   }
 
   var api = {
-    LETTERS: LETTERS, KEYS: KEYS, MAJOR: MAJOR, SCALES: SCALES, PATTERNS: PATTERNS, TUNINGS: TUNINGS, BOX_SPAN: BOX_SPAN,
+    LETTERS: LETTERS, KEYS: KEYS, MAJOR: MAJOR, SCALES: SCALES, PATTERNS: PATTERNS, CAGED_PATTERNS: CAGED_PATTERNS, isCagedPattern: isCagedPattern, TUNINGS: TUNINGS, BOX_SPAN: BOX_SPAN,
     parseTonic: parseTonic, spellLetter: spellLetter, tonicNameOf: tonicNameOf,
     scaleById: scaleById, patternById: patternById, keyByName: keyByName,
     parentDo: parentDo, spellScale: spellScale, degreeLabel: degreeLabel,

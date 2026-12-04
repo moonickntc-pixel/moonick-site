@@ -23,6 +23,8 @@ h1{margin:0 0 10px;font-size:28px;text-align:center}
 button.small{min-height:44px;font-size:15px;padding:6px 12px;border-radius:999px;border:2px solid var(--accent);background:transparent;font-weight:700;cursor:pointer;font-family:inherit;color:inherit}
 select{flex:1;min-height:48px;font-size:18px;font-weight:700;padding:6px 12px;border-radius:10px;background:var(--paper)}
 #playPat,.quiz-actions #submitQ,.quiz-actions #nextQ{width:100%;font-size:20px;background:var(--accent);color:var(--accent-text);border-radius:12px}
+.sublabel{font-weight:700;font-size:15px;color:var(--muted);margin:10px 0 6px}
+#cagedGroup[hidden],button[hidden]{display:none!important}
 .pat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .pat-grid button{border-radius:12px;padding:8px 6px;font-size:16px;min-height:48px;white-space:nowrap}
 .scope{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:16px}

@@ -20,7 +20,7 @@
 <meta name="twitter:title" id="twitter-title" content="吉他／Bass 音階工具｜慕尼克">
 <meta name="twitter:description" id="twitter-description" content="在指板上練習吉他與 Bass 的各種調性、音階與五個指型，點音就能聽到聲音，也可以做小測驗自己批改。">
 <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/fretboard/og-moonick.png">
-<link rel="stylesheet" href="css/app.css?v=20261122k">
+<link rel="stylesheet" href="css/app.css?v=20261204a">
 <script>
   (function () {
     var h = location.hostname.toLowerCase().replace(/\.$/, "");
@@ -128,8 +128,13 @@
 
     <div class="group" id="patGroup">
       <div class="label">指型</div>
-      <div class="pat-grid" id="patBtns" role="radiogroup" aria-label="指型"></div>
-      <p class="hint" id="patHint">五個指型用唱名來叫：Mi、Sol、La、Do、Re。名字就是 6 弦（Bass 是 4 弦）上最低那個音，在這個唱名框架裡的唱名。小調系主音當 La，大調系主音當 Do。</p>
+      <p class="sublabel" id="solfaTitle">唱名指型（Mi／Sol／La／Do／Re）</p>
+      <div class="pat-grid" id="patBtns" role="radiogroup" aria-label="唱名指型"></div>
+      <div id="cagedGroup">
+        <p class="sublabel" id="cagedTitle">CAGED 指型（C／A／G／E／D 型）</p>
+        <div class="pat-grid" id="cagedBtns" role="radiogroup" aria-label="CAGED 指型"></div>
+      </div>
+      <p class="hint" id="patHint">唱名指型：名字是 6 弦（Bass 是 4 弦）上最低那個音在唱名框架裡的唱名，小調系主音當 La，大調系主音當 Do。CAGED 指型（只有吉他）：用 C、A、G、E、D 五個開放和弦的形狀來記，依調往上平移。</p>
     </div>
 
     <div class="group" id="labelGroup">
@@ -179,9 +184,9 @@
   <p>音色取樣：FluidR3 GM SoundFont（Frank Wen），依 <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a> 授權使用，轉檔版本來自 <a href="https://github.com/gleitz/midi-js-soundfonts" target="_blank" rel="noopener">gleitz/midi-js-soundfonts</a>。與十二音圓形音階工具同一套音色與音量。</p>
 </footer>
 
-<script src="js/theory.js?v=20261122k"></script>
-<script src="js/quiz.js?v=20261122k"></script>
-<script src="js/audio.js?v=20261122k"></script>
-<script src="js/app.js?v=20261122k"></script>
+<script src="js/theory.js?v=20261204a"></script>
+<script src="js/quiz.js?v=20261204a"></script>
+<script src="js/audio.js?v=20261204a"></script>
+<script src="js/app.js?v=20261204a"></script>
 </body>
 </html>

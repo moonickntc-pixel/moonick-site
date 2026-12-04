@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261130w";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261130w";
+import * as M from "./model.js?v=20261204t";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261204t";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -136,8 +136,19 @@ function sourceGroove() {
   });
 }
 
+function clearSplitStyles() {
+  const sheet = $("sheetWrap");
+  if (!sheet) return;
+  if ($("stage")) $("stage").style.height = "";
+  sheet.style.flex = "";
+  sheet.style.height = "";
+  sheet.style.maxHeight = "";
+}
+
 function paint() {
   document.body.classList.toggle("viewing", state.groove.viewMode);
+  // 只看樂譜：拿掉編輯時固定的譜面高度，整頁滿版往下排，不會出現譜面旁的捲軸。
+  if (state.groove.viewMode) clearSplitStyles();
   paintChrome();
   paintGrid();
   paintBanner();
@@ -153,7 +164,6 @@ function paintChrome() {
   document.querySelectorAll(".metro button[data-metro]").forEach((btn) => {
     btn.classList.toggle("on", Number(btn.dataset.metro) === g.metronome);
   });
-  $("advancedBtn").classList.toggle("on", state.advanced);
   $("viewBtn").innerHTML = g.viewMode ? "回到<br>編輯" : "只看<br>樂譜";
   $("undoBtn").disabled = state.past.length === 0;
   $("redoBtn").disabled = state.future.length === 0;
@@ -214,7 +224,6 @@ function legendHtml() {
     ["o", "開"],
     ["+", "開完後閉合 / 只關沒打到"],
     ["♫", "Flam"],
-    ["××", "Drag"],
     ["x", "Hi-hat foot"],
   ];
   return items.map(([mark, name]) => `<div><b>${mark}</b> ${name}</div>`).join("");
@@ -260,7 +269,7 @@ function paintGrid() {
     : defaultCells === 12
       ? "混合 12：每拍 12 點。藍線是 16 分音符（每 3 點），金線是 8 分三連音（每 4 點）。"
       : defaultCells === 24
-        ? "混合 24：每拍 24 點。藍線是六連音（每 4 點），金線是八連音（每 3 點）。16 分音符每 6 點，8 分三連音每 8 點。"
+        ? "混合 24（舊連結）：每拍 24 點。現在建議用 8 分或 16 分格子，再點每一拍上方的數字設 3／6／8 連音。"
         : "";
   let html = mixNote ? `<p class="mix-key">${mixNote}</p>` : "";
   html += `<div class="lyric-paste-bar">
@@ -328,7 +337,7 @@ function paintGrid() {
   if (g.measures < M.MAX_MEASURES) {
     html += '<button type="button" class="add-measure" data-action="add-measure" aria-label="Add measure">+</button>';
   }
-  html += `</div><p class="hint">點格子寫音符。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12、混合 24 還是整首共用的密格子。</p>`;
+  html += `</div><p class="hint">點格子寫音符。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12 是整首共用的密格子；左邊「Double shuffle」一鍵填 1、3、4、6 點。</p>`;
   $("grid").innerHTML = html;
   requestAnimationFrame(fitWritingArea);
 }
@@ -462,8 +471,16 @@ function applySheetGridSplit() {
   const sheetMin = MIN_SHEET_PANE;
   const sheetMax = Math.max(sheetMin, available - gridMin);
   const ratio = readSplitRatio();
-  let sheetH = ratio != null ? Math.round(available * ratio) : sheetMax;
-  sheetH = Math.max(sheetMin, Math.min(sheetH, available - Math.min(gridMin, available - sheetMin)));
+  // The drag handle may take the sheet pane up to the point where only 160px of
+  // grid is left (the same limit the drag itself uses). The old clamp used the
+  // full grid height, so on a tall mode such as 混合 24 the handle moved but the
+  // pane snapped back. Without a saved ratio, open tall enough for the whole chart.
+  const svgEl0 = sheet.querySelector("#sheet svg");
+  const barNeed = $("barNowWrap") ? $("barNowWrap").offsetHeight : 0;
+  const svgNeed = svgEl0 ? Math.ceil(svgEl0.getBoundingClientRect().height) + 24 + barNeed : 0;
+  const hardMax = Math.max(sheetMin, available - 160);
+  let sheetH = ratio != null ? Math.round(available * ratio) : Math.max(sheetMax, Math.min(svgNeed, hardMax));
+  sheetH = Math.max(sheetMin, Math.min(sheetH, hardMax));
   sheet.style.flex = `0 0 ${sheetH}px`;
   sheet.style.height = `${sheetH}px`;
   sheet.style.maxHeight = `${sheetH}px`;
@@ -673,8 +690,7 @@ function scheduleNotation() {
 function renderNotation() {
   if ($("grid") && state.groove) applyGridWrap();
   const g = sourceGroove();
-  const text = state.abcDirty ? $("abc").value : M.toAbc(g);
-  if (!state.abcDirty) $("abc").value = text;
+  const text = state.abcDirty ? $("abc").value : "";
   const host = $("sheet");
   host.classList.add("wide");
   const hostWidth = Math.max(280, $("sheetWrap").clientWidth - 16);
@@ -689,39 +705,52 @@ function renderNotation() {
   // Phones keep the default so the tighter systems do not get more crowded.
   const annotSize = compactType ? 12 : 18;
   const staffSep = !compactType && hasAnnot ? 16 : 8;
-  const scale = narrow
+  const scale = narrow && !printing
     ? roomy ? 1.18 : g.division >= 48 ? 0.92 : 1.02
     : 1;
   // abcjs draws the 5 lines at a fixed size inside `staffwidth`, then we fit
   // that line to the card. A full-width engraving stays about 40px tall.
   // Engraving narrower, then fitting, brings the lines and noteheads up to
   // about 75px — the size a teacher can read from a laptop.
-  const width = narrow ? hostWidth : Math.round(Math.min(hostWidth, hostWidth * 0.56));
-  const sheetText = text
+  // 2026-12-04：譜面自己決定每一行放幾小節（最多 4 小節），依螢幕寬度與每小節的格子密度；
+  // 密的小節（32 分、連音、混合 12）放少一點，行數平均分配，最後一行不會只剩一小節被拉很長。
+  const layoutWidth = printing ? printing.width : hostWidth;
+  const capacity = printing ? printing.capacity : Math.max(8, Math.floor(layoutWidth / (narrow ? 20 : 19)));
+  const systems = M.planSystems(g, { maxBars: 4, capacity });
+  const lineWeight = (() => {
+    let at = 0;
+    let best = 0;
+    for (const count of systems) {
+      let w = 0;
+      for (let m = at; m < at + count; m++) w += M.barWeight(g, m);
+      best = Math.max(best, w);
+      at += count;
+    }
+    return best;
+  })();
+  const text2 = state.abcDirty ? text : M.toAbc(g, { systems });
+  if (!state.abcDirty) $("abc").value = text2;
+  // 畫的寬度：至少是版面的 56%（字和符頭夠大），格子越密就畫越寬，避免音符擠在一起重疊。
+  const width = printing
+    ? Math.round(Math.max(700, lineWeight * 11 + 60))
+    : narrow
+      ? Math.round(Math.max(hostWidth, lineWeight * 9 + 40))
+      : Math.round(Math.min(layoutWidth * 1.15, Math.max(layoutWidth * 0.56, lineWeight * 11 + 60)));
+  const sheetText = text2
     .replace(/%%staffsep \d+/, `%%staffsep ${staffSep}`)
     .replace(/%%sysstaffsep \d+/, `%%sysstaffsep ${staffSep}`)
-    .replace(/\nK:C perc/, `\n%%annotationfont * ${annotSize}\nK:C perc`);
+    .replace(/\nK:C perc/, `\n%%annotationfont * ${annotSize}\n%%barnumbers 1\nK:C perc`);
   try {
     const tunes = window.ABCJS.renderAbc("sheet", sheetText, {
       add_classes: true,
       accentAbove: true,
+      oneSvgPerLine: !!printing,
       staffwidth: width,
       paddingleft: 0,
       paddingright: 0,
       scale,
       format: {
         annotationfont: `* ${annotSize}`,
-      },
-      wrap: {
-        minSpacing: narrow ? (roomy ? 1.5 : 1.1) : g.division >= 24 ? 0.3 : roomy ? 0.8 : 0.5,
-        maxSpacing: narrow ? (roomy ? 6 : 2.8) : g.division >= 24 ? 4 : roomy ? 8 : 6,
-        // Phone: one bar per system. Desktop 16th: pack as many as fit (existing).
-        // Dense 12/24 grids used to force one bar per system, which for 6 bars
-        // of 混合 24 ate the viewport and left the wrapping grid with no room.
-        // Prefer at most about two systems so the grid can sit underneath.
-        // 32nd-note bars overflow a 2-bar system and get clipped; keep one bar
-        // per staff line so the whole measure stays on screen.
-        preferredMeasuresPerLine: narrow ? 1 : (g.division >= 24 ? 1 : g.measures),
       },
       selectionColor: "#bdebdd",
     });
@@ -737,11 +766,147 @@ function renderNotation() {
   enlargeNoteheads();
   if (!state.abcDirty) paintRockschoolMarks(sourceGroove());
   requestAnimationFrame(fitWritingArea);
+  scheduleBarNow();
+}
+
+// 目前小節提示：譜面上方固定一條，捲動譜面或格子區時更新「第 N 小節」。
+let barNowSource = "sheet";
+let barNowRaf = 0;
+
+function barFloatHeight() {
+  const bar = $("barNow");
+  return bar && bar.classList.contains("float") ? bar.offsetHeight : 0;
+}
+
+function currentBarFromSheet() {
+  const sheet = $("sheet");
+  const svg = sheet && sheet.querySelector("svg");
+  if (!svg) return 1;
+  const box = sheet.getBoundingClientRect();
+  const limitTop = Math.max(box.top, barFloatHeight());
+  const els = svg.querySelectorAll("g.abcjs-note, g.abcjs-rest");
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    if (r.bottom <= limitTop + (box.bottom - limitTop) * 0.35 || r.top >= box.bottom || r.right <= box.left + 2 || r.left >= box.right) continue;
+    const m = /abcjs-mm(\d+)/.exec(el.getAttribute("class") || "");
+    if (m) return Number(m[1]) + 1;
+  }
+  return 1;
+}
+
+function currentBarFromGrid() {
+  const grid = $("grid");
+  const list = grid ? grid.querySelectorAll(".measure") : [];
+  if (!list.length) return 1;
+  const gb = grid.getBoundingClientRect();
+  const limitTop = Math.max(gb.top, barFloatHeight());
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].getBoundingClientRect().bottom > limitTop + 40) return i + 1;
+  }
+  return list.length;
+}
+
+function updateBarNow() {
+  barNowRaf = 0;
+  const bar = $("barNow");
+  const wrap = $("barNowWrap");
+  if (!bar || !wrap || !state.groove) return;
+  const narrow = window.innerWidth <= 520;
+  bar.classList.toggle("float", narrow && wrap.getBoundingClientRect().top < 0);
+  const total = state.groove.measures;
+  let n;
+  if (barNowSource === "grid") n = currentBarFromGrid();
+  else n = currentBarFromSheet();
+  n = Math.max(1, Math.min(total, n));
+  $("barNowNum").textContent = String(n);
+  $("barNowTotal").textContent = ` / 共 ${total} 小節`;
+  bar.dataset.bar = String(n);
+}
+
+function scheduleBarNow(source) {
+  if (source) barNowSource = source;
+  if (!barNowRaf) barNowRaf = requestAnimationFrame(updateBarNow);
+}
+
+function bindBarNow() {
+  document.addEventListener("scroll", (event) => {
+    const t = event.target;
+    const el = t && t.nodeType === 1 ? t : null;
+    if (el && el.closest("#grid")) scheduleBarNow("grid");
+    else if (el && el.closest("#sheetWrap")) scheduleBarNow("sheet");
+    else {
+      // 整頁捲動（手機）：譜面還看得到就跟譜面，否則跟格子區。
+      const sb = $("sheet").getBoundingClientRect();
+      scheduleBarNow(sb.bottom > barFloatHeight() + 40 ? "sheet" : "grid");
+    }
+  }, true);
+  window.addEventListener("resize", () => scheduleBarNow());
+}
+
+// abcjs 的小節號從第 2 小節才開始標；這裡補上第 1 小節，樣式和位置對齊其他小節號。
+function addFirstBarNumber(svg) {
+  if (svg.querySelector(".abcjs-bar-number.first-bar-no")) return;
+  const staff = svg.querySelector(".abcjs-staff");
+  if (!staff) return;
+  const box = staff.getBBox();
+  const ref = svg.querySelector(".abcjs-bar-number");
+  const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  text.setAttribute("class", "abcjs-bar-number first-bar-no abcjs-l0 abcjs-m0 abcjs-v0");
+  text.setAttribute("data-name", "bar-number");
+  text.setAttribute("stroke", "none");
+  text.setAttribute("font-size", ref ? ref.getAttribute("font-size") : "19");
+  text.setAttribute("font-style", "italic");
+  text.setAttribute("font-family", "Times New Roman");
+  text.setAttribute("text-anchor", "middle");
+  text.setAttribute("x", "5.25");
+  text.setAttribute("y", String(box.y - 5.53));
+  text.textContent = "1";
+  (ref ? ref.parentNode : svg).appendChild(text);
+}
+
+// 譜面小節號改成「第N小節」加底色標籤，和拍號（4/4）明顯不同；只加在譜面外，不影響音符。
+function labelBarNumbers(svg) {
+  svg.querySelectorAll(".bar-label-bg").forEach((el) => el.remove());
+  svg.querySelectorAll("text.abcjs-bar-number").forEach((t) => {
+    const n = (t.textContent || "").replace(/\D/g, "") || t.getAttribute("data-n");
+    if (!n) return;
+    t.setAttribute("data-n", n);
+    while (t.firstChild) t.removeChild(t.firstChild);
+    t.textContent = `第${n}小節`;
+    const x0 = Number(t.getAttribute("x")) || 0;
+    t.removeAttribute("font-style");
+    t.setAttribute("font-family", "'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif");
+    t.setAttribute("font-weight", "800");
+    t.setAttribute("font-size", "10");
+    t.setAttribute("y", String((Number(t.getAttribute("y")) || 0) - 30));
+    t.setAttribute("fill", "#1b3a2c");
+    t.setAttribute("text-anchor", "start");
+    t.setAttribute("x", String(x0 < 40 ? 4 : x0 - 6));
+    let box;
+    try { box = t.getBBox(); } catch { return; }
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("class", "bar-label-bg rs-mark");
+    rect.setAttribute("x", String(box.x - 4));
+    rect.setAttribute("y", String(box.y - 1));
+    rect.setAttribute("width", String(box.width + 8));
+    rect.setAttribute("height", String(box.height + 2));
+    rect.setAttribute("rx", "7");
+    rect.setAttribute("fill", "#ffe08a");
+    t.parentNode.insertBefore(rect, t);
+  });
 }
 
 function enlargeNoteheads() {
-  const svg = document.querySelector("#sheet svg");
-  if (!svg) return;
+  // 列印時 abcjs 每一行畫成一張 svg（oneSvgPerLine），所以每張都要處理。
+  const all = [...document.querySelectorAll("#sheet svg")];
+  if (!all.length) return;
+  addFirstBarNumber(all.find((svg) => svg.querySelector(".abcjs-staff")) || all[0]);
+  all.forEach(enlargeNoteheadsIn);
+}
+
+function enlargeNoteheadsIn(svg) {
+  labelBarNumbers(svg);
   svg.querySelectorAll(".abcjs-notehead").forEach((path) => {
     const box = path.getBBox();
     if (!box.width || !box.height) return;
@@ -757,15 +922,15 @@ function enlargeNoteheads() {
 }
 
 function paintRockschoolMarks(groove) {
-  const svg = document.querySelector("#sheet svg");
-  if (!svg) return;
+  const all = [...document.querySelectorAll("#sheet svg")];
+  if (!all.length) return;
   const marks = M.staffMarks(groove);
-  const notes = [...svg.querySelectorAll("g.abcjs-note")].filter(
+  const notes = all.flatMap((svg) => [...svg.querySelectorAll("g.abcjs-note")]).filter(
     (note) => !note.classList.contains("abcjs-grace") && !note.closest(".abcjs-grace")
   );
   if (marks.length !== notes.length) return;
   notes.forEach((note, index) => paintNoteMarks(note, marks[index]));
-  revealStaffTop(svg);
+  all.forEach((svg) => revealStaffTop(svg));
 }
 
 function paintNoteMarks(note, mark) {
@@ -993,7 +1158,11 @@ function revealStaffTop(svg) {
   const narrow = window.innerWidth <= 520;
   // Phone keeps the engraving zoom and scrolls sideways. Desktop fits the
   // line to the card so a shorter engraving becomes a readable staff.
-  const displayWidth = narrow ? nextW * zoom : Math.max(1, sheet.clientWidth || nextW);
+  // 只看樂譜（手機）不要左右捲：太寬的行縮到剛好整寬。
+  const fitPhone = narrow && document.body.classList.contains("viewing") && sheet.clientWidth > 0;
+  const displayWidth = narrow
+    ? (fitPhone ? Math.min(nextW * zoom, sheet.clientWidth) : nextW * zoom)
+    : Math.max(1, sheet.clientWidth || nextW);
   const displayHeight = displayWidth * (nextH / nextW);
   svg.setAttribute("width", String(displayWidth));
   svg.setAttribute("height", String(displayHeight));
@@ -1003,6 +1172,22 @@ function revealStaffTop(svg) {
   // Let the sheet pane scroll if the engraving is taller than the reserved height,
   // so a three-system 32nd-note staff cannot squeeze the grid away.
   sheet.style.minHeight = "";
+  // abcjs sets an inline height and overflow:hidden from the engraving before the
+  // fit above rescales the svg. That fixed height was shorter than the svg and cut
+  // off the lower half of the chart. Size the box from the real svg and scroll only
+  // when the sheet pane itself is shorter.
+  const wrapEl = $("sheetWrap");
+  sheet.style.height = "auto";
+  if (!narrow && wrapEl && wrapEl.clientHeight > 0) {
+    const wcs = getComputedStyle(wrapEl);
+    const barH = $("barNowWrap") ? $("barNowWrap").offsetHeight : 0;
+    const room = wrapEl.clientHeight - (parseFloat(wcs.paddingTop) || 0) - (parseFloat(wcs.paddingBottom) || 0) - barH;
+    sheet.style.maxHeight = `${Math.max(60, Math.floor(room))}px`;
+    sheet.style.overflowY = "auto";
+  } else {
+    sheet.style.maxHeight = "";
+    sheet.style.overflowY = "visible";
+  }
 }
 
 function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = false }) {
@@ -1198,11 +1383,11 @@ function cymbalMenuHtml(measure) {
     <div class="group-label">音色</div>
     <div class="chip-row">${chips(M.CYMBAL_FILL_SOUNDS, "sound")}</div>
     <div class="group-label">這個小節</div>
-    <div class="chip-row">${chips(M.CYMBAL_FILL_PATTERNS, "measure")}${muteBtn("measure")}</div>
+    <div class="chip-row">${chips(M.CYMBAL_FILL_PATTERNS, "measure")}${muteBtn("measure")}<button type="button" data-action="double-shuffle" data-scope="measure" data-m="${measure}">Double shuffle 1346</button></div>
     <div class="chip-row">${downupChips("measure")}</div>
     <div class="chip-row">${comboChips("measure")}</div>
     <div class="group-label">全部小節</div>
-    <div class="chip-row">${chips(M.CYMBAL_FILL_PATTERNS, "all")}${muteBtn("all")}</div>
+    <div class="chip-row">${chips(M.CYMBAL_FILL_PATTERNS, "all")}${muteBtn("all")}<button type="button" data-action="double-shuffle" data-scope="all" data-m="${measure}">Double shuffle 1346</button></div>
     <div class="chip-row">${downupChips("all")}</div>
     <div class="chip-row">${comboChips("all")}</div>
     <button type="button" data-action="close-float">cancel</button>`;
@@ -1273,6 +1458,87 @@ function applyCymbalDownUp(el) {
   toast(`已填入 ${name}（${where}，其他位置保留）`);
 }
 
+function applyDoubleShuffle(el) {
+  const scope = el.dataset.scope || "all";
+  const fromMenu = el.closest && el.closest("#menu");
+  const sound = fromMenu ? state.cymbalSound || "normal" : "normal";
+  const result = M.fillDoubleShuffle(state.groove, { sound, scope, measureIndex: Number(el.dataset.m || 0) });
+  if (result.error) {
+    toast(result.error, 3600);
+    return;
+  }
+  commit(result.groove);
+  closeFloaters();
+  const where = scope === "measure" ? "這個小節" : "全部小節";
+  const moved = result.switched === 48 ? "格子已換成混合 12（原本的音符都保留），" : result.switched === 24 ? "格子已換成 1/16 三連音（原本的音符都保留），" : "";
+  toast(`${moved}Hi-hat 已填成 Double shuffle：每拍 1、3、4、6 點（${where}）。`, 3600);
+}
+
+function openFeetMenu(button, event) {
+  const box = button.getBoundingClientRect();
+  const html =
+    `<div class="group-label">腳部一鍵（全部小節）</div>` +
+    M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="all">${label}</button>`).join("") +
+    `<button type="button" data-action="close-float">cancel</button>`;
+  menu.classList.remove("cymbal-menu", "beat-menu");
+  openMenu(html, event.clientX || box.left, (event.clientY || box.top) - 10);
+  const top = Math.max(8, box.top - menu.offsetHeight - 6);
+  menu.style.top = `${top}px`;
+}
+
+function applyFeet(el) {
+  const scope = el.dataset.scope || "all";
+  const result = M.fillFeet(state.groove, { mode: el.dataset.mode, scope, measureIndex: Number(el.dataset.m || 0) });
+  if (result.error) {
+    toast(result.error);
+    return;
+  }
+  commit(result.groove);
+  closeFloaters();
+  const label = (M.FOOT_FILLS.find(([id]) => id === el.dataset.mode) || [0, "腳部"])[1];
+  toast(`已套用：${label}（${scope === "measure" ? "這個小節" : "全部小節"}）`);
+}
+
+function openPrintMenu(button, event) {
+  const box = button.getBoundingClientRect();
+  const html =
+    `<div class="group-label">列印方向</div>` +
+    `<button type="button" data-action="print-go" data-orient="portrait">直向（A4 直式）</button>` +
+    `<button type="button" data-action="print-go" data-orient="landscape">橫向（A4 橫式）</button>` +
+    `<button type="button" data-action="close-float">cancel</button>`;
+  menu.classList.remove("cymbal-menu", "beat-menu");
+  openMenu(html, event.clientX || box.left, event.clientY || box.top);
+  menu.style.top = `${Math.max(8, box.top - menu.offsetHeight - 6)}px`;
+}
+
+// 列印：用紙張寬度重畫譜面（一行最多 4 小節），每一行切成獨立一塊，換頁時不會從中間切開，
+// 也不會多印空白頁。方向用 @page 指定，瀏覽器列印視窗裡的方向會跟著。
+const PRINT_WIDTH = { portrait: 720, landscape: 1050 };
+// 紙上一行可放的格子數：直向一行 4 小節 16 分音符（64 格），橫向更寬。
+const PRINT_CAPACITY = { portrait: 68, landscape: 100 };
+let printing = null;
+function printChart(orient = "portrait") {
+  state.printOrient = orient === "landscape" ? "landscape" : "portrait";
+  let style = document.getElementById("printPageStyle");
+  if (!style) {
+    style = document.createElement("style");
+    style.id = "printPageStyle";
+    document.head.appendChild(style);
+  }
+  style.textContent = `@page { size: A4 ${state.printOrient}; margin: 12mm 12mm 14mm; }`;
+  printing = { width: PRINT_WIDTH[state.printOrient], capacity: PRINT_CAPACITY[state.printOrient] };
+  renderNotation();
+  document.body.classList.add("printing");
+  const done = () => {
+    window.removeEventListener("afterprint", done);
+    document.body.classList.remove("printing");
+    printing = null;
+    renderNotation();
+  };
+  window.addEventListener("afterprint", done);
+  setTimeout(() => window.print(), 60);
+}
+
 function openMenu(html, x, y) {
   popover.hidden = true;
   menu.innerHTML = html;
@@ -1322,8 +1588,6 @@ function openLabelMenu(button, event) {
     kick: [
       ["all_off", "all Kicks Off"],
       ["all_on", "all Kicks On"],
-      ["foot_nums", "HH foot #'s On"],
-      ["foot_ands", "HH foot &'s On"],
       ["mute", "mute kick sound"],
     ],
     tom1: [
@@ -1343,8 +1607,13 @@ function openLabelMenu(button, event) {
     ],
   };
   const items = menus[inst] || [];
+  const feet = inst === "kick"
+    ? `<div class="group-label">腳部（這個小節）</div>` +
+      M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="measure" data-m="${measure}">${label}</button>`).join("")
+    : "";
   const html =
     items.map(([id, label]) => `<button type="button" data-action="batch" data-inst="${inst}" data-m="${measure}" data-value="${id}">${label}</button>`).join("") +
+    feet +
     `<button type="button" data-action="close-float">cancel</button>`;
   openMenu(html, event.clientX, event.clientY);
 }
@@ -1531,19 +1800,20 @@ function openHelp(which) {
       <li><b>Ctrl-Z</b> undo, <b>Ctrl-Y</b> or <b>Ctrl-Shift-Z</b> redo.</li>
       <li><b>Left / right arrows</b> change the tempo when you are not typing.</li>
       <li><b>Click</b> a grid note to turn the usual voice on or off. Snare clicks land as accents, the way a backbeat is written.</li>
-      <li><b>Right-click</b> a note (or Advanced edit, then tap) for open hats, ghosts, cross-stick, buzz, flam, drag, ride, crash, cowbell, and hi-hat foot.</li>
+      <li><b>Right-click</b> a note (phone: long-press) for open hats, ghosts, cross-stick, buzz, flam, ride, crash, cowbell, and hi-hat foot.</li>
       <li><b>Ctrl and move</b> paints notes on. <b>Alt and move</b> turns them off.</li>
       <li>The <b>Hi-hat</b>, <b>Snare</b>, <b>Kick</b>, and <b>Stickings</b> names open a menu for that whole measure: all on, all off, ghosts, mute, hi-hat foot on the numbers or the &amp;s. Left-click still does this.</li>
       <li><b>Right-click</b> the <b>Hi-hat</b> name (long-press on a phone) for a fill menu: pick a cymbal-row sound (Hi-hat, Ride, Ride Bell, Crash, Cow Bell, Stacker, and the other voices in the cell menu) and a pattern (4ths, 8ths, 16ths, downbeats, upbeats, all on, clear), or a one-tap combo such as Ride on the beat and Bell on the &amp;s, for this bar or every bar. Pattern fills keep notes that are not in the pattern; only Clear wipes the row.</li>
       <li><b>Beat numbers</b> above the grid (1, 2, 3, 4) open a small menu to set just that beat to 8ths, 16ths, 8th triplets (3連音), sextuplets (6連音), or 32nds (8連音). Other beats keep the global grid. 還原 puts that beat back. Changing the left-hand global grid (1/8, 1/16, triplets, MIX) clears all per-beat settings. Undo restores them.</li>
-      <li><b>MIX 12</b> is 12 dots per beat, so 16ths and 8th triplets can share a bar. <b>MIX 24</b> is 24 dots per beat, so sextuplets (六連音, every 4th dot) and octuplets (八連音, every 3rd dot) can share a bar. Prefer a normal 8th or 16th grid plus per-beat 連音 when only a fill needs them.</li>
+      <li><b>混合 12</b> is 12 dots per beat, so 16ths and 8th triplets can share a bar. <b>Double shuffle</b>（左邊按鈕，或 Hi-hat 選單）一鍵把 Hi-hat 填成每拍 6 等分的 1、3、4、6 點。需要 6 連音、8 連音時，點每一拍上方的數字設定那一拍即可。</li>
+      <li><b>腳部</b>（下方按鈕或 Kick 名字）一鍵：大鼓正拍、踩 Hi-hat 正拍、反拍、八分音符；大鼓和踩 Hi-hat 在同一格會一起保留。</li>
       <li><b>歌詞</b>可以打在每一格上方，也會出現在五線譜上，並跟著分享連結走。按「貼整句歌詞」可一次貼上整句或整段：預設一個中文字對一下大鼓，空格和標點會略過，英文單字算一個，跨小節自動往下填。也可改對小鼓或每個格子。對齊後若要改回來，按「復原」。</li>
       <li><b>Stickings</b> can be Off, Right, Left, R/L, or Count. Count prints the syllable (1 e &amp; a). The measure menu also offers paradiddle, double paradiddle, and paradiddle-diddle when those patterns fit the grid.</li>
       <li><b>Metronome</b> options: solo, count-in, auto speed up, and an offset click that moves the strong beat to the e, &amp;, or a, or rotates each loop.</li>
       <li><b>Swing</b> delays the upbeats in playback only. 33% is a triplet shuffle. 50% is a dotted-eighth and sixteenth. The printed chart stays straight. Tuplet beats (3連音 / 6連音) are not swung.</li>
       <li><b>Share</b> copies a link. Bookmark it, or paste the query string from another groove tool that uses TimeSig, Div, H, S, and K.</li>
       <li>譜會自動留在這台電腦／手機的瀏覽器裡。</li>
-      <li><b>Print</b> sends the chart to the printer. Download saves SVG, PNG, or a MIDI file.</li>
+      <li><b>列印</b>可選直向或橫向，一行最多 4 小節。Download saves SVG, PNG, or a MIDI file.</li>
     </ul>
     <div class="modal-actions">
       <button type="button" class="ghost" data-action="about">About</button>
@@ -1729,9 +1999,17 @@ function handleAction(el, event) {
     const next = M.setBeatSubdiv(state.groove, Number(el.dataset.m), Number(el.dataset.b), el.dataset.cells === "default" ? null : Number(el.dataset.cells));
     closeFloaters();
     commit(next);
-  } else if (action === "advanced") {
-    state.advanced = !state.advanced;
-    paintChrome();
+  } else if (action === "double-shuffle") {
+    applyDoubleShuffle(el);
+  } else if (action === "feet-menu") {
+    openFeetMenu(el, event);
+  } else if (action === "feet-fill") {
+    applyFeet(el);
+  } else if (action === "print-menu") {
+    openPrintMenu(el, event);
+  } else if (action === "print-go") {
+    closeFloaters();
+    printChart(el.dataset.orient);
   } else if (action === "view") {
     state.groove = M.cloneGroove(state.groove);
     state.groove.viewMode = !state.groove.viewMode;
@@ -1841,7 +2119,7 @@ function handleAction(el, event) {
     const g = sourceGroove();
     const hits = M.hitsForGroove(g).concat(g.metronome ? M.metronomeHits(g, { rate: g.metronome, offset: g.offset === "rotate" ? "1" : g.offset }) : []);
     downloadBlob(`${fileStem()}.mid`, new Blob([M.encodeMidi(hits, g.tempo)], { type: "audio/midi" }));
-  } else if (action === "print") window.print();
+  } else if (action === "print") printChart(state.printOrient || "portrait");
   else if (action === "share") openShare(false);
   else if (action === "share-compact") openShare(true);
   else if (action === "short-share") makeShortLink();
@@ -2114,8 +2392,6 @@ function applySchool(school) {
   document.documentElement.dataset.school = school in SCHOOLS ? school : "rhythm";
   $("brandLogo").src = info.logo;
   $("brandLogo").alt = info.name;
-  $("railLogo").src = info.logo;
-  $("railLogo").alt = "";
   $("brandName").textContent = info.name;
   $("brandHome").href = info.home;
   $("homeBack").href = info.home;
@@ -2137,12 +2413,25 @@ function applySchool(school) {
 function boot() {
   applySchool(initialSchool());
   renderDivisions();
-  if (state.advanced) $("advancedBtn").classList.add("on");
   paint();
   renderPerm();
   setSampleStatus("載入音色中");
   kit.load(rememberedKit()).then(() => setSampleStatus("")).catch(() => setSampleStatus("音色載入失敗"));
   bindSheetGridSplit();
+  bindBarNow();
+  // 用瀏覽器選單（Ctrl+P／⌘P）列印時，也用紙張版面重畫（方向由列印視窗決定）。
+  window.addEventListener("beforeprint", () => {
+    if (printing) return;
+    printing = { width: PRINT_WIDTH[state.printOrient || "portrait"], capacity: PRINT_CAPACITY[state.printOrient || "portrait"], auto: true };
+    renderNotation();
+    document.body.classList.add("printing");
+  });
+  window.addEventListener("afterprint", () => {
+    if (!printing || !printing.auto) return;
+    printing = null;
+    document.body.classList.remove("printing");
+    renderNotation();
+  });
   window.addEventListener("resize", fitWritingArea);
 
   let lyricBase = null;
@@ -2215,8 +2504,7 @@ function boot() {
         setCell(cell.dataset.inst, Number(cell.dataset.i), "toggle");
         return;
       }
-      if (state.advanced) openCellMenu(cell, event);
-      else setCell(cell.dataset.inst, Number(cell.dataset.i), "toggle");
+      setCell(cell.dataset.inst, Number(cell.dataset.i), "toggle");
       return;
     }
     if (!event.target.closest("#menu") && !event.target.closest("#popover") && !event.target.closest("#modal")) closeFloaters();

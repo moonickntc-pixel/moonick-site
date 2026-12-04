@@ -485,3 +485,114 @@ html[data-school] .close-measure { color: var(--accent-press); }
   html[data-school] #toolbar { padding: 10px 0 0; gap: 8px; }
   html[data-school] .tool { min-height: 48px; border-radius: 12px; }
 }
+
+/* ===== 2026-12-04（20261204t）老師回饋修改 ===== */
+/* 8. 節拍器：整組上下置中、按鈕做成明顯的膠囊，選到的用亮黃色；Tap 也改明顯 */
+html[data-school] #top { align-items: center; }
+html[data-school] .metro {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.22);
+}
+html[data-school] .metro-label {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 8px 0 10px;
+  line-height: 1;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fff;
+}
+html[data-school] .metro button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  min-height: 0;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-weight: 800;
+  line-height: 1;
+}
+html[data-school] .metro button:hover { background: rgba(255, 255, 255, 0.3); }
+html[data-school] .metro button.on {
+  background: var(--rail-on, #ffe08a);
+  color: var(--rail-on-text, #1b3a2c);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+html[data-school] .tap-btn {
+  min-height: 32px;
+  min-width: 56px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--rail-on, #ffe08a);
+  color: var(--rail-on-text, #1b3a2c);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.28);
+}
+html[data-school] .tap-btn:active { transform: translateY(1px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28); }
+@media (max-width: 520px) {
+  html[data-school] .metro { padding: 2px 4px; gap: 3px; background: rgba(0, 0, 0, 0.18); }
+  html[data-school] .metro-label { display: none; }
+  html[data-school] .metro button { height: 28px; padding: 0 9px; font-size: 13px; }
+  html[data-school] .tap-btn { min-height: 28px; min-width: 0; padding: 0 10px; font-size: 13px; }
+}
+/* Double shuffle 按鈕在左側欄 */
+#shuffleBtn { font-size: 12px; line-height: 1.15; }
+#shuffleBtn .rail-sub { display: block; font-size: 11px; opacity: 0.85; }
+@media (max-width: 520px) { #shuffleBtn { white-space: nowrap; } #shuffleBtn br { display: none; } #shuffleBtn .rail-sub { display: inline; margin-left: 3px; } }
+
+/* 3. 只看樂譜：滿版往下排，譜面旁不再有捲軸 */
+body.viewing #stage { height: auto !important; overflow: visible !important; }
+body.viewing #sheetWrap {
+  flex: none !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+body.viewing #sheet { overflow: visible !important; }
+body.viewing #sheet svg { width: 100% !important; max-width: 100% !important; height: auto; }
+
+/* 3. 列印：只印譜面；每一行一張圖（abcjs oneSvgPerLine），換頁不切到行中間，不多印空白頁 */
+@media print {
+  html, body { height: auto !important; min-height: 0 !important; background: #fff !important; overflow: visible !important; }
+  #brandbar, #barNowWrap, #splitter, #warnings, #toast, #menu, #popover, #modal { display: none !important; }
+  #app, #stage, #sheetWrap {
+    position: static !important;
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+  }
+  #sheet { height: auto !important; max-height: none !important; overflow: visible !important; }
+  #sheet > div { height: auto !important; overflow: visible !important; break-inside: avoid; page-break-inside: avoid; }
+  #sheet svg {
+    display: block;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    margin: 0 0 2mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #legend { break-inside: avoid; }
+}

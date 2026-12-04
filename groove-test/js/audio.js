@@ -39,16 +39,22 @@ const LAYER_POOLS = {
   xstick: ["xstick", "xstick-b", "xstick-c"],
 };
 
-const ARTICULATION_GAIN = {
-  ghost: 0.42,
-  snare: 0.8,
-  snareAccent: 1.05,
-  snareRim: 1.12,
-  xstick: 0.72,
-};
+// 2026-12-04：每一下固定音量，力度只靠不同的錄音樣本（重音、Rim-shot、幽靈音各自是老師錄的那一下，
+// 音量差已經做在檔案裡）。這裡只有「每種聲音固定的混音比例」，不隨力度變大變小。
+// 小鼓家族（自然音色、沒有壓縮）維持 1；其他鼓與鈸統一降 4 dB，讓小鼓和大鼓的比例跟原本接近。
+const SNARE_FAMILY = new Set([
+  "snare", "snare-b", "snare-c",
+  "snareAccent", "snareAccent-b", "snareAccent-c",
+  "snareRim", "snareRim-b",
+  "ghost", "ghost-b", "ghost-c",
+  "xstick", "xstick-b", "xstick-c",
+  "buzz",
+]);
+const OTHER_MIX = 0.63;
+const MASTER_GAIN = 1.27;
 
 export const KITS = [
-  { id: "xjiang", label: "鼓組", recordedBuzz: true },
+  { id: "xjiang", label: "小江老師錄音", recordedBuzz: true },
 ];
 
 const KIT_KEY = "drumgrid-kit";
@@ -67,22 +73,24 @@ export function createKit() {
       const AC = window.AudioContext || window.webkitAudioContext;
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = 0.8;
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -12;
-      comp.knee.value = 8;
-      comp.ratio.value = 2.4;
-      comp.attack.value = 0.003;
-      comp.release.value = 0.14;
-      master.connect(comp);
-      comp.connect(ctx.destination);
+      master.gain.value = MASTER_GAIN;
+      // 不再做整體壓縮（原本 2.4:1）。只留一個防爆音的保護：平常不動作，
+      // 只有很多聲音同時疊到快破音（-1 dB 以上）時才擋一下。
+      const guard = ctx.createDynamicsCompressor();
+      guard.threshold.value = -1;
+      guard.knee.value = 0;
+      guard.ratio.value = 20;
+      guard.attack.value = 0.001;
+      guard.release.value = 0.08;
+      master.connect(guard);
+      guard.connect(ctx.destination);
     }
     if (ctx.state === "suspended") ctx.resume();
     return ctx;
   }
 
   function sampleUrl(kit, voice) {
-    return new URL(`../samples/${kit}/${voice}.mp3?v=20261130w`, import.meta.url).href;
+    return new URL(`../samples/${kit}/${voice}.mp3?v=20261204t`, import.meta.url).href;
   }
 
   async function fetchBuffer(kit, voice) {
@@ -90,7 +98,7 @@ export function createKit() {
     const context = ensure();
     let cache = null;
     try {
-      if ("caches" in window) cache = await caches.open("drumgrid-drums-v4");
+      if ("caches" in window) cache = await caches.open("drumgrid-drums-v5");
     } catch {
       cache = null;
     }
@@ -197,7 +205,7 @@ export function createKit() {
     if (!ctx || !master) return;
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
-    master.gain.setValueAtTime(0.8, now);
+    master.gain.setValueAtTime(MASTER_GAIN, now);
   }
 
   function silence() {
@@ -220,12 +228,12 @@ export function createKit() {
     }
     active.clear();
     openHats.clear();
-    if (master) master.gain.setValueAtTime(0.8, now + 0.03);
+    if (master) master.gain.setValueAtTime(MASTER_GAIN, now + 0.03);
   }
 
   let lastRecordedBuzzAt = null;
 
-  function play(inst, vel = 100, when = 0) {
+  function play(inst, vel = 100, when = 0, metronome = false) {
     const map = buffers[current];
     if (!map) return;
     unmute();
@@ -245,9 +253,11 @@ export function createKit() {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     const gain = ctx.createGain();
+    // 鼓的每一下固定音量；只有節拍器的強弱拍還用不同音量。
     const amount = Math.max(0.05, Math.min(1, vel / 127));
-    const shaped = ARTICULATION_GAIN[voiceFor(inst, vel, map)];
-    const peak = inst === "buzzBounce" ? 0.85 * amount : shaped != null ? shaped * (0.92 + 0.08 * amount) : inst === "clickSoft" ? 0.45 * amount : 0.42 + 0.58 * amount;
+    const peak = metronome
+      ? (inst === "clickSoft" ? 0.45 * amount : 0.42 + 0.58 * amount) * OTHER_MIX
+      : SNARE_FAMILY.has(voice) ? 1 : OTHER_MIX;
     gain.gain.setValueAtTime(peak, at);
     src.connect(gain);
     gain.connect(master);
@@ -360,7 +370,7 @@ export function createTransport(kit) {
       loopDur = plan.duration;
       countIn = plan.countIn || 0;
       slotTimes = plan.slotTimes || [];
-      for (const hit of plan.hits) kit.play(hit.inst, hit.vel, scheduledUntil + hit.time);
+      for (const hit of plan.hits) kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
       scheduledUntil += Math.max(0.05, plan.duration);
     };
 
@@ -388,7 +398,7 @@ export function createTransport(kit) {
       slotTimes = plan.slotTimes || [];
       for (const hit of plan.hits) {
         const at = start + hit.time;
-        if (at >= cut && at >= start) kit.play(hit.inst, hit.vel, at);
+        if (at >= cut && at >= start) kit.play(hit.inst, hit.vel, at, hit.metronome);
       }
       scheduledUntil = start + Math.max(0.05, plan.duration);
     };

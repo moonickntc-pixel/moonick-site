@@ -1251,3 +1251,26 @@ html[data-school] .menu .chip-row button.on {
 @media print {
   #splitter { display: none !important; }
 }
+
+/* v8：目前小節提示、格子區大號小節號碼 */
+#barNowWrap { height: 30px; margin: 0 0 4px; }
+#barNow {
+  display: flex; align-items: center; gap: 6px; height: 30px; box-sizing: border-box;
+  padding: 0 12px; border-radius: 15px; background: #ffe08a; color: #1b3a2c;
+  font-size: 15px; font-weight: 800; width: max-content; max-width: 100%;
+}
+#barNow b { font-size: 20px; font-weight: 900; }
+#barNow span { font-weight: 600; font-size: 13px; opacity: .75; }
+#barNow.float { position: fixed; top: 0; left: 8px; z-index: 40; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.measure { padding-top: 34px; }
+.measure .measure-no {
+  top: 2px; left: 0; right: auto; line-height: 30px; height: 30px; padding: 0 12px; box-sizing: border-box;
+  border-radius: 15px; background: #ffe08a; color: #1b3a2c; font-size: 22px; font-weight: 900; z-index: 3;
+}
+.measure .measure-no::before { content: "第 "; font-size: 14px; font-weight: 800; }
+.measure .measure-no::after { content: " 小節"; font-size: 14px; font-weight: 800; }
+@media (max-width: 520px) {
+  .measure .measure-no { left: 0; top: 2px; right: auto; font-size: 20px; line-height: 28px; height: 28px; }
+  .measure { padding-top: 34px; }
+}
+@media print { #barNowWrap { display: none !important; } }

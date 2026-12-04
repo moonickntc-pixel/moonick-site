@@ -1945,31 +1945,133 @@ function layoutMixedBar(g, m, unit, voice, ctx) {
 }
 
 function layoutCustomBeat(tokens, cells, unit) {
-  const allRest = tokens.every((token) => token === "z");
-  if (allRest) {
-    const units = Math.round(unit / 4);
-    return units <= 1 ? "z" : "z" + units;
+  return layoutSmartBeat(tokens, cells, unit);
+}
+
+function isRestToken(token) {
+  const core = String(token || "")
+    .replace(/"[^"]*"/g, "")
+    .replace(/![^!]*!/g, "")
+    .replace(/\{[^}]*\}/g, "");
+  return core === "z";
+}
+
+function gcdInt(a, b) {
+  a = Math.abs(Number(a) || 0);
+  b = Math.abs(Number(b) || 0);
+  while (b) {
+    const t = a % b;
+    a = b;
+    b = t;
   }
-  if (cells === 3) return scaleTuplet(tokens, 3, 2, unit, 8);
-  if (cells === 6) return scaleTuplet(tokens, 6, 4, unit, 16);
-  // 2, 4, 8: treat as a straight beat whose cell length is beat / cells of a quarter
-  const cellUnits = ((1 / 4) / cells) / (1 / unit);
-  if (Math.abs(cellUnits - 1) < 1e-9) return collapseStraight(tokens, unit === 32 ? 32 : unit === 8 ? 8 : 16);
-  return scaleStraight(tokens, cellUnits, cells === 8);
+  return a;
 }
 
-function scaleTuplet(tokens, p, q, unit, baseLen) {
-  // Write each tuplet note at its nominal length (8th for 3:2, 16th for 6:4).
-  // The (p:q ratio compresses them into one beat.
-  const cellUnits = (1 / baseLen) / (1 / unit);
-  const body = tokens.map((token) => lengthenToken(token, cellUnits)).join("");
-  return `(${p}:${q}:${p}` + body;
+function abcUnitsForSpan(cells, unit, span) {
+  return (span * unit) / (4 * cells);
 }
 
-function scaleStraight(tokens, cellUnits, beam) {
-  const body = tokens.map((token) => lengthenToken(token, cellUnits)).join("");
-  return body;
+function isPlainOrDotted(units, unit) {
+  if (!Number.isFinite(units) || units <= 0) return false;
+  return SIMPLE_LENGTHS.has((units / unit).toFixed(10));
 }
+
+function sustainSegments(tokens) {
+  const onsets = [];
+  tokens.forEach((token, i) => {
+    if (!isRestToken(token)) onsets.push(i);
+  });
+  if (!onsets.length) return [];
+  const segs = [];
+  if (onsets[0] > 0) segs.push({ token: "z", start: 0, span: onsets[0] });
+  onsets.forEach((start, k) => {
+    const end = k + 1 < onsets.length ? onsets[k + 1] : tokens.length;
+    segs.push({ token: tokens[start], start, span: end - start });
+  });
+  return segs;
+}
+
+function splitDrawableRun(token, slots, writtenSlot, unit) {
+  const bits = [];
+  let left = slots;
+  let first = true;
+  while (left > 0) {
+    let take = left;
+    while (take > 1 && !isPlainOrDotted(take * writtenSlot, unit)) take--;
+    if (take < 1 || !isPlainOrDotted(take * writtenSlot, unit)) return null;
+    const use = first && !isRestToken(token) ? token : "z";
+    bits.push(lengthenToken(use, take * writtenSlot));
+    first = false;
+    left -= take;
+  }
+  return bits;
+}
+
+/** One beat, one voice: use the coarsest regular values and as few rests as possible.
+ *  A lone kick on the downbeat becomes a quarter (or an 8th if it does not fill the beat).
+ *  6-tuplet beats are written as (6:4, not a string of 32nd-triplet fragments.
+ *  A 16th beat next to a 6-tuplet stays in 16ths, never 32nds plus leftover rests. */
+function layoutSmartBeat(tokens, cells, unit) {
+  if (!tokens.length) return "";
+  const beatUnits = unit / 4;
+  if (tokens.every(isRestToken)) return beatUnits <= 1 ? "z" : "z" + beatUnits;
+  const onsets = tokens.map((token, i) => (isRestToken(token) ? -1 : i)).filter((i) => i >= 0);
+  let step = cells;
+  for (const i of onsets) step = gcdInt(step, i);
+  if (!step) step = 1;
+  const segs = sustainSegments(tokens);
+  const straightOk =
+    Number.isInteger(cells / step) &&
+    segs.every((seg) => seg.span % step === 0 && isPlainOrDotted(abcUnitsForSpan(cells, unit, seg.span), unit));
+  if (straightOk) return segs.map((seg) => lengthenToken(seg.token, abcUnitsForSpan(cells, unit, seg.span))).join("");
+
+  const slots = cells / step;
+  if (Number.isInteger(slots) && (slots === 3 || slots === 6)) {
+    const p = slots;
+    const q = slots === 3 ? 2 : 4;
+    const writtenSlot = beatUnits / q;
+    const body = [];
+    let ok = true;
+    for (const seg of segs) {
+      const n = seg.span / step;
+      if (!Number.isInteger(n) || n <= 0) { ok = false; break; }
+      const bits = splitDrawableRun(seg.token, n, writtenSlot, unit);
+      if (!bits) { ok = false; break; }
+      body.push(...bits);
+    }
+    if (ok && body.length) return `(${p}:${q}:${body.length}` + body.join("");
+  }
+  if (cells === 12) return layoutTwelveFallback(tokens, unit);
+  return tokens.map((token) => lengthenToken(token, abcUnitsForSpan(cells, unit, 1))).join("");
+}
+
+/** When 16ths and 6-tuplets share a beat, write 16th-sized groups as 16ths, and only
+ *  keep a 32nd-triplet bracket for a group that actually needs the inner cells. */
+function layoutTwelveFallback(tokens, unit) {
+  const parts = [];
+  for (let i = 0; i < tokens.length; i += 3) {
+    const group = tokens.slice(i, i + 3);
+    while (group.length < 3) group.push("z");
+    const abc16 = unit / 16;
+    if (group.every(isRestToken)) parts.push({ kind: "rest", units: abc16 });
+    else if (isRestToken(group[1]) && isRestToken(group[2])) parts.push({ kind: "note", token: group[0], units: abc16 });
+    else parts.push({ kind: "tuplet", text: "(3" + group.join("") });
+  }
+  const merged = [];
+  for (const part of parts) {
+    const last = merged[merged.length - 1];
+    if (part.kind === "rest" && last && last.kind === "rest") last.units += part.units;
+    else merged.push({ ...part });
+  }
+  return merged
+    .map((part) => {
+      if (part.kind === "tuplet") return part.text;
+      const token = part.kind === "rest" ? "z" : part.token;
+      return lengthenToken(token, part.units);
+    })
+    .join("");
+}
+
 
 function lengthenToken(token, units) {
   if (Math.abs(units - 1) < 1e-9) return token;
@@ -1993,30 +2095,12 @@ const ABC_DRAWABLE = new Set(
 );
 
 function layoutBar(tokens, division, group) {
-  if (!isTripletDivision(division)) {
-    const parts = [];
-    for (let i = 0; i < tokens.length; i += group) {
-      parts.push(collapseStraight(tokens.slice(i, i + group), division));
-    }
-    return parts.join(" ");
+  const unit = abcUnit(division);
+  const parts = [];
+  for (let i = 0; i < tokens.length; i += group) {
+    parts.push(layoutSmartBeat(tokens.slice(i, i + group), group, unit));
   }
-  // Each (3 at the current note length occupies two of those lengths.
-  // An all-rest group becomes a rest so a mix bar is not a wall of empty 64ths.
-  const perBeat = Math.max(1, Math.round(group / 3));
-  const beats = [];
-  for (let b = 0; b < tokens.length; b += group) {
-    const beat = tokens.slice(b, b + group);
-    const pieces = [];
-    for (let i = 0; i < beat.length; i += 3) {
-      const slice = beat.slice(i, i + 3);
-      while (slice.length < 3) slice.push("z");
-      if (slice.every((token) => token === "z")) pieces.push({ rest: 2 });
-      else pieces.push({ text: "(3" + slice.join("") });
-    }
-    while (pieces.length < perBeat) pieces.push({ rest: 2 });
-    beats.push(renderPieceRun(pieces, division, true));
-  }
-  return beats.join(" ");
+  return parts.join(" ");
 }
 
 // Plain and single-dotted lengths only (no double dots), as fractions of a whole note.

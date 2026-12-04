@@ -90,7 +90,9 @@ export function createKit() {
   }
 
   function sampleUrl(kit, voice) {
-    return new URL(`../samples/${kit}/${voice}.mp3?v=20261204t`, import.meta.url).href;
+    // 20261205b：小鼓類（含交叉棒、buzz）走加亮樣本，其他鼓件仍用原錄音。
+    const folder = kit === "xjiang" && SNARE_FAMILY.has(voice) ? "xjiang-bright" : kit;
+    return new URL(`../samples/${folder}/${voice}.mp3?v=20261205b`, import.meta.url).href;
   }
 
   async function fetchBuffer(kit, voice) {

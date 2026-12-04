@@ -13,8 +13,9 @@ export const DIVISIONS = [
   { id: 12, num: "1", den: "8", name: "TRIPLETS" },
   { id: 24, num: "1", den: "16", name: "TRIPLETS" },
   { id: 48, mix: 12, name: "MIX 12" },
-  { id: 96, mix: 24, name: "MIX 24" },
 ];
+/** 2026-12-04：混合 24 從左側按鈕拿掉（每拍各自設 3／6／8 連音已能取代）；舊連結 Div=96 仍可開。 */
+export const LEGACY_DIVISIONS = [{ id: 96, mix: 24, name: "MIX 24" }];
 
 export const HH_ARTICULATIONS = [
   ["off", "Off"],
@@ -51,7 +52,7 @@ export const SNARE_ARTICULATIONS = [
   ["xstick", "Cross Stick"],
   ["buzz", "Buzz"],
   ["flam", "Flam"],
-  ["drag", "Drag"],
+  // 2026-12-04：Drag 從選單拿掉（舊連結裡的 Drag 仍照常顯示與播放）。
 ];
 
 export const KICK_ARTICULATIONS = [
@@ -1079,6 +1080,100 @@ export function fillCymbalDownUp(g, { sound, pattern, scope, measureIndex }) {
 }
 
 
+/**
+ * Double shuffle（1346）：一拍分 6 等分，Hi-hat 打第 1、3、4、6 點。
+ * 格子要有 6 等分：16 分三連音或混合 12 直接填；8 分／16 分直格先換成混合 12（原本的音符保留），
+ * 8 分三連音先換成 16 分三連音。這一排（範圍內）原本的鈸會被換掉，其他鼓不動。
+ */
+export function fillDoubleShuffle(g, { sound = "normal", scope = "all", measureIndex = 0 } = {}) {
+  if (hasBeatDivs(g)) return { error: "有拍子設了自訂連音，請先按左邊的格子按鈕還原，再用 Double shuffle。" };
+  if (g.bottom !== 4) return { error: "Double shuffle 只能用在 x/4 拍。" };
+  let src = g;
+  let switched = null;
+  const per = g.division / 4;
+  if (per % 6 !== 0) {
+    // 8 分格子、或 16 分格子但反拍 16 分（e、a）都空著 → 換 1/16 三連音（24），譜最乾淨；
+    // 16 分格子的 e、a 有音才換混合 12（48），原本的音才放得下。
+    const oddUsed = per === 4 && INSTRUMENTS.some((key) => !(key === "hh" && scope === "all") && (g[key] || []).some((v, i) => v && i % 2 === 1));
+    const target = per === 3 || per === 2 || (per === 4 && !oddUsed) ? 24 : per === 4 ? 48 : null;
+    if (!target) return { error: "這個格子放不下 Double shuffle，請先切到 1/16 三連音或混合 12。" };
+    const toPer = target / 4;
+    const beats = g.top * g.measures;
+    const next = cloneGroove(g);
+    next.division = target;
+    next.beatDivs = null;
+    for (const key of INSTRUMENTS) {
+      const empty = key === "lyrics" ? "" : null;
+      const arr = new Array(beats * toPer).fill(empty);
+      for (let i = 0; i < beats * per; i++) {
+        const b = Math.floor(i / per);
+        const c = i % per;
+        arr[b * toPer + c * (toPer / per)] = g[key][i] ?? empty;
+      }
+      next[key] = arr;
+    }
+    src = next;
+    switched = target;
+  }
+  const tpb = src.division / 4;
+  const npm = tpb * src.top;
+  const [start, end] = scope === "measure" ? [Number(measureIndex) * npm, (Number(measureIndex) + 1) * npm] : [0, src.hh.length];
+  const want = new Set([0, 2, 3, 5].map((k) => (tpb / 6) * k));
+  const out = switched ? src : cloneGroove(src);
+  for (let i = start; i < end; i++) out.hh[i] = want.has(i % tpb) ? sound : null;
+  return { groove: out, switched };
+}
+
+/** 腳部一鍵。正拍＝每一拍的拍頭；反拍＝8 分的「&」（三連音格子用 shuffle 的位置）。 */
+export const FOOT_FILLS = [
+  ["kick_beats", "大鼓正拍"],
+  ["hhfoot_beats", "踩 Hi-hat 正拍"],
+  ["hhfoot_upbeats", "踩 Hi-hat 反拍"],
+  ["hhfoot_eighths", "踩 Hi-hat 八分音符"],
+  ["hhfoot_clear", "清除踩 Hi-hat"],
+];
+
+/**
+ * 大鼓正拍：大鼓這排變成每拍一下（原本的踩 Hi-hat 保留）。
+ * 踩 Hi-hat：只換踩 Hi-hat，大鼓保留；兩個同時在同一格時記成「大鼓＋踩 Hi-hat」，不會互相蓋掉。
+ */
+export function fillFeet(g, { mode, scope = "all", measureIndex = 0 } = {}) {
+  if (!FOOT_FILLS.some(([id]) => id === mode)) return { error: "沒有這個腳部節奏" };
+  const down = patternSlots(g, "quarters", scope, measureIndex);
+  if (down.error) return down;
+  const up = patternSlots(g, "eighth_upbeats", scope, measureIndex);
+  if ((mode === "hhfoot_upbeats" || mode === "hhfoot_eighths") && up.error) return up;
+  const downSet = new Set(down.slots);
+  const upSet = new Set(up.error ? [] : up.slots);
+  const [start, end] = rangeForScope(g, scope, measureIndex);
+  const next = cloneGroove(g);
+  const hasKick = (v) => v === "normal" || v === "both";
+  const hasFoot = (v) => v === "splash" || v === "both";
+  const write = (i, kick, foot) => {
+    next.kick[i] = kick && foot ? "both" : kick ? "normal" : foot ? "splash" : null;
+  };
+  for (let i = start; i < end; i++) {
+    if (hasBeatDivs(g) && !isVisibleIndex(g, i)) continue;
+    const cur = next.kick[i];
+    if (mode === "kick_beats") {
+      if (cur === "foot_open") {
+        if (downSet.has(i)) next.kick[i] = "both";
+        continue;
+      }
+      write(i, downSet.has(i), hasFoot(cur));
+    } else {
+      const foot =
+        mode === "hhfoot_beats" ? downSet.has(i)
+        : mode === "hhfoot_upbeats" ? upSet.has(i)
+        : mode === "hhfoot_eighths" ? downSet.has(i) || upSet.has(i)
+        : false;
+      if (cur === "foot_open" && !foot && mode !== "hhfoot_clear") continue;
+      write(i, hasKick(cur), foot);
+    }
+  }
+  return { groove: next };
+}
+
 function withFoot(current, on) {
   const hasKick = current === "normal" || current === "both";
   const hasFoot = current === "splash" || current === "both";
@@ -1627,7 +1722,36 @@ export function abcHeader() {
   ].join("\n");
 }
 
-export function toAbc(g) {
+/**
+ * Bars per printed line. 2026-12-04: at most 4 bars per line; dense bars (32nds,
+ * tuplets, 混合 12) take more room so fewer fit. Lines are balanced (5 bars -> 3+2,
+ * 7 -> 4+3) so the last line is not a lone stretched bar.
+ * weightOf(m) is the number of visible cells in bar m (minimum 2 per beat).
+ */
+export function barWeight(g, m) {
+  let w = 0;
+  // 混合 12（每拍 12 格）譜上會出現 32 分三連音和休止符，比格子數更佔位置，多算一點。
+  for (let b = 0; b < g.top; b++) {
+    const cells = cellsPerBeat(g, m, b);
+    w += cells >= 12 ? cells * 1.5 : Math.max(2, cells);
+  }
+  return w;
+}
+
+export function planSystems(g, { maxBars = 4, capacity = 64 } = {}) {
+  const n = Math.max(1, g.measures);
+  let widest = 0;
+  for (let m = 0; m < n; m++) widest = Math.max(widest, barWeight(g, m));
+  const fit = Math.max(1, Math.min(maxBars, Math.floor(capacity / Math.max(1, widest))));
+  const lines = Math.ceil(n / fit);
+  const base = Math.floor(n / lines);
+  const extra = n % lines;
+  const out = [];
+  for (let i = 0; i < lines; i++) out.push(base + (i < extra ? 1 : 0));
+  return out;
+}
+
+export function toAbc(g, { systems = null } = {}) {
   const npm = notesPerMeasureOf(g);
   const unit = abcUnitFor(g);
   const lines = [
@@ -1645,7 +1769,7 @@ export function toAbc(g) {
     abcHeader(),
   ].filter(Boolean);
   const group = groupSize(g.division, g.top, g.bottom);
-  if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm);
+  if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm, systems);
   const handsUsed = voiceHasNotes(g, "hands");
   const feetUsed = voiceHasNotes(g, "feet");
   const ctx = { hasHands: handsUsed, hasFeet: feetUsed };
@@ -1659,15 +1783,30 @@ export function toAbc(g) {
   } else {
     voices.push({ id: "1", stem: "up", voice: "hands" });
   }
-  for (const v of voices) {
-    lines.push(`V:${v.id} perc stem=${v.stem}`);
+  const barsOf = (v) => {
     const measures = [];
     for (let m = 0; m < g.measures; m++) {
       measures.push(hasBeatDivs(g)
         ? layoutMixedBar(g, m, unit, v.voice, ctx)
         : layoutUniformBar(g, m, npm, group, v.voice, ctx));
     }
-    lines.push(joinBars(measures));
+    return measures;
+  };
+  if (!systems) {
+    for (const v of voices) {
+      lines.push(`V:${v.id} perc stem=${v.stem}`);
+      lines.push(joinBars(barsOf(v)));
+    }
+    return lines.join("\n");
+  }
+  for (const v of voices) lines.push(`V:${v.id} perc stem=${v.stem}`);
+  const bars = voices.map(barsOf);
+  let at = 0;
+  for (const count of systems) {
+    voices.forEach((v, k) => {
+      lines.push(`[V:${v.id}] ` + bars[k].slice(at, at + count).map((bar) => bar + "|").join(""));
+    });
+    at += count;
   }
   return lines.join("\n");
 }
@@ -1718,13 +1857,21 @@ function sustainBar32(g, m, npm, ctx) {
   return beats.join(" ");
 }
 
-function toAbcSingleBeam32(g, lines, npm) {
+function toAbcSingleBeam32(g, lines, npm, systems = null) {
   const out = lines.slice();
   out.push("V:1 perc stem=up");
   const ctx = { hasHands: true, hasFeet: false };
   const bars = [];
   for (let m = 0; m < g.measures; m++) bars.push(sustainBar32(g, m, npm, ctx));
-  out.push(joinBars(bars));
+  if (!systems) {
+    out.push(joinBars(bars));
+    return out.join("\n");
+  }
+  let at = 0;
+  for (const count of systems) {
+    out.push(bars.slice(at, at + count).map((bar) => bar + "|").join(""));
+    at += count;
+  }
   return out.join("\n");
 }
 
@@ -2161,19 +2308,13 @@ function addSnare(kind, push, slotSec) {
   else if (kind === "rimshot") push("snareRim", 120);
   else if (kind === "xstick") push("xstick", 84);
   else if (kind === "buzz") {
-    // 輪鼓（Buzz）：打下去後再彈 6 下，間隔約 35～45 毫秒，一下比一下弱，聽得出一串「嘟嚕嚕」
-    const span = Math.max(0.24, Math.min(0.42, slotSec || 0.24));
-    const weights = [1.15, 1.05, 1, 0.95, 0.92, 0.9];
-    const total = weights.reduce((x, y) => x + y, 0);
-    push("buzzBounce", 112);
-    let t = 0;
-    for (let n = 0; n < weights.length; n++) {
-      t += (span * weights[n]) / total;
-      push("buzzBounce", Math.round(118 * Math.pow(0.88, n)), t);
-    }
+    // 2026-12-04：Buzz 只播一次老師錄的那一段（22_buzz 第 2 下），不再疊 7 下假彈跳，
+    // 以前彈跳超過 0.15 秒會再觸發一次錄音，聽起來像疊了兩三次、不是原本那一下。
+    push("buzz", 100);
   } else if (kind === "flam") {
-    push("ghost", 48, -0.03);
-    push("snareAccent", 108);
+    // Flam：前面一下普通小鼓（倚音）提早 32 毫秒，接著重音；以前倚音用幽靈音又再調小聲，幾乎聽不到。
+    push("snare", 92, -0.032);
+    push("snareAccent", 112);
   } else if (kind === "drag") {
     push("ghost", 36, -0.05);
     push("ghost", 44, -0.028);

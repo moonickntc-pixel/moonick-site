@@ -1929,7 +1929,10 @@ export function abcUnitFor(g) {
 function layoutUniformBar(g, m, npm, group, voice, ctx) {
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
-  return layoutBar(tokens, g.division, group);
+  // group / (division/4) is 1 in x/4 (a quarter-note beat) and 1.5 in 6/8, 9/8,
+  // 12/8 (a dotted-quarter group of straight 8ths — not a triplet).
+  const groupQuarters = group / (g.division / 4);
+  return layoutBar(tokens, g.division, group, groupQuarters);
 }
 
 /** One bar with per-beat subdivisions: tuplet brackets for 3/6, 32nds for 8, existing beaming otherwise. */
@@ -1967,8 +1970,8 @@ function gcdInt(a, b) {
   return a;
 }
 
-function abcUnitsForSpan(cells, unit, span) {
-  return (span * unit) / (4 * cells);
+function abcUnitsForSpan(cells, unit, span, groupQuarters = 1) {
+  return (span / cells) * groupQuarters * (unit / 4);
 }
 
 function isPlainOrDotted(units, unit) {
@@ -2011,22 +2014,26 @@ function splitDrawableRun(token, slots, writtenSlot, unit) {
  *  A lone kick on the downbeat becomes a quarter (or an 8th if it does not fill the beat).
  *  6-tuplet beats are written as (6:4, not a string of 32nd-triplet fragments.
  *  A 16th beat next to a 6-tuplet stays in 16ths, never 32nds plus leftover rests. */
-function layoutSmartBeat(tokens, cells, unit) {
+function layoutSmartBeat(tokens, cells, unit, groupQuarters = 1) {
   if (!tokens.length) return "";
-  const beatUnits = unit / 4;
+  const beatUnits = groupQuarters * (unit / 4);
   if (tokens.every(isRestToken)) return beatUnits <= 1 ? "z" : "z" + beatUnits;
   const onsets = tokens.map((token, i) => (isRestToken(token) ? -1 : i)).filter((i) => i >= 0);
   let step = cells;
   for (const i of onsets) step = gcdInt(step, i);
   if (!step) step = 1;
   const segs = sustainSegments(tokens);
+  const unitsOf = (span) => abcUnitsForSpan(cells, unit, span, groupQuarters);
   const straightOk =
     Number.isInteger(cells / step) &&
-    segs.every((seg) => seg.span % step === 0 && isPlainOrDotted(abcUnitsForSpan(cells, unit, seg.span), unit));
-  if (straightOk) return segs.map((seg) => lengthenToken(seg.token, abcUnitsForSpan(cells, unit, seg.span))).join("");
+    segs.every((seg) => seg.span % step === 0 && isPlainOrDotted(unitsOf(seg.span), unit));
+  if (straightOk) return segs.map((seg) => lengthenToken(seg.token, unitsOf(seg.span))).join("");
 
+  // 3- and 6-slot figures are tuplets only when the group fills one quarter.
+  // A 6/8 (or 9/8, 12/8) group of three 8ths is a straight dotted-quarter beat.
+  const tupletBeat = Math.abs(groupQuarters - 1) < 1e-9;
   const slots = cells / step;
-  if (Number.isInteger(slots) && (slots === 3 || slots === 6)) {
+  if (tupletBeat && Number.isInteger(slots) && (slots === 3 || slots === 6)) {
     const p = slots;
     const q = slots === 3 ? 2 : 4;
     const writtenSlot = beatUnits / q;
@@ -2041,8 +2048,8 @@ function layoutSmartBeat(tokens, cells, unit) {
     }
     if (ok && body.length) return `(${p}:${q}:${body.length}` + body.join("");
   }
-  if (cells === 12) return layoutTwelveFallback(tokens, unit);
-  return tokens.map((token) => lengthenToken(token, abcUnitsForSpan(cells, unit, 1))).join("");
+  if (cells === 12 && tupletBeat) return layoutTwelveFallback(tokens, unit);
+  return tokens.map((token) => lengthenToken(token, unitsOf(1))).join("");
 }
 
 /** When 16ths and 6-tuplets share a beat, write 16th-sized groups as 16ths, and only
@@ -2094,11 +2101,14 @@ const ABC_DRAWABLE = new Set(
   ].map((value) => value.toFixed(10))
 );
 
-function layoutBar(tokens, division, group) {
+function layoutBar(tokens, division, group, groupQuarters) {
   const unit = abcUnit(division);
+  const q = groupQuarters != null ? groupQuarters : group / (division / 4);
   const parts = [];
   for (let i = 0; i < tokens.length; i += group) {
-    parts.push(layoutSmartBeat(tokens.slice(i, i + group), group, unit));
+    const slice = tokens.slice(i, i + group);
+    const sliceQ = group ? q * (slice.length / group) : q;
+    parts.push(layoutSmartBeat(slice, slice.length, unit, sliceQ));
   }
   return parts.join(" ");
 }

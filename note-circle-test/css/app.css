@@ -1,5 +1,5 @@
-html[data-school="moonick"]{--bg:#f6f1e8;--text:#111;--muted:#6b6b66;--paper:#fff;--bar:#111;--bar-text:#fff;--accent:#b7804c;--accent-text:#111;--scale:#f2b84b;--scale-ink:#2a1d08;--tonic:#c0392b;--black:#1f2430;--chord:#2563eb;--k-root:#8a5a2b;--k-third:#6b7a14;--k-fifth:#5a3fa6;--k-seventh:#c2327f;--k-ext:#5f6672;--k-scale:#e3c79b;--k-scale-ink:#3b2a12;--font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
-html[data-school="rhythm"]{--bg:#e7f3ea;--text:#1d3429;--muted:#3d5248;--paper:#fffdf8;--bar:#fffdf8;--bar-text:#1d3429;--accent:#2f6b4a;--accent-text:#fffdf8;--scale:#ffd166;--scale-ink:#2b2306;--tonic:#e07a3d;--black:#1d3429;--chord:#2563eb;--k-root:#2f6b4a;--k-third:#b0357f;--k-fifth:#5a3fa6;--k-seventh:#8a5a2b;--k-ext:#5f6672;--k-scale:#a9d9bb;--k-scale-ink:#12301f;--font:"Source Sans 3","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+html[data-school="moonick"]{--bg:#f6f1e8;--text:#111;--muted:#6b6b66;--paper:#fff;--bar:#111;--bar-text:#fff;--accent:#b7804c;--accent-text:#111;--scale:#f2b84b;--scale-ink:#2a1d08;--tonic:#c0392b;--black:#1f2430;--chord:#2563eb;--k-root:#ff8fb3;--k-root-ink:#6b1838;--k-third:#c4b0ff;--k-third-ink:#3a1d80;--k-fifth:#ffe08c;--k-fifth-ink:#5c4300;--k-seventh:#7ee0c3;--k-seventh-ink:#0d4a3a;--k-ext:#8ecbff;--k-ext-ink:#0b3c66;--k-scale:#ffe6b0;--k-scale-ink:#5a3d08;--font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+html[data-school="rhythm"]{--bg:#e7f3ea;--text:#1d3429;--muted:#3d5248;--paper:#fffdf8;--bar:#fffdf8;--bar-text:#1d3429;--accent:#2f6b4a;--accent-text:#fffdf8;--scale:#ffd166;--scale-ink:#2b2306;--tonic:#e07a3d;--black:#1d3429;--chord:#2563eb;--k-root:#ff8fb3;--k-root-ink:#6b1838;--k-third:#c4b0ff;--k-third-ink:#3a1d80;--k-fifth:#ffe08c;--k-fifth-ink:#5c4300;--k-seventh:#7ee0c3;--k-seventh-ink:#0d4a3a;--k-ext:#8ecbff;--k-ext-ink:#0b3c66;--k-scale:#c9f0d8;--k-scale-ink:#0f3d2a;--font:"Source Sans 3","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;overflow-x:hidden}
 body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:18px;line-height:1.5;-webkit-tap-highlight-color:transparent}
@@ -367,33 +367,50 @@ html.freejam-on #circle .note.out{display:none!important;pointer-events:none;vis
 }
 @media(max-width:899px){.prac-card[data-stage="right"] .prac-listen-row{display:none}}
 
-/* 鋼琴琴鍵（圓形下方）。顏色用各校自己的品牌色系：慕尼克＝古銅／橄欖／紫／玫瑰，節奏感＝森綠／莓紅／紫／咖啡 */
-#pianoKb{width:min(100%,720px);margin:12px auto 0;text-align:left}
+/* 鋼琴琴鍵（圓形下方）。亮色用同一套粉嫩糖果色：草莓粉、薰衣草紫、奶油黃、薄荷、天空藍。慕尼克的音階色偏暖奶油，節奏感偏薄荷。 */
+#pianoKb{width:min(100%,720px);margin:10px auto 0;text-align:left}
 html.practice-on #pianoKb,html.freejam-on #pianoKb{display:none}
+.inv-bar{margin:0 0 8px}
+.inv-bar[hidden]{display:none!important}
+.inv-bar .label{margin-bottom:6px;font-size:16px}
+.inv-btns{display:flex;flex-wrap:nowrap;gap:6px}
+.inv-btns button{flex:1 1 0;min-height:46px;border:2px solid var(--accent);border-radius:14px;background:var(--paper);font:inherit;font-size:14px;font-weight:800;cursor:pointer;padding:4px 4px;line-height:1.2;color:var(--text)}
+.inv-btns button[hidden]{display:none!important}
+.inv-btns button.on{background:var(--accent);color:var(--accent-text);box-shadow:0 2px 0 rgba(0,0,0,.12)}
+#invHint{margin:4px 0 0}
 .pk-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 6px;font-size:14px;font-weight:700;color:var(--text);min-height:22px}
 .pk-chip{display:inline-flex;align-items:center;gap:5px}
-.pk-sw{display:inline-block;width:16px;height:16px;border-radius:4px;border:1.5px solid rgba(0,0,0,.45)}
+.pk-sw{display:inline-block;width:16px;height:16px;border-radius:999px;border:1.5px solid rgba(0,0,0,.28);box-shadow:0 0 6px rgba(255,255,255,.8)}
 .pk-tip{font-size:13px;font-weight:600;color:var(--muted);margin-left:auto}
-.pk-board{position:relative;height:clamp(112px,31vw,156px);user-select:none;-webkit-user-select:none;touch-action:manipulation;border-radius:0 0 8px 8px;box-shadow:0 3px 10px rgba(0,0,0,.18)}
-.pk{position:absolute;top:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;cursor:pointer;font-family:var(--font);font-weight:800;line-height:1.1;overflow:hidden}
-.pk.white{height:100%;background:#fff;border:1px solid #2b2b2b;border-radius:0 0 6px 6px;color:#111;padding-bottom:5px;z-index:1}
-.pk.black{height:62%;background:var(--black);border:1px solid #000;border-radius:0 0 4px 4px;color:#fff;padding-bottom:4px;z-index:2}
+.pk-board{position:relative;height:clamp(108px,29vw,150px);user-select:none;-webkit-user-select:none;touch-action:manipulation;border-radius:0 0 12px 12px;box-shadow:0 4px 12px rgba(0,0,0,.14)}
+.pk{position:absolute;top:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;cursor:pointer;font-family:var(--font);font-weight:800;line-height:1.05;overflow:hidden}
+.pk.white{height:100%;background:#fff;border:1px solid #2b2b2b;border-radius:0 0 10px 10px;color:#111;padding-bottom:5px;z-index:1}
+.pk.black{height:62%;background:var(--black);border:1px solid #000;border-radius:0 0 8px 8px;color:#fff;padding-bottom:4px;z-index:2}
 .pk .dg{font-size:13px;letter-spacing:-.03em}
 .pk .nm{font-size:10px;font-weight:700;opacity:.92;letter-spacing:-.03em}
 .pk.off{opacity:.38}
-.pk.lit{color:#fff}
-.pk.lit.r-root,.pk-sw.r-root{background:var(--k-root)}
-.pk.lit.r-tonic,.pk-sw.r-tonic{background:var(--k-root)}
-.pk.lit.r-third,.pk-sw.r-third{background:var(--k-third)}
-.pk.lit.r-fifth,.pk-sw.r-fifth{background:var(--k-fifth)}
-.pk.lit.r-seventh,.pk-sw.r-seventh{background:var(--k-seventh)}
-.pk.lit.r-ext,.pk-sw.r-ext{background:var(--k-ext)}
-.pk.lit.r-scale,.pk-sw.r-scale{background:var(--k-scale)}
-.pk.lit.r-scale{color:var(--k-scale-ink)}
+.pk.lit .dg,.pk.lit .nm{text-shadow:0 0 3px #fff,0 0 6px #fff,0 1px 0 #fff}
+.pk.lit.r-root,.pk-sw.r-root{background:var(--k-root);--k-ink:var(--k-root-ink);box-shadow:0 0 10px color-mix(in srgb,var(--k-root) 70%,transparent)}
+.pk.lit.r-tonic,.pk-sw.r-tonic{background:var(--k-root);--k-ink:var(--k-root-ink);box-shadow:0 0 10px color-mix(in srgb,var(--k-root) 70%,transparent)}
+.pk.lit.r-third,.pk-sw.r-third{background:var(--k-third);--k-ink:var(--k-third-ink);box-shadow:0 0 10px color-mix(in srgb,var(--k-third) 70%,transparent)}
+.pk.lit.r-fifth,.pk-sw.r-fifth{background:var(--k-fifth);--k-ink:var(--k-fifth-ink);box-shadow:0 0 10px color-mix(in srgb,var(--k-fifth) 70%,transparent)}
+.pk.lit.r-seventh,.pk-sw.r-seventh{background:var(--k-seventh);--k-ink:var(--k-seventh-ink);box-shadow:0 0 10px color-mix(in srgb,var(--k-seventh) 70%,transparent)}
+.pk.lit.r-ext,.pk-sw.r-ext{background:var(--k-ext);--k-ink:var(--k-ext-ink);box-shadow:0 0 10px color-mix(in srgb,var(--k-ext) 70%,transparent)}
+.pk.lit.r-scale,.pk-sw.r-scale{background:var(--k-scale);--k-ink:var(--k-scale-ink);box-shadow:0 0 8px color-mix(in srgb,var(--k-scale) 60%,transparent)}
+.pk.lit{color:var(--k-ink)}
 .pk.lit .dg{font-size:15px}
-.pk.black.lit{border-color:#000;box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
-.pk.white.lit{border-color:rgba(0,0,0,.65)}
+.pk.black.lit{border-color:rgba(0,0,0,.55)}
+.pk.white.lit{border-color:color-mix(in srgb,var(--k-ink) 45%,#666)}
 .pk.hit{animation:pkHit .7s ease-out}
-@keyframes pkHit{0%{filter:brightness(.7);box-shadow:inset 0 0 0 3px var(--accent)}100%{filter:none;box-shadow:none}}
-@media(min-width:900px){.pk .dg{font-size:15px}.pk.lit .dg{font-size:18px}.pk .nm{font-size:12px}.pk-legend{font-size:15px}}
-@media(min-width:900px){html:not(.practice-on):not(.freejam-on) #circleWrap{width:min(100%,calc(100vh - 430px),720px)}}
+@keyframes pkHit{0%{filter:brightness(.82);transform:translateY(1px)}100%{filter:none;transform:none}}
+@media(min-width:900px){
+  .pk .dg{font-size:15px}.pk.lit .dg{font-size:18px}.pk .nm{font-size:12px}.pk-legend{font-size:15px}
+  .inv-btns button{min-height:48px;font-size:16px}
+}
+@media(max-width:899px){
+  html.has-inv #circleWrap{width:min(100%,calc(100vh - 330px),520px)}
+}
+@supports(height:100svh){
+  @media(max-width:899px){html.has-inv #circleWrap{width:min(100%,calc(100svh - 330px),520px)}}
+}
+@media(min-width:900px){html:not(.practice-on):not(.freejam-on) #circleWrap{width:min(100%,calc(100vh - 470px),720px)}}

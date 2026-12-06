@@ -167,7 +167,7 @@
   }
 
   // ---------- 狀態 ----------
-  var state = { inst: "piano", key: -1, useEnh: false, label: "num", octave: 4, chord: "", shown: null };
+  var state = { inst: "piano", key: -1, useEnh: false, label: "num", octave: 4, chord: "", shown: null, inv: 0 };
   var OCT_MIN = 3, OCT_MAX = 5;
 
   // ---------- 音訊 ----------
@@ -433,16 +433,63 @@
     });
   }
 
+  // 把原位的音高做轉位：第 inv 個組成音當最低音，其餘音排在它上面（9 這類已高過八度的音會先降到同一組）。
+  function invertClose(midis, inv) {
+    var src = midis.slice().sort(function (a, b) { return a - b; });
+    if (!src.length) return [];
+    var n = Math.max(0, Math.min(inv || 0, src.length - 1));
+    var root = src[0];
+    var bass = root + ((src[n] - root) % 12);
+    var out = [bass];
+    for (var i = 0; i < src.length; i++) {
+      if (i === n) continue;
+      var x = root + ((src[i] - root) % 12);
+      while (x <= bass) x += 12;
+      out.push(x);
+    }
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+  function maxInversion(typeId) {
+    var c = CHORD_BY_ID[typeId];
+    return c ? Math.max(0, c.iv.length - 1) : 0;
+  }
+  function currentMaxInv() {
+    if (state.shown) return maxInversion(state.shown.type);
+    if (state.chord === "auto3") return 2;
+    if (state.chord === "auto7") return 3;
+    return maxInversion(state.chord);
+  }
+  function clampInv() {
+    var mx = currentMaxInv();
+    if (state.inv > mx) state.inv = mx;
+    if (state.inv < 0) state.inv = 0;
+  }
+  // 畫面上的音高（不含音色八度位移）：選調時主音最低。
+  function displayMidi(pc) {
+    var midi = 12 * (state.octave + 1) + pc;
+    if (state.key >= 0 && pc < KEYS[state.key].pc) midi += 12;
+    return midi;
+  }
+  // 琴鍵用的音高（含轉位，不含音色位移）。
+  function chordDispMidis(rootPc, typeId, inv) {
+    var c = CHORD_BY_ID[typeId];
+    if (!c) return [];
+    return invertClose(c.iv.map(function (iv) { return displayMidi(rootPc) + iv; }), inv || 0);
+  }
+
   // 和弦的實際音高：根音照單音的八度規則（選調時主音最低），其他音往上疊。
-  // Bass 只彈根音；多取樣音色若最高音超出取樣範圍就整組降一個八度。
-  function chordMidis(rootPc, typeId, instId) {
+  // inv：0 原位、1 第一轉位…。Bass 彈轉位後的最低音；多取樣音色若最高音超出取樣範圍就整組降一個八度。
+  // 第四個參數省略時固定原位，練習／Jam 不會被轉位設定影響。
+  function chordMidis(rootPc, typeId, instId, inv) {
     var c = CHORD_BY_ID[typeId];
     var inst = INSTRUMENTS[instId || state.inst];
     var root = soundingMidi(rootPc, instId);
-    if (instId ? instId === "bass" : state.inst === "bass") return [root];
-    var list = c.iv.map(function (iv) { return root + iv; });
+    var n = Math.max(0, Math.min(inv || 0, c.iv.length - 1));
+    if (instId ? instId === "bass" : state.inst === "bass") return [root + c.iv[n]];
+    var list = invertClose(c.iv.map(function (iv) { return root + iv; }), n);
     var maxS = Math.max.apply(null, inst.notes);
-    while (!inst.single && list[list.length - 1] > maxS + 1) list = list.map(function (m) { return m - 12; });
+    while (!inst.single && list[list.length - 1] > maxS + 8) list = list.map(function (m) { return m - 12; });
     return list;
   }
 
@@ -579,10 +626,41 @@
     }
     document.getElementById("chordHint").textContent = !state.chord ? "點圓上的音只發出一個音。" :
       DIATONIC[state.chord] ? "點調內的音，彈出它的順階" + (state.chord === "auto7" ? "七" : "三") + "和弦；調外的音只發單音。" :
-      "點圓上的音當根音，彈出整個和弦。" + (state.inst === "bass" ? "Bass 只彈根音。" : "");
+      "點圓上的音當根音，彈出整個和弦。" + (state.inst === "bass" ? "Bass 彈轉位後的最低音。" : "");
+    renderInv();
   }
 
   function kbdUpdate() { if (window.__ncKbd) window.__ncKbd.update(); }
+  function browseInv() {
+    if (document.documentElement.classList.contains("practice-on") || document.documentElement.classList.contains("freejam-on")) return 0;
+    return state.inv || 0;
+  }
+  function renderInv() {
+    var bar = document.getElementById("invBar");
+    if (!bar) return;
+    var show = !!state.chord && !document.documentElement.classList.contains("practice-on") && !document.documentElement.classList.contains("freejam-on");
+    document.documentElement.classList.toggle("has-inv", show);
+    bar.hidden = !show;
+    if (!show) return;
+    clampInv();
+    var mx = currentMaxInv();
+    var btns = bar.querySelectorAll("button[data-inv]");
+    for (var i = 0; i < btns.length; i++) {
+      var v = +btns[i].getAttribute("data-inv");
+      btns[i].hidden = v > mx;
+      btns[i].classList.toggle("on", v === state.inv);
+      btns[i].setAttribute("aria-checked", v === state.inv ? "true" : "false");
+    }
+    var hint = document.getElementById("invHint");
+    var info = currentChord();
+    if (!info || !state.inv) { hint.textContent = ""; return; }
+    var bass = info.tones[state.inv];
+    var slash = info.name + "/" + bass;
+    var roles = ["根音", "三音", "五音", "七音", "延伸音"];
+    var iv = info.iv[state.inv];
+    var role = iv === 0 ? "根音" : (iv === 2 || iv === 3 || iv === 4 || iv === 5) ? "三音" : (iv === 6 || iv === 7 || iv === 8) ? "五音" : (iv === 10 || iv === 11 || (iv === 9 && info.id === "dim7")) ? "七音" : "延伸音";
+    hint.textContent = "最低音是" + role + "（" + bass + "），可寫成 " + slash + "。";
+  }
   var chordCenter = document.getElementById("chordCenter");
   function currentChord() {
     if (!state.shown) return null;
@@ -607,12 +685,15 @@
       el("line", { x1: noteEls[info.root].x, y1: noteEls[info.root].y, x2: noteEls[pc].x, y2: noteEls[pc].y, "class": "chord-spoke" }, chordLayer);
     });
     chordCenter.hidden = false;
-    chordCenter.querySelector(".cc-name").textContent = info.name;
+    var inv = browseInv();
+    var slash = (inv && info.tones[inv]) ? info.name + "/" + info.tones[inv] : info.name;
+    chordCenter.querySelector(".cc-name").textContent = slash;
     chordCenter.querySelector(".cc-tones").textContent = info.tones.join(" ");
     var dg = chordCenter.querySelector(".cc-deg");
     dg.innerHTML = info.degHtml;
     dg.hidden = !info.degHtml;
-    chordCenter.setAttribute("aria-label", info.name + "：" + info.tones.join(" ") + (info.degText ? "，級數 " + info.degText : ""));
+    chordCenter.setAttribute("aria-label", slash + "：" + info.tones.join(" ") + (info.degText ? "，級數 " + info.degText : ""));
+    renderInv();
     kbdUpdate();
   }
 
@@ -650,10 +731,11 @@
       return playMidi(soundingMidi(pc));
     }
     state.shown = { root: pc, type: type };
+    clampInv();
     renderChord();
     var info = currentChord();
     info.pcs.forEach(flash);
-    return playChord(chordMidis(pc, type));
+    return playChord(chordMidis(pc, type, null, browseInv()));
   }
 
   noteEls.forEach(function (n, pc) {
@@ -720,6 +802,20 @@
   });
   document.getElementById("octDown").addEventListener("click", function () { if (state.octave > OCT_MIN) { state.octave--; render(); } });
   document.getElementById("octUp").addEventListener("click", function () { if (state.octave < OCT_MAX) { state.octave++; render(); } });
+  document.getElementById("invBtns").addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("button[data-inv]") : null;
+    if (!b || b.hidden) return;
+    state.inv = +b.getAttribute("data-inv");
+    clampInv();
+    render();
+    if (state.shown) {
+      var info = currentChord();
+      if (info) {
+        info.pcs.forEach(flash);
+        playChord(chordMidis(state.shown.root, state.shown.type, null, state.inv));
+      }
+    }
+  });
 
   var scaleTimers = [];
   document.getElementById("playScale").addEventListener("click", function () {
@@ -745,7 +841,7 @@
 
   window.__noteCircle = {
     state: state, spellMajor: spellMajor, relativeMinorName: relativeMinorName, keyMenuLabel: keyMenuLabel,
-    chordInfo: chordInfo, chordMidis: chordMidis, currentChord: currentChord, CHORDS: CHORDS, DIATONIC: DIATONIC,
+    chordInfo: chordInfo, chordMidis: chordMidis, chordDispMidis: chordDispMidis, invertClose: invertClose, maxInversion: maxInversion, displayMidi: displayMidi, currentChord: currentChord, CHORDS: CHORDS, DIATONIC: DIATONIC,
     render: render, loadInst: loadInst, playMidi: playMidi, playMidiImmediate: playMidiImmediate, releaseMidi: releaseMidi, instBuffersReady: instBuffersReady, playChord: playChord, soundingMidi: soundingMidi, renderOffline: renderOffline,
     ensureCtx: ensureCtx, unlock: unlock, resumeCtx: resumeCtx, kickUnlockBuffer: kickUnlockBuffer, chokeVoices: chokeVoices, flash: flash,
     buildOutputChain: buildOutputChain, chordLevel: chordLevel, dbToLin: dbToLin,

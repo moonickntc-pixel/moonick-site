@@ -582,6 +582,7 @@
       "點圓上的音當根音，彈出整個和弦。" + (state.inst === "bass" ? "Bass 只彈根音。" : "");
   }
 
+  function kbdUpdate() { if (window.__ncKbd) window.__ncKbd.update(); }
   var chordCenter = document.getElementById("chordCenter");
   function currentChord() {
     if (!state.shown) return null;
@@ -595,7 +596,7 @@
       n.g.classList.toggle("chord", !!info && info.pcs.indexOf(pc) >= 0);
       n.g.classList.toggle("chord-root", !!info && pc === info.root);
     });
-    if (!info) { chordCenter.hidden = true; return; }
+    if (!info) { chordCenter.hidden = true; kbdUpdate(); return; }
     // 依圓上的順序連線，畫成凸多邊形
     var pcs = info.pcs.slice().sort(function (a, b) { return a - b; });
     var pts = pcs.map(function (pc) { return noteEls[pc].x.toFixed(1) + "," + noteEls[pc].y.toFixed(1); }).join(" ");
@@ -612,6 +613,7 @@
     dg.innerHTML = info.degHtml;
     dg.hidden = !info.degHtml;
     chordCenter.setAttribute("aria-label", info.name + "：" + info.tones.join(" ") + (info.degText ? "，級數 " + info.degText : ""));
+    kbdUpdate();
   }
 
   function flash(pc) {
@@ -621,6 +623,7 @@
     g.classList.add("lit");
     clearTimeout(g.__t);
     g.__t = setTimeout(function () { g.classList.remove("lit"); }, 750);
+    if (window.__ncKbd) window.__ncKbd.flash(pc);
   }
 
   // 目前模式下，點這個音要彈哪一種和弦（單音或順階遇到調外音時回傳空字串）

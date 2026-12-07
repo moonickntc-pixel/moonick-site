@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>十二音圓形音階｜慕尼克</title>
+<title>十二音圓形音階｜慕尼克音樂</title>
 <meta name="description" content="點圓上的 12 個音就能聽到音高，可換鋼琴、木吉他、電吉他、Bass、人聲，選調後自然音階會換顏色。">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#111111">
 <link rel="icon" id="favicon" href="images/moonick-logo.png" type="image/png">
 <link rel="apple-touch-icon" id="appleIcon" href="images/moonick-logo.png">
 <meta property="og:type" content="website">
-<meta property="og:title" id="og-title" content="十二音圓形音階｜慕尼克">
+<meta property="og:title" id="og-title" content="十二音圓形音階｜慕尼克音樂">
 <meta property="og:description" id="og-description" content="點圓上的 12 個音就能聽到音高，可換鋼琴、木吉他、電吉他、Bass、人聲，選調後自然音階會換顏色。">
 <meta property="og:image" id="og-image" content="https://moonickmusic.com/note-circle/og-moonick.png">
 <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
 <meta property="og:image:alt" id="og-image-alt" content="慕尼克十二音圓形音階">
 <meta property="og:url" id="og-url" content="https://moonickmusic.com/note-circle/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" id="twitter-title" content="十二音圓形音階｜慕尼克">
+<meta name="twitter:title" id="twitter-title" content="十二音圓形音階｜慕尼克音樂">
 <meta name="twitter:description" id="twitter-description" content="點圓上的 12 個音就能聽到音高，可換鋼琴、木吉他、電吉他、Bass、人聲，選調後自然音階會換顏色。">
 <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/note-circle/og-moonick.png">
 <link rel="stylesheet" href="css/app.css?v=20261206b">
@@ -27,24 +27,24 @@
     var h = location.hostname.toLowerCase().replace(/\.$/, "");
     var locked = h === "moonickmusic.com" || h.endsWith(".moonickmusic.com") ? "moonick" : h === "musicdance.com.tw" || h.endsWith(".musicdance.com.tw") ? "rhythm" : "";
     var query = locked ? "" : new URLSearchParams(location.search).get("school");
-    var school = locked || (query === "moonick" || query === "rhythm" ? query : "rhythm");
+    var school = locked || (query === "moonick" || query === "rhythm" ? query : "moonick");
     window.__school = school;
     document.documentElement.setAttribute("data-school", school);
     var moonick = school === "moonick";
-    var img = new URL(moonick ? "og-moonick.png" : "og-rhythm.png", location.href).href;
-    var title = moonick ? "十二音圓形音階｜慕尼克" : "十二音圓形音階｜節奏感";
+    var img = new URL(moonick ? "og-moonick.png" : "og-moonick.png", location.href).href;
+    var title = moonick ? "十二音圓形音階｜慕尼克音樂" : "十二音圓形音階｜慕尼克音樂";
     function put(id, v) { var el = document.getElementById(id); if (el) el.setAttribute("content", v); }
     put("og-image", img); put("twitter-image", img);
     put("og-title", title); put("twitter-title", title);
     put("og-url", location.origin + location.pathname);
-    put("og-image-alt", moonick ? "慕尼克十二音圓形音階" : "節奏感十二音圓形音階");
+    put("og-image-alt", moonick ? "慕尼克十二音圓形音階" : "慕尼克十二音圓形音階");
     document.title = title;
   })();
 </script>
 </head>
 <body>
 <header id="brandbar">
-  <a class="brand-lockup" id="brandHome" href="https://www.musicdance.com.tw/">
+  <a class="brand-lockup" id="brandHome" href="https://moonickmusic.com/">
     <img id="brandLogo" alt="">
     <span><strong id="brandName"></strong><em>十二音圓形音階</em></span>
   </a>
@@ -52,15 +52,15 @@
   <script>
     (function () {
       var moonick = window.__school === "moonick";
-      var name = moonick ? "慕尼克" : "節奏感";
-      var src = moonick ? "images/moonick-logo.png" : "images/musicdance-logo.png";
-      var home = moonick ? "https://moonickmusic.com/" : "https://www.musicdance.com.tw/";
+      var name = moonick ? "慕尼克" : "慕尼克";
+      var src = moonick ? "images/moonick-logo.png" : "images/moonick-logo.png";
+      var home = moonick ? "https://moonickmusic.com/" : "https://moonickmusic.com/";
       var logo = document.getElementById("brandLogo");
       logo.src = src; logo.alt = name;
       document.getElementById("brandName").textContent = name;
       document.getElementById("brandHome").href = home;
       var back = document.getElementById("homeBack");
-      back.href = home; back.textContent = moonick ? "← 回慕尼克官網" : "← 回節奏感官網";
+      back.href = home; back.textContent = moonick ? "← 回慕尼克官網" : "← 回慕尼克官網";
       document.getElementById("favicon").href = src;
       document.getElementById("appleIcon").href = src;
     })();

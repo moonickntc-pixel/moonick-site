@@ -367,7 +367,7 @@ html.freejam-on #circle .note.out{display:none!important;pointer-events:none;vis
 }
 @media(max-width:899px){.prac-card[data-stage="right"] .prac-listen-row{display:none}}
 
-/* 鋼琴琴鍵（圓形下方）。亮色用同一套粉嫩糖果色：草莓粉、薰衣草紫、奶油黃、薄荷、天空藍。慕尼克的音階色偏暖奶油，節奏感偏薄荷。 */
+/* 鋼琴琴鍵（圓形下方）。亮色用同一套粉嫩糖果色：草莓粉、薰衣草紫、奶油黃、薄荷、天空藍。慕尼克的音階色偏暖奶油。 */
 #pianoKb{width:min(100%,720px);margin:10px auto 0;text-align:left}
 html.practice-on #pianoKb,html.freejam-on #pianoKb{display:none}
 .inv-bar{margin:0 0 8px}

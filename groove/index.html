@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>鼓譜編寫工具｜慕尼克</title>
+    <title>鼓譜編寫工具｜慕尼克音樂</title>
     <meta name="description" content="在格子上寫鼓譜、打歌詞、聽節奏，並分享連結。" />
     <meta name="theme-color" content="#2c4a3c" />
     <link rel="icon" id="favicon" href="images/moonick-logo.png" type="image/png" />
     <link rel="apple-touch-icon" id="appleIcon" href="images/moonick-logo.png" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" id="og-title" content="鼓譜編寫工具｜慕尼克" />
+    <meta property="og:title" id="og-title" content="鼓譜編寫工具｜慕尼克音樂" />
     <meta property="og:description" id="og-description" content="在格子上寫鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是鼓譜編寫工具，不是教室首頁。" />
     <meta property="og:image" id="og-image" content="https://moonickmusic.com/groove/og-moonick.png" />
     <meta property="og:image:width" content="1200" />
@@ -17,7 +17,7 @@
     <meta property="og:image:alt" id="og-image-alt" content="慕尼克鼓譜編寫工具：格子鼓譜與歌詞" />
     <meta property="og:url" id="og-url" content="https://moonickmusic.com/groove/" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" id="twitter-title" content="鼓譜編寫工具｜慕尼克" />
+    <meta name="twitter:title" id="twitter-title" content="鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="在格子上寫鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是鼓譜編寫工具，不是教室首頁。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
     <link rel="stylesheet" href="css/app.css?v=20261205b" />
@@ -30,11 +30,11 @@
         var h = location.hostname.toLowerCase().replace(/\.$/, "");
         var locked = h === "moonickmusic.com" || h.endsWith(".moonickmusic.com") ? "moonick" : h === "musicdance.com.tw" || h.endsWith(".musicdance.com.tw") ? "rhythm" : "";
         var query = locked ? "" : new URLSearchParams(location.search).get("school");
-        var school = locked || (query === "moonick" || query === "rhythm" ? query : "rhythm");
+        var school = locked || (query === "moonick" || query === "rhythm" ? query : "moonick");
         window.__drumSchool = school;
         document.documentElement.setAttribute("data-school", school);
-        var img = new URL(school === "moonick" ? "og-moonick.png" : "og-rhythm.png", location.href).href;
-        var title = school === "moonick" ? "鼓譜編寫工具｜慕尼克" : "鼓譜編寫工具｜節奏感";
+        var img = new URL(school === "moonick" ? "og-moonick.png" : "og-moonick.png", location.href).href;
+        var title = school === "moonick" ? "鼓譜編寫工具｜慕尼克音樂" : "鼓譜編寫工具｜慕尼克音樂";
         var desc = "在格子上寫鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是鼓譜編寫工具，不是教室首頁。";
         function put(id, value) { var el = document.getElementById(id); if (el) el.setAttribute("content", value); }
         put("og-image", img);
@@ -44,7 +44,7 @@
         put("og-description", desc);
         put("twitter-description", desc);
         put("og-url", location.href);
-        put("og-image-alt", school === "moonick" ? "慕尼克鼓譜編寫工具：格子鼓譜與歌詞" : "節奏感鼓譜編寫工具：格子鼓譜與歌詞");
+        put("og-image-alt", school === "moonick" ? "慕尼克鼓譜編寫工具：格子鼓譜與歌詞" : "慕尼克鼓譜編寫工具：格子鼓譜與歌詞");
         document.title = title;
       })();
     </script>
@@ -64,7 +64,7 @@
       </aside>
 
       <header id="brandbar">
-        <a class="brand-lockup" id="brandHome" href="https://www.musicdance.com.tw/">
+        <a class="brand-lockup" id="brandHome" href="https://moonickmusic.com/">
           <img id="brandLogo" alt="" />
           <span>
             <strong id="brandName"></strong>
@@ -75,9 +75,9 @@
         <script>
           (function () {
             var moonick = window.__drumSchool === "moonick";
-            var name = moonick ? "慕尼克" : "節奏感";
-            var src = moonick ? "images/moonick-logo.png" : "images/musicdance-logo.png";
-            var home = moonick ? "https://moonickmusic.com/" : "https://www.musicdance.com.tw/";
+            var name = moonick ? "慕尼克" : "慕尼克";
+            var src = moonick ? "images/moonick-logo.png" : "images/moonick-logo.png";
+            var home = moonick ? "https://moonickmusic.com/" : "https://moonickmusic.com/";
             var logo = document.getElementById("brandLogo");
             logo.src = src;
             logo.alt = name;
@@ -85,7 +85,7 @@
             document.getElementById("brandHome").href = home;
             var back = document.getElementById("homeBack");
             back.href = home;
-            back.textContent = moonick ? "← 回慕尼克官網" : "← 回節奏感官網";
+            back.textContent = moonick ? "← 回慕尼克官網" : "← 回慕尼克官網";
             var icon = document.getElementById("favicon");
             var apple = document.getElementById("appleIcon");
             if (icon) icon.href = src;

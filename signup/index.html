@@ -8,13 +8,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,follow">
 <meta name="theme-color" content="#F5F4F1">
-<title>預約課程｜慕尼克音樂 新北板橋校區</title>
+<link rel="canonical" href="https://moonickmusic.com/signup/">
+<title>預約課程｜慕尼克音樂</title>
 <meta name="description" content="約一分鐘填完，教室會以電話與您聯繫，安排上課時間。爵士鼓、吉他、Bass、歌唱、鋼琴，兒童與成人都可以學。這一頁在官網就能填，官方 LINE 也連到這裡。">
 <link rel="preload" as="image" href="media/mk_cover.jpg" fetchpriority="high">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="慕尼克音樂 新北板橋校區">
 <meta property="og:locale" content="zh_TW">
-<meta property="og:title" content="預約課程｜慕尼克音樂 新北板橋校區">
+<meta property="og:title" content="預約課程｜慕尼克音樂">
 <meta property="og:description" content="約一分鐘填完，教室會以電話與您聯繫，安排上課時間。爵士鼓、吉他、Bass、歌唱、鋼琴，兒童與成人都可以學。這一頁在官網就能填，官方 LINE 也連到這裡。">
 <meta property="og:url" content="https://moonickmusic.com/signup/">
 <meta property="og:image" content="https://moonickmusic.com/img/og/moonick-banqiao-og.jpg">
@@ -69,7 +70,7 @@ header .sub{white-space:nowrap;font-size:10px;letter-spacing:.2em;color:var(--mu
 .count b{color:var(--accent);font-weight:600}
 .track{height:2px;background:var(--line);margin-top:10px;position:relative}
 .track span{position:absolute;left:0;top:0;bottom:0;background:var(--accent);transition:width .35s ease}
-h1.q{font-family:var(--serif);font-size:24px;line-height:1.45;font-weight:500;letter-spacing:.06em;margin:34px 0 0}
+h1.q,h2.q{font-family:var(--serif);font-size:24px;line-height:1.45;font-weight:500;letter-spacing:.06em;margin:34px 0 0}
 .hint{font-size:14px;color:var(--muted);margin:10px 0 0;line-height:1.8;font-weight:300}
 .note{margin-top:22px;border-left:2px solid var(--accent);padding:2px 0 2px 14px;font-size:13.5px;line-height:1.9;color:var(--ink);font-weight:300}
 .note b{font-weight:500;color:var(--accent-d)}
@@ -169,7 +170,7 @@ const LINE_URL = "https://line.me/R/ti/p/@595zatgi";
 // 首頁封面：使用者選定的官網 TAMA 爵士鼓教室照（已修掉牆上 Happy Birthday 字牌）。HERO_VIDEO 填 mp4 路徑就會改成影片。
 const HERO_VIDEO = "";
 const HERO_POSTER = "media/mk_cover.jpg";
-// 1019d 首頁輪播（全部是慕尼克板橋校區照片，780×808、各約 75–115KB）：TAMA 爵士鼓教室 → 吉他牆 → 隔音鼓室 → 大廳樂團區 → 板橋門口
+// 1019d 首頁輪播（全部是慕尼克音樂 新北板橋校區照片，780×808、各約 75–115KB）：TAMA 爵士鼓教室 → 吉他牆 → 隔音鼓室 → 大廳樂團區 → 板橋門口
 // 第一張立即載入；其他張等整頁載完才一張一張下載並預先解碼，全部好了才開始淡入淡出（只動透明度，不會跳版）
 const HERO_SLIDES = ["media/mk_cover.jpg","media/mk_guitarwall.jpg","media/mk_drumroom.jpg","media/mk_hall.jpg","media/mk_storefront.jpg"];
 const SLIDE_SEC = 4, FADE_SEC = 1;
@@ -289,7 +290,7 @@ function render(){
    <p class="count"><b>${pad(n)}</b> / ${pad(N)}</p></div>
    <div class="track" role="progressbar" aria-valuemin="1" aria-valuemax="${N}" aria-valuenow="${n}" aria-label="作答進度"><span style="width:${n/N*100}%"></span></div>
    ${resumed?`<p class="resume">上次填到一半的內容已保留，可接著填寫。</p>`:""}
-   <h1 class="q">${q.t}</h1>${q.hint?`<p class="hint">${q.hint}</p>`:""}`;
+   <h2 class="q">${q.t}</h2>${q.hint?`<p class="hint">${q.hint}</p>`:""}`;
   if(["text","tel","email"].includes(q.kind)){
     const attr=q.kind==="tel"?'type="tel" inputmode="tel" autocomplete="tel"':q.kind==="email"?'type="email" inputmode="email" autocomplete="email"':q.num?'type="text" inputmode="decimal" autocomplete="off"':'type="text" autocomplete="off"';
     h+=`<input class="field" id="inp" ${attr} placeholder="${q.ph}" value="${esc(A[key]||"")}" enterkeyhint="${step+1>=f.length?"send":"next"}"><p class="err" id="err"></p><div class="inl"><button type="button" class="btn" id="nx" onclick="next()">下一題</button></div>`;
@@ -382,7 +383,7 @@ function go(d){ step+=d; if(step<-1) step=-1; userNav=true; render(); }
 function jump(key){ step=flow().indexOf(key); userNav=true; render(); }
 
 let slidesReady=false, slidesLoading=false;
-function heroFirst(){return `<img class="h0" src="${HERO_SLIDES[0]||HERO_POSTER}" alt="" fetchpriority="high" decoding="async" width="780" height="808">`}
+function heroFirst(){return `<img class="h0" src="${HERO_SLIDES[0]||HERO_POSTER}" alt="慕尼克音樂 新北板橋校區上課照片" fetchpriority="high" decoding="async" width="780" height="808">`}
 function loadSlides(){
   if(slidesReady||slidesLoading||HERO_SLIDES.length<2) return; slidesLoading=true;
   const one=src=>new Promise(ok=>{const im=new Image();im.decoding="async";im.onload=()=>{(im.decode?im.decode():Promise.resolve()).then(()=>ok(true),()=>ok(true))};im.onerror=()=>ok(false);im.src=src});
@@ -395,9 +396,9 @@ function heroMedia(){
   if(HERO_SLIDES.length>1&&!slidesReady) return heroFirst();
   if(HERO_SLIDES.length>1){const n=HERO_SLIDES.length, T=n*SLIDE_SEC, f=FADE_SEC/T*100, h=SLIDE_SEC/T*100;
     const kf=`<style>@keyframes heroFade{0%{opacity:0}${f.toFixed(3)}%{opacity:1}${h.toFixed(3)}%{opacity:1}${(h+f).toFixed(3)}%{opacity:0}100%{opacity:0}}</style>`;
-    return kf+HERO_SLIDES.map((src,i)=>`<img class="slide" src="${src}" alt="" decoding="async" width="780" height="808" style="animation-duration:${T}s;animation-delay:${i*SLIDE_SEC-FADE_SEC}s">`).join("");}
+    return kf+HERO_SLIDES.map((src,i)=>`<img class="slide" src="${src}" alt="慕尼克音樂 新北板橋校區上課照片" decoding="async" width="780" height="808" style="animation-duration:${T}s;animation-delay:${i*SLIDE_SEC-FADE_SEC}s">`).join("");}
   if(HERO_VIDEO) return `<video src="${HERO_VIDEO}" poster="${HERO_POSTER}" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>`;
-  if(HERO_POSTER) return `<img src="${HERO_POSTER}" alt="" fetchpriority="high" decoding="async" width="780" height="808">`;
+  if(HERO_POSTER) return `<img src="${HERO_POSTER}" alt="慕尼克音樂 新北板橋校區上課照片" fetchpriority="high" decoding="async" width="780" height="808">`;
   return `<div class="ph">［影片／照片預留位置］</div>`;
 }
 function renderStart(app){
@@ -425,12 +426,12 @@ function renderSummary(app){
   const rows=flow().map(k=>`<div class="row"><div><div class="k">${Q[k].t}</div><div class="v">${esc(labelOf(k))}</div></div><button class="ed" onclick="jump('${k}')">修改</button></div>`).join("");
   app.innerHTML=HEADER+`<div class="fade"><div class="top"><button class="back" onclick="go(-1)">${BACK}上一題</button><p class="count">確認</p></div>
    <div class="track"><span style="width:100%"></span></div>
-   <h1 class="q">確認你的資料</h1><p class="hint">看過一遍再送出。教室會用你留的方式連絡，排上課時間。</p><div class="sum">${rows}</div></div>`+FOOTER;
+   <h2 class="q">確認你的資料</h1><p class="hint">看過一遍再送出。教室會用你留的方式連絡，排上課時間。</p><div class="sum">${rows}</div></div>`+FOOTER;
   dock(`<button class="btn" id="sendBtn" onclick="submitForm()">送出，預約課程</button>`);
 }
 function renderDone(app){
   app.innerHTML=HEADER+`<div class="done fade"><div class="rule"></div><p class="eyebrow">Thank you</p>
-   <h1 class="q" style="margin-top:12px">預約送到了</h1><p class="hint">教室會用你選的方式連絡，一起排日期。想先問，也可以打電話或傳 LINE。</p>
+   <h2 class="q" style="margin-top:12px">預約送到了</h2><p class="hint">教室會用你選的方式連絡，一起排日期。想先問，也可以打電話或傳 LINE。</p>
    <p class="hint"><a class="home" href="https://moonickmusic.com/">回到官網</a></p></div>`+FOOTER;
   dock(null);
 }

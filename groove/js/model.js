@@ -2485,7 +2485,25 @@ function addHat(kind, push) {
   }
 }
 
-export function metronomeHits(g, { offset = "1", rate = 4 } = {}) {
+// 人聲數拍：拍位 → 音節。整拍念 1–7（第 8 拍以後從 1 循環），16 分位置念 e、and、a。
+export const VOX_SYLLABLES = ["vox1", "vox2", "vox3", "vox4", "vox5", "vox6", "vox7", "voxe", "voxand", "voxa"];
+export function voxFor(fromBar, beatDur) {
+  const pos = fromBar / beatDur;
+  const beat = Math.floor(pos + 1e-6);
+  const frac = pos - beat;
+  const near = (x) => Math.abs(frac - x) < 1e-4 || (x === 0 && Math.abs(frac - 1) < 1e-4);
+  if (near(0)) {
+    // 第5版：拍頭念 1–7（6/8、7/8 會念到 six、seven）；第 8 拍以後沒有錄音，從 1 循環。
+    const n = ((Math.round(pos) % 7) + 7) % 7 + 1;
+    return `vox${n}`;
+  }
+  if (near(0.25)) return "voxe";
+  if (near(0.5)) return "voxand";
+  if (near(0.75)) return "voxa";
+  return null;
+}
+
+export function metronomeHits(g, { offset = "1", rate = 4, voice = false } = {}) {
   if (!rate) return [];
   const spq = 60 / g.tempo;
   const beatDur = 4 / g.bottom;
@@ -2508,6 +2526,17 @@ export function metronomeHits(g, { offset = "1", rate = 4 } = {}) {
     }
     if (!sound) continue;
     const one = sound === "one";
+    const vox = voice ? voxFor(fromBar, beatDur) : null;
+    if (vox) {
+      hits.push({
+        time: q * spq,
+        midi: one ? 56 : 76,
+        inst: vox,
+        vel: one ? 118 : sound === "quarter" ? 104 : 92,
+        metronome: true,
+      });
+      continue;
+    }
     hits.push({
       time: q * spq,
       midi: one ? 56 : sound === "soft" ? 77 : 76,

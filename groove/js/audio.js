@@ -58,7 +58,7 @@ export const KITS = [
 ];
 
 const KIT_KEY = "drumgrid-kit";
-const EXTRA_VOICES = ["hatHalf", "hatAccent", "hatClose"];
+const EXTRA_VOICES = ["hatHalf", "hatAccent", "hatClose", "vox1", "vox2", "vox3", "vox4", "vox5", "vox6", "vox7", "voxe", "voxand", "voxa"];
 
 export function createKit() {
   let ctx = null;
@@ -90,9 +90,11 @@ export function createKit() {
   }
 
   function sampleUrl(kit, voice) {
-    // 20261205b：小鼓類（含交叉棒、buzz）走加亮樣本，其他鼓件仍用原錄音。
+    // 20261208c：老師人聲數拍（1、2、3、4、e、and、a）放在 samples/vox/。
+    if (voice.startsWith("vox")) return new URL(`../samples/vox/${voice}.mp3?v=20261208c`, import.meta.url).href;
+    // 20261208c：小鼓類（含交叉棒、buzz）走加亮樣本，其他鼓件仍用原錄音。
     const folder = kit === "xjiang" && SNARE_FAMILY.has(voice) ? "xjiang-bright" : kit;
-    return new URL(`../samples/${folder}/${voice}.mp3?v=20261205b`, import.meta.url).href;
+    return new URL(`../samples/${folder}/${voice}.mp3?v=20261208c`, import.meta.url).href;
   }
 
   async function fetchBuffer(kit, voice) {
@@ -162,6 +164,7 @@ export function createKit() {
       return "snare";
     }
     if (inst === "clickSoft") return "click";
+    if (inst.startsWith("vox")) return map[inst] ? inst : "click";
     if (inst === "hatHalf") return map.hatHalf ? "hatHalf" : "hatOpen";
     if (inst === "hatAccent") return map.hatAccent ? "hatAccent" : "hat";
     if (inst === "hatClose") return map.hatClose ? "hatClose" : "hat";
@@ -233,13 +236,32 @@ export function createKit() {
     if (master) master.gain.setValueAtTime(MASTER_GAIN, now + 0.03);
   }
 
+  // v10（20261208c）：人聲數拍的「提前量」（毫秒）。
+  // six、seven 開頭的 s 氣音較長，母音（聽感上的拍點）比較晚，所以提早發聲，讓母音落在拍點上。
+  // 數值＝從檔案開頭到母音起點的時間；之後要微調只改這張表。只影響人聲，原本的 click 不動。
+  const VOX_LEAD_MS = {
+    vox1: 5,
+    vox2: 95,
+    vox3: 50,
+    vox4: 50,
+    vox5: 50,
+    vox6: 135,
+    vox7: 195,
+    voxe: 5,
+    voxand: 15,
+    voxa: 5,
+  };
+
   let lastRecordedBuzzAt = null;
 
   function play(inst, vel = 100, when = 0, metronome = false) {
     const map = buffers[current];
     if (!map) return;
     unmute();
-    const at = Math.max(ensure().currentTime, when);
+    let lead = 0;
+    if (metronome && typeof inst === "string" && inst.startsWith("vox")) lead = (VOX_LEAD_MS[inst] || 0) / 1000;
+    // 提前發聲；若提早後早於現在，就在可行的最早時間播。
+    const at = Math.max(ensure().currentTime, when - lead);
     const meta = KITS.find((item) => item.id === current) || {};
     if (inst === "buzzBounce" && meta.recordedBuzz && map.buzz) {
       // The model still emits the 7-bounce ghost pattern; play the recorded

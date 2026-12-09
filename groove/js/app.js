@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261205a";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261205b";
+import * as M from "./model.js?v=20261208c";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261208c";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -1250,7 +1250,7 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
   const solo = g.metronomeSolo;
   let hits = M.hitsForGroove(g, { solo });
   const rate = g.metronome || (solo ? 4 : 0);
-  if (rate) hits = hits.concat(M.metronomeHits(g, { offset, rate }));
+  if (rate) hits = hits.concat(M.metronomeHits(g, { offset, rate, voice: metroVoiceOn() }));
   hits.sort((a, b) => a.time - b.time);
   const spq = 60 / tempo;
   const slotTimes = [];
@@ -1261,7 +1261,7 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
   let countIn = 0;
   if (retime ? keepCountIn : first && g.countIn) {
     const intro = M.emptyGroove({ top: g.top, bottom: g.bottom, division: g.division, measures: 1, tempo, swing: 0 });
-    const introHits = M.metronomeHits(intro, { offset, rate: rate || 4 });
+    const introHits = M.metronomeHits(intro, { offset, rate: rate || 4, voice: metroVoiceOn() });
     const introDur = g.top * (4 / g.bottom) * spq;
     hits = [...introHits, ...hits.map((hit) => ({ ...hit, time: hit.time + introDur }))];
     slotTimes.forEach((_, i) => {
@@ -1760,6 +1760,22 @@ function applyExercise() {
   toast("The exercise is on the grid now.");
 }
 
+const METRO_VOICE_KEY = "drumgrid-metro-voice";
+function metroVoiceOn() {
+  try {
+    return localStorage.getItem(METRO_VOICE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function setMetroVoice(on) {
+  try {
+    localStorage.setItem(METRO_VOICE_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode */
+  }
+}
+
 function openMetroOptions(event) {
   const g = state.groove;
   const offsets = M.offsetChoices(g.division);
@@ -1767,6 +1783,9 @@ function openMetroOptions(event) {
     <button type="button" class="menu-item" data-action="solo">${g.metronomeSolo ? "✓ " : ""}Solo metronome</button>
     <button type="button" class="menu-item" data-action="speed-open">${state.speed.on ? "✓ " : ""}Auto speed up</button>
     <button type="button" class="menu-item" data-action="count-toggle">${g.countIn ? "✓ " : ""}Count it in</button>
+    <div class="group-label">節拍器音色</div>
+    <button type="button" class="menu-item" data-action="metro-voice" data-voice="0">${metroVoiceOn() ? "" : "✓ "}原本的節拍音</button>
+    <button type="button" class="menu-item" data-action="metro-voice" data-voice="1">${metroVoiceOn() ? "✓ " : ""}老師人聲（1 e and a）</button>
     <div class="group-label">Offset click</div>
     ${offsets
       .map((offset) => {
@@ -2175,7 +2194,12 @@ function handleAction(el, event) {
   else if (action === "paste-lyrics") openLyricPaste(el);
   else if (action === "lyric-paste-apply") applyLyricPaste();
   else if (action === "close-modal") closeModal();
-  else if (action === "solo") {
+  else if (action === "metro-voice") {
+    setMetroVoice(el.dataset.voice === "1");
+    closeFloaters();
+    toast(el.dataset.voice === "1" ? "節拍器：老師人聲" : "節拍器：原本的節拍音");
+    retimeSoon();
+  } else if (action === "solo") {
     const next = M.cloneGroove(state.groove);
     next.metronomeSolo = !next.metronomeSolo;
     if (next.metronomeSolo && !next.metronome) next.metronome = 4;

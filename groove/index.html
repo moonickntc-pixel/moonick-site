@@ -48,7 +48,15 @@
         document.title = title;
       })();
     </script>
-  </head>
+  <style>
+/* 返回學習資源＋回官網 */
+.back-links{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+.back-links .home-back{margin-left:0!important}
+.back-links .learn-back{display:inline-flex;align-items:center;color:inherit;text-decoration:none;white-space:nowrap;font-weight:700;font-size:15px;opacity:.95}
+@media(min-width:521px){.back-links{flex-direction:row;align-items:center;gap:16px}}
+@media(max-width:520px){.back-links .learn-back,.back-links .home-back{font-size:13px!important;height:auto!important;padding:4px 10px!important;line-height:1.3}}
+</style>
+</head>
   <body>
     <div id="app">
       <aside id="rail" aria-label="Subdivision and edit tools">
@@ -71,7 +79,7 @@
             <em id="brandTool">鼓譜編寫工具</em>
           </span>
         </a>
-        <a class="home-back" id="homeBack" href="https://moonickmusic.com/">← 回慕尼克官網</a>
+        <div class="back-links"><a class="learn-back" href="https://moonickmusic.com/learn/">← 返回學習資源</a><a class="home-back" id="homeBack" href="https://moonickmusic.com/">← 回慕尼克官網</a></div>
         <script>
           (function () {
             var moonick = window.__drumSchool === "moonick";

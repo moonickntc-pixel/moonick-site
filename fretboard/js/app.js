@@ -11,7 +11,7 @@
     scale: "major",
     pattern: 3, // La
     showAll: false,
-    label: "name",
+    label: "deg",
     question: null,
     clicks: {},
     grade: null,

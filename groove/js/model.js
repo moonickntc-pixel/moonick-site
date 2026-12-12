@@ -267,6 +267,10 @@ export function emptyGroove(partial = {}) {
     countIn: partial.countIn ?? false,
     offset: partial.offset ?? "1",
     viewMode: partial.viewMode ?? false,
+    // 自訂換行：記「在第幾小節（從 0 算）後面換行」。空的＝照預設自動排。
+    breaks: Array.isArray(partial.breaks) ? partial.breaks.slice() : [],
+    // 上下分行：手（Hi-hat、小鼓、銅鈸、通鼓）一行、腳（大鼓、踩鈸腳踩）一行。預設關閉＝合在一行。
+    split: partial.split ?? false,
     hh: fill(n, null),
     snare: fill(n, null),
     kick: fill(n, null),
@@ -295,6 +299,7 @@ export function cloneGroove(g) {
   return {
     ...g,
     beatDivs: Array.isArray(g.beatDivs) ? g.beatDivs.slice() : null,
+    breaks: Array.isArray(g.breaks) ? g.breaks.slice() : [],
     hh: g.hh.slice(),
     snare: g.snare.slice(),
     kick: g.kick.slice(),
@@ -750,6 +755,8 @@ export function removeMeasure(g, index) {
   for (const key of Object.keys(next.mute)) next.mute[key].splice(index, 1);
   if (Array.isArray(next.beatDivs)) next.beatDivs.splice(index * g.top, g.top);
   next.measures -= 1;
+  // 換行記號跟著小節走：刪掉的小節後面的換行拿掉，後面的往前挪一格。
+  next.breaks = (g.breaks || []).filter((b) => b !== index).map((b) => (b > index ? b - 1 : b)).filter((b) => b < next.measures - 1);
   return collapseGrooveIfUniform(next);
 }
 
@@ -1284,6 +1291,9 @@ export function toQuery(g, { viewMode } = {}) {
   parts.push(`Tempo=${g.tempo}`);
   if (g.swing) parts.push(`Swing=${g.swing}`);
   parts.push(`Measures=${g.measures}`);
+  const brk = breakList(g);
+  if (brk.length) parts.push(`Br=${brk.map((b) => b + 1).join(",")}`);
+  if (g.split) parts.push("Split=1");
   if (g.metronome) parts.push(`MetronomeFreq=${g.metronome}`);
   if (g.countIn) parts.push("CountIn=1");
   if (g.offset && g.offset !== "1") parts.push(`Offset=${encodeURIComponent(g.offset)}`);
@@ -1442,7 +1452,45 @@ export function queryHasGroove(query) {
   return param(query, "H", null) !== null || param(query, "S", null) !== null || param(query, "K", null) !== null;
 }
 
+/** 換行參數 Br=2,4：在第 2、第 4 小節後面換行（從 1 算）。沒有這個參數（舊連結）就照預設排。 */
+function parseBreaks(text, measures) {
+  const out = new Set();
+  String(text || "").split(/[,，\s]+/).forEach((part) => {
+    const n = parseInt(part, 10);
+    if (Number.isInteger(n) && n >= 1 && n < measures) out.add(n - 1);
+  });
+  return [...out].sort((a, b) => a - b);
+}
+
+/** 目前有效的換行位置（排序、去重、最後一小節後面不用換）。 */
+export function breakList(g) {
+  const n = g.measures || 1;
+  return [...new Set((g.breaks || []).filter((b) => Number.isInteger(b) && b >= 0 && b < n - 1))].sort((a, b) => a - b);
+}
+
+export function hasBreakAfter(g, m) {
+  return breakList(g).includes(m);
+}
+
+export function toggleBreak(g, m) {
+  const next = cloneGroove(g);
+  const list = new Set(breakList(g));
+  if (list.has(m)) list.delete(m);
+  else if (m >= 0 && m < g.measures - 1) list.add(m);
+  next.breaks = [...list].sort((a, b) => a - b);
+  return next;
+}
+
 export function fromQuery(query) {
+  const g = fromQueryBase(query);
+  if (query) {
+    g.breaks = parseBreaks(param(query, "Br", ""), g.measures);
+    g.split = param(query, "Split", "") === "1";
+  }
+  return g;
+}
+
+function fromQueryBase(query) {
   if (!query) return defaultGroove();
   const compact = param(query, "c", null);
   if (compact) return fromCompact(compact);
@@ -1589,6 +1637,9 @@ export function toCompact(g) {
   if (sub) bits.push("B", encodeURIComponent(sub));
   const lyrics = lyricsToParam(g.lyrics);
   if (lyrics) bits.push("W", utf8ToB64(decodeURIComponent(lyrics)));
+  const brk = breakList(g);
+  if (brk.length) bits.push("BR", brk.map((b) => b + 1).join("."));
+  if (g.split) bits.push("SP", 1);
   return bits.join("~");
 }
 
@@ -1652,6 +1703,8 @@ export function fromCompact(compact) {
   if (fields.O) query.push(`Offset=${encodeURIComponent(fields.O)}`);
   if (fields.B) query.push(`Sub=${fields.B}`);
   if (fields.W) query.push(`Ly=${encodeURIComponent(b64ToUtf8(fields.W))}`);
+  if (fields.BR) query.push(`Br=${fields.BR.replace(/\./g, ",")}`);
+  if (fields.SP) query.push("Split=1");
   return fromQuery(query.join("&"));
 }
 
@@ -1738,16 +1791,37 @@ export function barWeight(g, m) {
   return w;
 }
 
-export function planSystems(g, { maxBars = 4, capacity = 64 } = {}) {
+export function planSystems(g, { maxBars = 4, capacity = 64, minBars = 2 } = {}) {
   const n = Math.max(1, g.measures);
   let widest = 0;
   for (let m = 0; m < n; m++) widest = Math.max(widest, barWeight(g, m));
-  const fit = Math.max(1, Math.min(maxBars, Math.floor(capacity / Math.max(1, widest))));
-  const lines = Math.ceil(n / fit);
-  const base = Math.floor(n / lines);
-  const extra = n % lines;
+  // 2026-12-11 老師定案：自動換行只排一行 4 小節或一行 2 小節（寬度夠才排 4，不夠就 2）。
+  // minBars=1 只給手機「兩小節太擠」時退一步用。
+  const fit = capacity >= maxBars * Math.max(1, widest) ? maxBars : Math.max(1, minBars);
+  // 自訂換行（像 Guitar Pro）：在記號的小節後面一定換行；兩個換行之間太長，才再自動分行。
+  const stops = breakList(g).map((b) => b + 1);
+  stops.push(n);
   const out = [];
-  for (let i = 0; i < lines; i++) out.push(base + (i < extra ? 1 : 0));
+  let from = 0;
+  for (const to of stops) {
+    const len = to - from;
+    if (len <= 0) continue;
+    // 一行一律排滿 fit 小節（4 或 2）；兩個換行點之間排不滿的尾巴，只可能是 2 或 1（奇數小節的最後一行），不會出現 3。
+    // 老師手動換行過：兩個換行點之間不超過一行的容量，就照她設的排成一行（手動優先）。
+    if (stops.length > 1 && len <= fit) {
+      out.push(len);
+      from = to;
+      continue;
+    }
+    let left = len;
+    while (left > 0) {
+      let take = Math.min(fit, left);
+      if (take === 3) take = 2;
+      out.push(take);
+      left -= take;
+    }
+    from = to;
+  }
   return out;
 }
 
@@ -1769,6 +1843,7 @@ export function toAbc(g, { systems = null } = {}) {
     abcHeader(),
   ].filter(Boolean);
   const group = groupSize(g.division, g.top, g.bottom);
+  if (g.split) return toAbcSplit(g, lines, npm, unit, group, systems);
   if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm, systems);
   const handsUsed = voiceHasNotes(g, "hands");
   const feetUsed = voiceHasNotes(g, "feet");
@@ -1811,6 +1886,36 @@ export function toAbc(g, { systems = null } = {}) {
   return lines.join("\n");
 }
 
+/** 上下分行：上面手、下面腳，兩個譜表用大括號連在一起；各自畫自己的休止符，換行時兩行一起換。 */
+function toAbcSplit(g, lines, npm, unit, group, systems) {
+  const ctx = { hasHands: true, hasFeet: true, split: true };
+  const voices = [
+    { id: "1", stem: "up", voice: "hands" },
+    { id: "2", stem: "down", voice: "feet" },
+  ];
+  const single32 = isSingleBeam32(g);
+  const barsOf = (v) => {
+    const out = [];
+    for (let m = 0; m < g.measures; m++) {
+      if (single32) out.push(sustainBar32(g, m, npm, ctx, v.voice));
+      else out.push(hasBeatDivs(g) ? layoutMixedBar(g, m, unit, v.voice, ctx) : layoutUniformBar(g, m, npm, group, v.voice, ctx));
+    }
+    return out;
+  };
+  lines.push("%%score {1 | 2}");
+  for (const v of voices) lines.push(`V:${v.id} perc stem=${v.stem}`);
+  const bars = voices.map(barsOf);
+  const plan = systems || [g.measures];
+  let at = 0;
+  for (const count of plan) {
+    voices.forEach((v, k) => {
+      lines.push(`[V:${v.id}] ` + bars[k].slice(at, at + count).map((bar) => bar + "|").join(""));
+    });
+    at += count;
+  }
+  return lines.join("\n");
+}
+
 // 32 分格子：單一聲部、符干一律朝上，採「每個音寫到下一個音為止」的標準延長規則。
 // 一拍 8 點：間隔 1 點＝32 分（三條橫線）、間隔 2 點＝16 分（兩條）、間隔 3 點＝附點 16 分，以此類推。
 // 最後一個音延到小節尾；音符不跨拍，除非整拍起頭、並剛好延到拍尾或小節尾。
@@ -1821,9 +1926,23 @@ function isSingleBeam32(g) {
 
 const DRAWABLE_32 = [32, 24, 16, 12, 8, 6, 4, 3, 2, 1];
 
-function sustainBar32(g, m, npm, ctx) {
+/** n 個 32 分格的空位，寫成最少個可畫的休止符（例如 3 格＝附點 16 分休止符，7 格＝附點 8 分＋32 分）。 */
+function restCells32(n) {
+  let out = "";
+  let left = n;
+  while (left > 0) {
+    const take = DRAWABLE_32.find((v) => v <= left) || 1;
+    out += take > 1 ? `z${take}` : "z";
+    left -= take;
+  }
+  return out;
+}
+
+function sustainBar32(g, m, npm, ctx, voice = "all") {
   const tokens = [];
-  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, "all", ctx));
+  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
+  const whole = wholeBarRest(tokens);
+  if (whole) return whole;
   const onsets = [];
   tokens.forEach((t, i) => { if (!/z$/.test(t)) onsets.push(i); });
   const segs = [];
@@ -1838,7 +1957,8 @@ function sustainBar32(g, m, npm, ctx) {
   const beats = [];
   let pos = 0;
   let s = 0;
-  const hidden = (n) => (n <= 0 ? "" : n === 1 ? "x" : `x${n}`);
+  // 2026-12-11：空的格子要畫休止符（以前用隱形的 x 佔位，所以譜上看起來音符憑空從第二格開始）。
+  const hidden = (n) => (n <= 0 ? "" : restCells32(n));
   for (let b = 0; b < npm; b += 8) {
     if (b < pos) continue;
     const end = Math.min(npm, b + 8);
@@ -1926,9 +2046,20 @@ export function abcUnitFor(g) {
   return 8;
 }
 
+/** 整小節所有格子都沒有音：畫一個全休止符 (Z)；這個聲部沒音但別的聲部有音就用隱形的 (X)。
+ *  格子上有歌詞或手法標記時不合併，免得標記消失。 */
+function wholeBarRest(tokens) {
+  if (!tokens.length) return null;
+  if (tokens.every((t) => t === "z")) return "Z";
+  if (tokens.every((t) => t === "x")) return "X";
+  return null;
+}
+
 function layoutUniformBar(g, m, npm, group, voice, ctx) {
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
+  const whole = wholeBarRest(tokens);
+  if (whole) return whole;
   // group / (division/4) is 1 in x/4 (a quarter-note beat) and 1.5 in 6/8, 9/8,
   // 12/8 (a dotted-quarter group of straight 8ths — not a triplet).
   const groupQuarters = group / (g.division / 4);
@@ -1938,12 +2069,16 @@ function layoutUniformBar(g, m, npm, group, voice, ctx) {
 /** One bar with per-beat subdivisions: tuplet brackets for 3/6, 32nds for 8, existing beaming otherwise. */
 function layoutMixedBar(g, m, unit, voice, ctx) {
   const beats = [];
+  const all = [];
   for (let b = 0; b < g.top; b++) {
     const cells = cellsPerBeat(g, m, b);
     const tokens = [];
     for (let c = 0; c < cells; c++) tokens.push(abcToken(g, tickIndex(g, m, b, c), voice, ctx));
+    all.push(...tokens);
     beats.push(layoutCustomBeat(tokens, cells, unit));
   }
+  const whole = wholeBarRest(all);
+  if (whole) return whole;
   return beats.join(" ");
 }
 
@@ -1956,7 +2091,40 @@ function isRestToken(token) {
     .replace(/"[^"]*"/g, "")
     .replace(/![^!]*!/g, "")
     .replace(/\{[^}]*\}/g, "");
-  return core === "z";
+  return core === "z" || core === "x";
+}
+
+/** x＝這一格這個聲部沒音，但另一個聲部有音，所以不畫休止符（隱形）。z＝所有聲部都沒音，要畫休止符。 */
+function isHiddenRestToken(token) {
+  const core = String(token || "")
+    .replace(/"[^"]*"/g, "")
+    .replace(/![^!]*!/g, "")
+    .replace(/\{[^}]*\}/g, "");
+  return core === "x";
+}
+
+/** 把 from..to 的休止符格子依「畫／不畫」切成連續的段。 */
+function restRuns(tokens, from, to) {
+  const runs = [];
+  for (let i = from; i < to; i++) {
+    const kind = isHiddenRestToken(tokens[i]) ? "x" : "z";
+    const last = runs[runs.length - 1];
+    if (last && last.token === kind) last.span += 1;
+    else runs.push({ token: kind, start: i, span: 1 });
+  }
+  return runs;
+}
+
+/** abcjs 遇到「連音括號第一個就是隱形休止符 (x)」會當掉，所以括號開頭的 x 改成會畫出來的 z（只在連音起頭、別的聲部剛好有音時才會發生）。 */
+function tupletStartFix(text) {
+  // 實測連音括號裡只要有隱形休止符，兩個聲部錯開時 abcjs 就可能當掉，所以連音括號內一律畫出休止符。
+  return String(text).replace(/("[^"]*"|![^!]*!|\{[^}]*\})|x/g, (m, keep) => (keep ? keep : "z"));
+}
+
+/** from..to 之間只要有一格不用畫，就整段當隱形休止符。 */
+function restKindOf(tokens, from, to) {
+  for (let i = from; i < to; i++) if (isHiddenRestToken(tokens[i])) return "x";
+  return "z";
 }
 
 function gcdInt(a, b) {
@@ -1984,9 +2152,9 @@ function sustainSegments(tokens) {
   tokens.forEach((token, i) => {
     if (!isRestToken(token)) onsets.push(i);
   });
-  if (!onsets.length) return [];
+  if (!onsets.length) return restRuns(tokens, 0, tokens.length);
   const segs = [];
-  if (onsets[0] > 0) segs.push({ token: "z", start: 0, span: onsets[0] });
+  if (onsets[0] > 0) segs.push(...restRuns(tokens, 0, onsets[0]));
   onsets.forEach((start, k) => {
     const end = k + 1 < onsets.length ? onsets[k + 1] : tokens.length;
     segs.push({ token: tokens[start], start, span: end - start });
@@ -1994,7 +2162,7 @@ function sustainSegments(tokens) {
   return segs;
 }
 
-function splitDrawableRun(token, slots, writtenSlot, unit) {
+function splitDrawableRun(token, slots, writtenSlot, unit, kindAt = null) {
   const bits = [];
   let left = slots;
   let first = true;
@@ -2002,7 +2170,9 @@ function splitDrawableRun(token, slots, writtenSlot, unit) {
     let take = left;
     while (take > 1 && !isPlainOrDotted(take * writtenSlot, unit)) take--;
     if (take < 1 || !isPlainOrDotted(take * writtenSlot, unit)) return null;
-    const use = first && !isRestToken(token) ? token : "z";
+    const restToken = isRestToken(token) ? token : null;
+    // 音符後面寫不滿的尾巴，用 kindAt 決定是畫休止符 (z) 還是隱形 (x)。
+    const use = first && !restToken ? token : restToken || (kindAt ? kindAt(slots - left, take) : "z");
     bits.push(lengthenToken(use, take * writtenSlot));
     first = false;
     left -= take;
@@ -2017,17 +2187,36 @@ function splitDrawableRun(token, slots, writtenSlot, unit) {
 function layoutSmartBeat(tokens, cells, unit, groupQuarters = 1) {
   if (!tokens.length) return "";
   const beatUnits = groupQuarters * (unit / 4);
-  if (tokens.every(isRestToken)) return beatUnits <= 1 ? "z" : "z" + beatUnits;
-  const onsets = tokens.map((token, i) => (isRestToken(token) ? -1 : i)).filter((i) => i >= 0);
-  let step = cells;
-  for (const i of onsets) step = gcdInt(step, i);
-  if (!step) step = 1;
+  if (tokens.every(isRestToken)) {
+    // 整拍都沒有音：畫一個四分休止符（附點拍就畫附點四分）。別的聲部有音的地方不畫。
+    const runs = restRuns(tokens, 0, tokens.length);
+    if (runs.length === 1) return beatUnits <= 1 ? runs[0].token : runs[0].token + beatUnits;
+  }
   const segs = sustainSegments(tokens);
+  let step = cells;
+  for (const seg of segs) step = gcdInt(step, seg.start);
+  if (!step) step = 1;
   const unitsOf = (span) => abcUnitsForSpan(cells, unit, span, groupQuarters);
   const straightOk =
     Number.isInteger(cells / step) &&
     segs.every((seg) => seg.span % step === 0 && isPlainOrDotted(unitsOf(seg.span), unit));
   if (straightOk) return segs.map((seg) => lengthenToken(seg.token, unitsOf(seg.span))).join("");
+
+  // 一般（非連音）的拍：寫不成單一音值的空格，拆成最少個可畫的休止符，不要一格一格各畫一個。
+  const straightBeat = (cells & (cells - 1)) === 0 || Math.abs(groupQuarters - 1) > 1e-9;
+  if (straightBeat && Number.isInteger(cells / step)) {
+    const body = [];
+    let ok = true;
+    for (const seg of segs) {
+      const n = seg.span / step;
+      const bits = Number.isInteger(n) && n > 0
+        ? splitDrawableRun(seg.token, n, unitsOf(step), unit, (at, len) => restKindOf(tokens, seg.start + at * step, seg.start + (at + len) * step))
+        : null;
+      if (!bits) { ok = false; break; }
+      body.push(...bits);
+    }
+    if (ok && body.length) return body.join("");
+  }
 
   // 3- and 6-slot figures are tuplets only when the group fills one quarter.
   // A 6/8 (or 9/8, 12/8) group of three 8ths is a straight dotted-quarter beat.
@@ -2042,11 +2231,11 @@ function layoutSmartBeat(tokens, cells, unit, groupQuarters = 1) {
     for (const seg of segs) {
       const n = seg.span / step;
       if (!Number.isInteger(n) || n <= 0) { ok = false; break; }
-      const bits = splitDrawableRun(seg.token, n, writtenSlot, unit);
+      const bits = splitDrawableRun(seg.token, n, writtenSlot, unit, (at, len) => restKindOf(tokens, seg.start + at * step, seg.start + (at + len) * step));
       if (!bits) { ok = false; break; }
       body.push(...bits);
     }
-    if (ok && body.length) return `(${p}:${q}:${body.length}` + body.join("");
+    if (ok && body.length) { return `(${p}:${q}:${body.length}` + tupletStartFix(body.join("")); }
   }
   if (cells === 12 && tupletBeat) return layoutTwelveFallback(tokens, unit);
   return tokens.map((token) => lengthenToken(token, unitsOf(1))).join("");
@@ -2060,20 +2249,20 @@ function layoutTwelveFallback(tokens, unit) {
     const group = tokens.slice(i, i + 3);
     while (group.length < 3) group.push("z");
     const abc16 = unit / 16;
-    if (group.every(isRestToken)) parts.push({ kind: "rest", units: abc16 });
+    if (group.every(isRestToken)) parts.push({ kind: "rest", units: abc16, token: restKindOf(group, 0, group.length) });
     else if (isRestToken(group[1]) && isRestToken(group[2])) parts.push({ kind: "note", token: group[0], units: abc16 });
-    else parts.push({ kind: "tuplet", text: "(3" + group.join("") });
+    else parts.push({ kind: "tuplet", text: "(3" + tupletStartFix(group.join("")) });
   }
   const merged = [];
   for (const part of parts) {
     const last = merged[merged.length - 1];
-    if (part.kind === "rest" && last && last.kind === "rest") last.units += part.units;
+    if (part.kind === "rest" && last && last.kind === "rest" && last.token === part.token) last.units += part.units;
     else merged.push({ ...part });
   }
   return merged
     .map((part) => {
       if (part.kind === "tuplet") return part.text;
-      const token = part.kind === "rest" ? "z" : part.token;
+      const token = part.token;
       return lengthenToken(token, part.units);
     })
     .join("");
@@ -2250,7 +2439,12 @@ function abcToken(g, idx, voice = "all", ctx = null) {
   const parts = voice === "hands" || voice === "feet" ? abcVoiceParts(g, idx, voice) : soundingParts(g, idx).parts;
   const snare = g.snare[idx];
   const hh = g.hh[idx];
-  let token = parts.length === 0 ? "z" : parts.length === 1 ? parts[0] : `[${parts.join("")}]`;
+  // 休止符只畫在「所有聲部都沒有音」的格子：這個聲部沒音、但另一個聲部有音，就用隱形休止符 (x)；
+  // 同時有手和腳兩個聲部時，腳的聲部一律不畫休止符（避免上下各畫一個）。
+  const otherVoiceName = voice === "hands" ? "feet" : voice === "feet" ? "hands" : null;
+  const otherSounding = otherVoiceName ? abcVoiceParts(g, idx, otherVoiceName).length > 0 : false;
+  const restGlyph = ctx && ctx.split ? "z" : otherSounding || (voice === "feet" && ctx && ctx.hasHands && ctx.hasFeet) ? "x" : "z";
+  let token = parts.length === 0 ? restGlyph : parts.length === 1 ? parts[0] : `[${parts.join("")}]`;
   if (voice !== "feet") {
     const decos = [];
     if (snare === "accent" || CYMBAL_ACCENT_KINDS.has(hh)) decos.push("!accent!");

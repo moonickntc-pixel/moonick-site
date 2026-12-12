@@ -18,4 +18,4 @@ f:I[97367,["$2"],"$e"]
 d:[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}],["$","meta","2",{"name":"theme-color","content":"#f3ead7"}]]
 12:I[27201,["$2"],"IconMark"]
 a:null
-10:[["$","title","0",{"children":"節奏挑戰遊戲"}],["$","meta","1",{"name":"description","content":"跟著 8 格鼓譜拍手。五個關卡，打開就能玩。"}],["$","link","2",{"rel":"icon","href":"/rhythm-game/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","link","3",{"rel":"icon","href":"/rhythm-game/icon.svg?icon.1hfypxpvspnwe.svg","sizes":"any","type":"image/svg+xml"}],["$","$L12","4",{}]]
+10:[["$","title","0",{"children":"板橋節奏挑戰遊戲｜慕尼克音樂"}],["$","meta","1",{"name":"description","content":"板橋節奏挑戰遊戲，看著 8 格鼓譜跟著拍手，一共有五個關卡。這是慕尼克音樂新北板橋校區的線上練習，打開就能開始玩。第 1 關就能打開來拍手。"}],["$","link","2",{"rel":"icon","href":"/rhythm-game/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","link","3",{"rel":"icon","href":"/rhythm-game/icon.svg?icon.1hfypxpvspnwe.svg","sizes":"any","type":"image/svg+xml"}],["$","$L12","4",{}]]

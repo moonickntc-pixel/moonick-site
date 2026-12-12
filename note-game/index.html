@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>音符小偵探｜五線譜視譜練習遊戲｜慕尼克音樂</title>
-<meta name="description" content="看五線譜、點鋼琴鍵盤找音。高音譜、低音譜、混合挑戰，還有 60 秒計時，給小朋友的視譜記憶遊戲。">
+<title>板橋音符小偵探｜五線譜視譜練習｜慕尼克音樂</title>
+<meta name="description" content="板橋音符小偵探，看著五線譜、點鋼琴鍵盤找出音名。高音譜、低音譜和混合挑戰都有，還有 60 秒計時，給孩子練視譜記憶。混合關會把高低音譜放在一起。">
 <link rel="canonical" href="https://moonickmusic.com/note-game/">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:"Noto Sans TC",system-ui,sans-serif;background:#14161d;color:#f2ead9}
@@ -21,7 +21,7 @@ svg{width:100%;display:block}
 .hint{text-align:center;color:#8A8A85;font-size:13px;margin-top:12px}
 .note-pop{transition:transform .15s}
 </style></head><body><div class="wrap">
-<nav class="back"><a class="alt" id="backLearn" href="#">← 返回學習資源</a><a id="backHome" href="#">← 回官網</a></nav>
+<nav class="back"><a class="alt" id="backLearn" href="#">← 返回學習資源</a><a id="backHome" href="https://moonickmusic.com/">回慕尼克官網</a></nav>
 <div class="card">
 <div class="top"><div><h1>🌙 音符小偵探</h1><div style="font-size:13px;opacity:.75;margin-top:2px">慕尼克音樂・板橋｜看譜找音，練出舞台反應</div></div><div class="lv" id="lv">第 1 關</div></div>
 <div class="stats"><span>⭐ 分數 <b id="score">0</b></span><span>🔥 連對 <b id="combo">0</b></span><span>🎯 答對 <b id="hits">0</b>/10</span></div>
@@ -58,9 +58,9 @@ const B=[mk('b','Do','C',3,130.8),mk('b','Re','D',4,146.8),mk('b','Mi','E',5,164
 T.forEach((o,i)=>o.midi=60+[0,2,4,5,7,9,11,12,14,16,17][i]);B.forEach((o,i)=>o.midi=48+[0,2,4,5,7,9,11,12][i]);
 let S={score:0,combo:0,hits:0,level:1,cur:T[2],lock:false,mode:'practice',time:60,timer:null};
 const $=id=>document.getElementById(id);
-const brand=new URLSearchParams(location.search).get('brand');
-if(brand==='musicdance'){$('backLearn').href='https://www.musicdance.com.tw/';$('backLearn').textContent='← 回節奏感官網';$('backHome').style.display='none';document.title='音符小偵探｜節奏感音樂舞蹈教室';}
-else{$('backLearn').href='https://moonickmusic.com/learn/';$('backHome').href='https://moonickmusic.com/';document.title='音符小偵探｜慕尼克音樂';}
+$('backLearn').href='https://moonickmusic.com/learn/';
+$('backHome').href='https://moonickmusic.com/';
+$('backHome').textContent='回慕尼克官網';
 function pool(){return S.level===1?T.slice(0,5):S.level===2?T:B.concat(T);}
 function draw(){
  const o=S.cur;

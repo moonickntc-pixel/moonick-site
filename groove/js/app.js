@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261212b";
+import * as M from "./model.js?v=20261213a";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261208c";
 
 const kit = createKit();
@@ -1372,6 +1372,7 @@ async function togglePlay() {
   applyTempoBox();
   if (transport.playing) {
     transport.stop();
+    stopMp3Sync();
     paintChrome();
     return;
   }
@@ -1386,6 +1387,7 @@ async function togglePlay() {
     state.speed.applied = null;
     state.rotate = "1";
     await transport.toggle(buildLoop);
+    startMp3Sync();
     setSampleStatus("");
   } catch {
     setSampleStatus("音色載入失敗");
@@ -2928,3 +2930,179 @@ function spaceTypes(el) {
 }
 
 boot();
+
+// ---- MP3 同步（2026-12-12 新增）：整首拉入不用剪，老師只標第一小節第一拍 ----
+const mp3 = { offset: 0, markedTempo: 0, lastSlot: -1, timer: null };
+function mp3El() { return $("mp3Audio"); }
+function mp3Ready() { const a = mp3El(); return a && a.src && $("mp3Sync") && $("mp3Sync").checked; }
+function mp3Fmt(s) { const m = Math.floor(s / 60); const sec = (s % 60).toFixed(2).padStart(5, "0"); return `${m}:${sec}`; }
+function paintMp3() {
+  const a = mp3El(); if (!a) return;
+  $("mp3OffsetOut").textContent = `${mp3.offset.toFixed(2)} 秒`;
+  $("mp3TempoInfo").textContent = mp3.markedTempo ? `標記時速度 ${mp3.markedTempo} BPM，調速會同步變速` : "";
+  if (a.duration) $("mp3Seek").value = String(Math.round((a.currentTime / a.duration) * 1000));
+}
+function stopMp3Sync() {
+  const a = mp3El(); if (a) a.pause();
+  if (mp3.timer) clearTimeout(mp3.timer); mp3.timer = null; mp3.lastSlot = -1;
+}
+function startMp3Sync() {
+  if (!mp3Ready()) return;
+  const a = mp3El();
+  const base = mp3.markedTempo || state.groove.tempo;
+  a.playbackRate = state.groove.tempo / base;
+  a.preservesPitch = true;
+  const countInSec = state.groove.countIn ? state.groove.top * (4 / state.groove.bottom) * 60 / state.groove.tempo : 0;
+  const begin = () => { a.currentTime = mp3.offset; a.play().catch(() => {}); };
+  if (countInSec > 0) mp3.timer = setTimeout(begin, countInSec * 1000); else begin();
+  mp3.lastSlot = -1;
+}
+(function initMp3() {
+  const file = $("mp3File"), a = mp3El();
+  if (!file || !a) return;
+  file.addEventListener("change", () => {
+    const f = file.files && file.files[0]; if (!f) return;
+    a.src = URL.createObjectURL(f);
+    a.addEventListener("loadedmetadata", () => {
+      $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
+      paintMp3();
+    }, { once: true });
+  });
+  a.addEventListener("timeupdate", paintMp3);
+  $("mp3Preview").addEventListener("click", () => { if (a.paused) a.play().catch(() => {}); else a.pause(); });
+  $("mp3Seek").addEventListener("input", (e) => { if (a.duration) a.currentTime = (Number(e.target.value) / 1000) * a.duration; });
+  $("mp3Mark").addEventListener("click", () => {
+    mp3.offset = a.currentTime || 0;
+    mp3.markedTempo = state.groove.tempo;
+    $("mp3Info").textContent = `第一拍已標記在 ${mp3Fmt(mp3.offset)}，按播放會從這裡同步`;
+    paintMp3();
+  });
+  $("mp3Minus").addEventListener("click", () => { mp3.offset = Math.max(0, mp3.offset - 0.05); paintMp3(); });
+  $("mp3Plus").addEventListener("click", () => { mp3.offset += 0.05; paintMp3(); });
+  // 循環回到開頭時 MP3 跳回第一拍
+  const prevFrame = null;
+  setInterval(() => {
+    if (!transport.playing || !mp3Ready()) return;
+    const nowCol = document.querySelector(".col.now");
+    const slot = nowCol ? Number(nowCol.dataset.col) : -1;
+    if (slot >= 0 && mp3.lastSlot > slot && slot === 0) {
+      const a2 = mp3El(); a2.currentTime = mp3.offset; if (a2.paused) a2.play().catch(() => {});
+    }
+    if (slot >= 0) mp3.lastSlot = slot;
+  }, 60);
+  paintMp3();
+})();
+
+// ---- MP3 對拍加強（2026-12-13）：第一拍可能在 1 分鐘甚至 4 分多之後 ----
+// 顯示目前秒數、可輸入 m:ss 直接跳轉、前後 10 秒；標記維持原本的 mp3.offset（絕對秒數）。
+(function initMp3Extra() {
+  const a = mp3El();
+  if (!a) return;
+  const now = $("mp3Now"), clock = $("mp3OffsetClock");
+  const paintClock = () => {
+    if (now) now.textContent = `${mp3Fmt(a.currentTime || 0)} / ${a.duration ? mp3Fmt(a.duration) : "0:00"}`;
+    if (clock) clock.textContent = mp3.offset > 0 ? `（${mp3Fmt(mp3.offset)}）` : "";
+  };
+  a.addEventListener("timeupdate", paintClock);
+  a.addEventListener("loadedmetadata", paintClock);
+  setInterval(paintClock, 500);
+  const seekBy = (delta) => { if (a.duration) a.currentTime = Math.max(0, Math.min(a.duration, (a.currentTime || 0) + delta)); };
+  const back = $("mp3Back10"), fwd = $("mp3Fwd10");
+  if (back) back.addEventListener("click", () => seekBy(-10));
+  if (fwd) fwd.addEventListener("click", () => seekBy(10));
+  const jumpTo = () => {
+    const raw = ($("mp3Jump").value || "").trim();
+    if (!raw) return;
+    let sec = NaN;
+    if (/^\d+(?:\.\d+)?$/.test(raw)) sec = Number(raw);
+    else {
+      const m = /^(\d+):([0-5]?\d(?:\.\d+)?)$/.exec(raw);
+      if (m) sec = Number(m[1]) * 60 + Number(m[2]);
+    }
+    if (!Number.isFinite(sec)) { toast("時間格式看不懂，請輸入像 4:32 或 272 這樣的秒數"); return; }
+    if (!a.duration) { toast("先拉入 MP3 才能跳轉"); return; }
+    a.currentTime = Math.max(0, Math.min(a.duration, sec));
+    paintClock();
+  };
+  const go = $("mp3Go");
+  if (go) go.addEventListener("click", jumpTo);
+  const jump = $("mp3Jump");
+  if (jump) jump.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); jumpTo(); } });
+  paintClock();
+})();
+
+// ---- 匯入譜面（2026-12-13 新增）：GP 匯出 MusicXML／MXL／MIDI → 選小節 → 套用 ----
+const imp = { song: null, name: "" };
+function impShowWarnings(warnings) {
+  const box = $("impWarn");
+  if (!box) return;
+  if (warnings && warnings.length) {
+    box.hidden = false;
+    box.textContent = "提醒：" + warnings.join("；");
+  } else box.hidden = true;
+}
+function impApplyRange() {
+  if (!imp.song || !window.DrumImport) return;
+  const fromEl = $("impFrom"), toEl = $("impTo");
+  let from = Math.round(Number(fromEl.value) || 1);
+  let to = Math.round(Number(toEl.value) || from);
+  const total = imp.song.measures.length;
+  from = Math.max(1, Math.min(total, from));
+  to = Math.max(from, Math.min(total, from + M.MAX_MEASURES - 1, to));
+  fromEl.value = from; toEl.value = to;
+  const result = window.DrumImport.buildGroove(M, imp.song, from, to);
+  state.perm.kind = "none";
+  commit(result.groove);
+  impShowWarnings(result.warnings);
+  const rangeText = result.from === result.to ? `第 ${result.from} 小節` : `第 ${result.from}–${result.to} 小節`;
+  $("impInfo").textContent = `${imp.name}：已套用${rangeText}（共 ${result.total} 小節，${result.noteCount} 個鼓點）。接著到 MP3 面板把原曲跳到這段的第一拍按標記，播放和循環就會直接從那個秒數開始。`;
+  toast(`已匯入${rangeText}，共 ${result.noteCount} 個鼓點`);
+}
+function impLoaded(song, name) {
+  imp.song = song;
+  imp.name = name;
+  const total = song.measures.length;
+  const row = $("impRangeRow");
+  if (row) row.hidden = false;
+  $("impFrom").value = 1;
+  $("impTo").value = Math.min(total, M.MAX_MEASURES);
+  $("impFrom").max = total;
+  $("impTo").max = total;
+  const noteTotal = song.measures.reduce((s, ms) => s + ms.length, 0);
+  $("impRangeInfo").textContent = `整首共 ${total} 小節、${noteTotal} 個鼓點，${song.top}/${song.bottom}${song.tempo ? `，${song.tempo} BPM` : ""}（一次最多套用 ${M.MAX_MEASURES} 小節）`;
+  $("impInfo").textContent = `${name}（${song.format}）已讀入。${total > M.MAX_MEASURES ? "整首超過工具上限，請先選要練的小節再套用。" : ""}`;
+  impShowWarnings(song.warnings);
+  if (total <= M.MAX_MEASURES) impApplyRange();
+}
+(function initImport() {
+  const file = $("impFile");
+  if (!file || !window.DrumImport) return;
+  file.addEventListener("change", async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    try {
+      const lower = f.name.toLowerCase();
+      let song;
+      if (lower.endsWith(".mxl")) song = await window.DrumImport.parseMXL(await f.arrayBuffer());
+      else if (lower.endsWith(".mid") || lower.endsWith(".midi")) song = window.DrumImport.parseMIDI(await f.arrayBuffer());
+      else song = window.DrumImport.parseMusicXMLText(await f.text());
+      impLoaded(song, f.name);
+    } catch (err) {
+      $("impInfo").textContent = `讀不到這個檔案：${err && err.message ? err.message : err}`;
+      impShowWarnings([]);
+      toast("匯入失敗，請確認是 GP 匯出的 MusicXML／MXL／MIDI");
+    } finally {
+      file.value = "";
+    }
+  });
+  const apply = $("impApply");
+  if (apply) apply.addEventListener("click", impApplyRange);
+  const sample = $("impSample");
+  if (sample) sample.addEventListener("click", () => {
+    try {
+      impLoaded(window.DrumImport.parseMusicXMLText(window.DrumImport.SAMPLE_MUSICXML), "內建範例（4 小節）");
+    } catch (err) {
+      toast(`範例載入失敗：${err && err.message ? err.message : err}`);
+    }
+  });
+})();

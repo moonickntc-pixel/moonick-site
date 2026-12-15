@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261213a";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261208c";
+import * as M from "./model.js?v=20261215a";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261215a";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -1325,6 +1325,7 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
       $("tempo").value = tempo;
       $("tempoNum").value = tempo;
       $("playMeta").textContent = `${state.groove.measures} bar${state.groove.measures > 1 ? "s" : ""} · ${((state.groove.measures * state.groove.top * (4 / state.groove.bottom) * 60) / tempo).toFixed(1)}s`;
+      syncMp3Rate();
     }
   }
   const g = M.cloneGroove(sourceGroove());
@@ -2305,6 +2306,7 @@ function handleAction(el, event) {
     if (next.metronomeSolo && !next.metronome) next.metronome = 4;
     closeFloaters();
     commit(next, { history: false });
+    retimeSoon();
   } else if (action === "count-toggle") {
     const next = M.cloneGroove(state.groove);
     next.countIn = !next.countIn;
@@ -2315,6 +2317,7 @@ function handleAction(el, event) {
     next.offset = el.dataset.offset;
     closeFloaters();
     commit(next, { history: false });
+    retimeSoon();
   } else if (action === "speed-open") {
     closeFloaters();
     openSpeed();
@@ -2442,6 +2445,7 @@ function onMetro(rate) {
   const next = M.cloneGroove(state.groove);
   next.metronome = rate;
   commit(next, { history: false });
+  retimeSoon();
 }
 
 let pressTimer = 0;
@@ -2868,7 +2872,7 @@ function retimeSoon() {
   });
 }
 
-// Tap 測速度：連點，用最近 4 個間隔取平均；超過 2 秒沒點就重來。
+// Tap 測速度：連點，用最近幾個間隔取中位數；超過 2 秒沒點就重來。
 const TAP_RESET_MS = 2000;
 const TAP_MAX_INTERVALS = 4;
 let tapTimes = [];
@@ -2877,14 +2881,26 @@ function tapTempo(now = performance.now()) {
   tapTimes.push(now);
   if (tapTimes.length > TAP_MAX_INTERVALS + 1) tapTimes.shift();
   if (tapTimes.length < 2) return null;
-  const avg = (tapTimes[tapTimes.length - 1] - tapTimes[0]) / (tapTimes.length - 1);
-  const bpm = Math.round(Math.min(M.MAX_TEMPO, Math.max(M.MIN_TEMPO, 60000 / avg)));
+  const intervals = [];
+  for (let i = 1; i < tapTimes.length; i++) intervals.push(tapTimes[i] - tapTimes[i - 1]);
+  intervals.sort((a, b) => a - b);
+  const mid = Math.floor(intervals.length / 2);
+  const median = intervals.length % 2 ? intervals[mid] : (intervals[mid - 1] + intervals[mid]) / 2;
+  const bpm = Math.round(Math.min(M.MAX_TEMPO, Math.max(M.MIN_TEMPO, 60000 / median)));
   setTempo(bpm);
   $("tempo").value = state.groove.tempo;
   $("tempoNum").value = state.groove.tempo;
   return bpm;
 }
 
+function syncMp3Rate() {
+  const a = typeof mp3El === "function" ? mp3El() : null;
+  if (!a || !a.src) return;
+  let base = state.groove.tempo;
+  try { base = mp3.markedTempo || base; } catch { /* mp3 尚未初始化 */ }
+  a.playbackRate = state.groove.tempo / base;
+  a.preservesPitch = true;
+}
 function setTempo(value) {
   const tempo = Math.round(Math.min(M.MAX_TEMPO, Math.max(M.MIN_TEMPO, value)));
   if (tempo === state.groove.tempo) return;
@@ -2895,6 +2911,7 @@ function setTempo(value) {
   scheduleNotation();
   writeUrl();
   retimeSoon();
+  syncMp3Rate();
 }
 
 // Read the BPM box. While typing (partial) only a finished, in-range number is
@@ -3105,4 +3122,43 @@ function impLoaded(song, name) {
       toast(`範例載入失敗：${err && err.message ? err.message : err}`);
     }
   });
+})();
+
+
+// ---- 2026-12-15 五項修正＋鼓聲測試：MP3 速度快捷、雙音量、空間感/真人化 A/B ----
+(function initSoundAndMp3Extras() {
+  const a = mp3El();
+  document.querySelectorAll("[data-mp3-rate]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pct = Number(btn.dataset.mp3Rate) / 100;
+      const base = mp3.markedTempo || state.groove.tempo;
+      if (!mp3.markedTempo) mp3.markedTempo = state.groove.tempo;
+      setTempo(Math.round(base * pct));
+      $("tempo").value = state.groove.tempo;
+      $("tempoNum").value = state.groove.tempo;
+      syncMp3Rate();
+      paintMp3();
+    });
+  });
+  const musicVol = $("musicVolume");
+  if (musicVol && a) musicVol.addEventListener("input", () => { a.volume = Number(musicVol.value) / 100; });
+  const drumVol = $("drumVolume");
+  if (drumVol) drumVol.addEventListener("input", () => kit.setSound({ drumVolume: Number(drumVol.value) / 100 }));
+  const applySound = () => {
+    const on = $("soundAB") && $("soundAB").dataset.on === "1";
+    kit.ensure();
+    kit.setSound({
+      enabled: on,
+      reverb: Number(($("reverbAmt") || {}).value || 35) / 100,
+      humanize: Number(($("humanizeAmt") || {}).value || 50) / 100,
+    });
+    const btn = $("soundAB");
+    if (btn) btn.textContent = on ? "鼓聲：B（空間感＋真人化）" : "鼓聲：A（原本）";
+  };
+  const ab = $("soundAB");
+  if (ab) ab.addEventListener("click", () => { ab.dataset.on = ab.dataset.on === "1" ? "0" : "1"; applySound(); });
+  for (const id of ["reverbAmt", "humanizeAmt"]) {
+    const el = $(id);
+    if (el) el.addEventListener("input", applySound);
+  }
 })();

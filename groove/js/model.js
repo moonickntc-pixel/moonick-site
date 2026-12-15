@@ -1847,9 +1847,10 @@ export function toAbc(g, { systems = null } = {}) {
   if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm, systems);
   const handsUsed = voiceHasNotes(g, "hands");
   const feetUsed = voiceHasNotes(g, "feet");
-  const ctx = { hasHands: handsUsed, hasFeet: feetUsed };
+  const ctx = { hasHands: true, hasFeet: true };
   const voices = [];
-  if (handsUsed && feetUsed) {
+  if (handsUsed || feetUsed) {
+    // GP 式單行雙聲部：手符桿朝上、腳朝下，同一行五線譜
     lines.push("%%score (1 2)");
     voices.push({ id: "1", stem: "up", voice: "hands" });
     voices.push({ id: "2", stem: "down", voice: "feet" });
@@ -2709,9 +2710,10 @@ export function metronomeHits(g, { offset = "1", rate = 4, voice = false } = {})
   for (let q = shiftQ; q < totalQ - 1e-9; q += step) {
     const local = ((q - shiftQ) % barQ + barQ) % barQ;
     const fromBar = (q % barQ + barQ) % barQ;
-    const onQuarter = Math.abs(fromBar / beatDur - Math.round(fromBar / beatDur)) < 1e-6;
-    const onEighth = Math.abs(fromBar / (beatDur / 2) - Math.round(fromBar / (beatDur / 2))) < 1e-6;
-    const accent = Math.abs(fromBar) < 1e-6;
+    // 2026-12-15 修復：強弱拍用偏移後的格子判斷，Offset e/&/a 時 4 分點擊不再整組消失
+    const onQuarter = Math.abs(local / beatDur - Math.round(local / beatDur)) < 1e-6;
+    const onEighth = Math.abs(local / (beatDur / 2) - Math.round(local / (beatDur / 2))) < 1e-6;
+    const accent = Math.abs(local) < 1e-6;
     let sound = null;
     if (rate === 4 && onQuarter) sound = accent ? "one" : "quarter";
     if (rate === 8 && onEighth) sound = accent ? "one" : onQuarter ? "quarter" : "eighth";

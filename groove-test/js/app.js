@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261216c";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216c";
+import * as M from "./model.js?v=20261216d";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216d";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -3297,6 +3297,19 @@ function impLoaded(song, name) {
 
 // ---- 2026-12-16b：分享網址帶音樂（公開 mp3 連結＋第一拍位置＋小節範圍）----
 const shareAudio = { link: "", src: "" };
+function hexEncode(text) {
+  return [...new TextEncoder().encode(text)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function hexDecode(text) {
+  try {
+    if (text.length % 2) return "";
+    const bytes = new Uint8Array(text.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return "";
+  }
+}
 function b64urlEncode(text) {
   const bytes = new TextEncoder().encode(text);
   let bin = "";
@@ -3325,8 +3338,8 @@ function directAudioUrl(text) {
 }
 function shareAudioQuery() {
   if (!shareAudio.link) return "";
-  // 節奏感主機的防護會擋掉網址參數裡的「https://」（回 406），所以連結用 base64url 寫入
-  const bits = [`Mp3=${b64urlEncode(shareAudio.link)}`, `Mp3At=${(mp3.offset || 0).toFixed(2)}`];
+  // 節奏感主機的防護會擋掉網址參數裡的「https://」（回 406），所以連結改用十六進位寫入
+  const bits = [`Mp3=${hexEncode(shareAudio.link)}`, `Mp3At=${(mp3.offset || 0).toFixed(2)}`];
   bits.push(`Mp3T=${mp3.markedTempo || state.groove.tempo}`);
   const from = Number(($("impFrom") || {}).value || 1);
   const to = Number(($("impTo") || {}).value || 0);
@@ -3395,7 +3408,8 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
   if (file) file.addEventListener("change", () => { shareAudio.link = ""; shareAudio.src = ""; });
   const params = new URLSearchParams(location.search);
   let link = params.get("Mp3");
-  if (link && !/^(https?:)?\/\//i.test(link) && !/^https?:/i.test(link)) link = b64urlDecode(link) || link;
+  if (link && /^[0-9a-f]+$/i.test(link)) link = hexDecode(link) || link;
+  else if (link && !/^https?:/i.test(link)) link = b64urlDecode(link) || link;
   if (link) {
     $("mp3Link").value = link;
     const body = $("settingsBody");

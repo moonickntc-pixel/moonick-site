@@ -2901,6 +2901,7 @@ function syncMp3Rate() {
   try { base = mp3.markedTempo || base; } catch { /* mp3 尚未初始化 */ }
   a.playbackRate = state.groove.tempo / base;
   a.preservesPitch = true;
+  a.webkitPreservesPitch = true;
 }
 function setTempo(value) {
   const tempo = Math.round(Math.min(M.MAX_TEMPO, Math.max(M.MIN_TEMPO, value)));
@@ -2950,14 +2951,28 @@ function spaceTypes(el) {
 boot();
 
 // ---- MP3 同步（2026-12-12 新增）：整首拉入不用剪，老師只標第一小節第一拍 ----
-const mp3 = { offset: 0, markedTempo: 0, lastSlot: -1, timer: null, songStart: null };
+const mp3 = { offset: 0, markedTempo: 0, lastSlot: -1, timer: null, songStart: null, autoMarked: false, userMarked: false };
+// 2026-12-16g：匯入／上傳 MP3 或套用範圍後，若還沒按過「標記第一拍」，自動以音樂開頭 0 秒當第一拍、當下速度當標記速度。
+function mp3AutoMark() {
+  const a = mp3El();
+  if (!a || !a.src || mp3.userMarked) return;
+  mp3.offset = 0;
+  mp3.markedTempo = state.groove.tempo;
+  mp3.autoMarked = true;
+  mp3.songStart = null;
+  const sync = $("mp3Sync");
+  if (sync) sync.checked = true;
+  $("mp3Info").textContent = "已自動對齊開頭，要更準可按標記第一拍";
+  syncMp3Rate();
+  paintMp3();
+}
 function mp3El() { return $("mp3Audio"); }
 function mp3Ready() { const a = mp3El(); return a && a.src && $("mp3Sync") && $("mp3Sync").checked; }
 function mp3Fmt(s) { const m = Math.floor(s / 60); const sec = (s % 60).toFixed(2).padStart(5, "0"); return `${m}:${sec}`; }
 function paintMp3() {
   const a = mp3El(); if (!a) return;
   $("mp3OffsetOut").textContent = `${mp3.offset.toFixed(2)} 秒`;
-  $("mp3TempoInfo").textContent = mp3.markedTempo ? `標記時速度 ${mp3.markedTempo} BPM，調速會同步變速` : "";
+  $("mp3TempoInfo").textContent = mp3.autoMarked ? `已自動對齊開頭，要更準可按標記第一拍（基準速度 ${mp3.markedTempo} BPM，調速會同步變速）` : (mp3.markedTempo ? `標記時速度 ${mp3.markedTempo} BPM，調速會同步變速` : "");
   if (a.duration) $("mp3Seek").value = String(Math.round((a.currentTime / a.duration) * 1000));
 }
 function stopMp3Sync() {
@@ -2970,6 +2985,7 @@ function startMp3Sync() {
   const base = mp3.markedTempo || state.groove.tempo;
   a.playbackRate = state.groove.tempo / base;
   a.preservesPitch = true;
+  a.webkitPreservesPitch = true;
   const countInSec = state.groove.countIn ? state.groove.top * (4 / state.groove.bottom) * 60 / state.groove.tempo : 0;
   const begin = () => { a.currentTime = mp3.offset; a.play().catch(() => {}); };
   if (countInSec > 0) mp3.timer = setTimeout(begin, countInSec * 1000); else begin();
@@ -2981,9 +2997,11 @@ function startMp3Sync() {
   file.addEventListener("change", () => {
     const f = file.files && file.files[0]; if (!f) return;
     a.src = URL.createObjectURL(f);
+    mp3.userMarked = false;
+    mp3AutoMark();
     shareAudio.link = ""; shareAudio.src = "";
     a.addEventListener("loadedmetadata", () => {
-      $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
+      if (!mp3.autoMarked) $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
       paintMp3();
     }, { once: true });
   });
@@ -2993,6 +3011,8 @@ function startMp3Sync() {
   $("mp3Mark").addEventListener("click", () => {
     mp3.offset = a.currentTime || 0;
     mp3.markedTempo = state.groove.tempo;
+    mp3.userMarked = true;
+    mp3.autoMarked = false;
     // 沒有匯入範圍、或套用的是從第 1 小節開始的範圍時，這個標記就是整首第 1 小節第一拍
     mp3.songStart = !imp.song || Number(($("impFrom") || {}).value || 1) <= 1 ? mp3.offset : mp3.songStart;
     $("mp3Info").textContent = `第一拍已標記在 ${mp3Fmt(mp3.offset)}，按播放會從這裡同步`;
@@ -3076,7 +3096,8 @@ function impApplyRange() {
   commit(result.groove);
   impShowWarnings(result.warnings);
   const rangeText = result.from === result.to ? `第 ${result.from} 小節` : `第 ${result.from}–${result.to} 小節`;
-  const jump = mp3JumpToRange(result.from, result.groove);
+  let jump = mp3JumpToRange(result.from, result.groove);
+  if (mp3El() && mp3El().src && !mp3.userMarked && mp3.songStart == null) { mp3AutoMark(); jump = "已自動對齊開頭，要更準可按標記第一拍。"; }
   $("impInfo").textContent = `${imp.name}：已套用${rangeText}（共 ${result.total} 小節，${result.noteCount} 個鼓點）。${jump || "接著到 MP3 面板把原曲跳到這段的第一拍按標記，播放和循環就會直接從那個秒數開始。"}`;
   toast(`已匯入${rangeText}，共 ${result.noteCount} 個鼓點`);
 }
@@ -3085,7 +3106,7 @@ function mp3JumpToRange(from, g) {
   const a = mp3El();
   if (!a || !a.src) return "";
   if (from <= 1) {
-    if (mp3.songStart == null && mp3.markedTempo) mp3.songStart = mp3.offset;
+    if (mp3.songStart == null && mp3.markedTempo && !mp3.autoMarked) mp3.songStart = mp3.offset;
     return "";
   }
   if (mp3.songStart == null) return `這段從第 ${from} 小節開始：請把 MP3 跳到這段的第一拍按「在目前位置標記第一拍」。若先在整首第 1 小節第一拍按過標記，之後改範圍時音樂會自動跳過去。`;
@@ -3212,9 +3233,11 @@ function impLoaded(song, name) {
     if (!a) return false;
     a.src = URL.createObjectURL(f);
     mp3.offset = 0; mp3.markedTempo = 0; mp3.songStart = null;
+    mp3.userMarked = false;
+    mp3AutoMark();
     shareAudio.link = ""; shareAudio.src = "";
     a.addEventListener("loadedmetadata", () => {
-      $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
+      if (!mp3.autoMarked) $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
       paintMp3();
     }, { once: true });
     return true;
@@ -3364,6 +3387,8 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
   mp3.offset = Math.max(0, Number(offset) || 0);
   mp3.markedTempo = Number(tempo) || 0;
   mp3.songStart = null;
+  mp3.autoMarked = false;
+  mp3.userMarked = mp3.markedTempo > 0;
   a.addEventListener("loadedmetadata", () => {
     $("mp3Info").textContent = `已載入分享的音樂（${mp3Fmt(a.duration)}），第一拍在 ${mp3Fmt(mp3.offset)}，按播放就會同步`;
     shareAudioStatus(`音樂連結：${shareAudio.link}`);
@@ -3575,6 +3600,8 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
     const loadedName = ($("mp3Info").textContent || "");
     if (!a.src || (loadedName.indexOf(f.name) < 0 && !/^blob:/.test(a.src))) {
       a.src = URL.createObjectURL(f);
+      mp3.userMarked = false;
+      mp3AutoMark();
     }
     shareAudioStatus(`音樂連結：${url}（已上傳）`);
     status(`上傳成功：「${f.name}」已成為這份譜的音樂。按「分享」複製網址給家長，家長打開就能聽到這首音樂。`);

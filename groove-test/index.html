@@ -1,28 +1,29 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
   <head>
+    <meta name="robots" content="noindex,nofollow" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex,nofollow" />
-    <title>鼓譜編寫工具｜慕尼克音樂</title>
-    <meta name="description" content="在格子上寫鼓譜、打歌詞、聽節奏，並分享連結。" />
+    <title>板橋鼓譜編寫工具｜慕尼克音樂</title>
+    <meta name="description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="theme-color" content="#2c4a3c" />
     <link rel="icon" id="favicon" href="images/moonick-logo.png" type="image/png" />
     <link rel="apple-touch-icon" id="appleIcon" href="images/moonick-logo.png" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" id="og-title" content="鼓譜編寫工具｜慕尼克音樂" />
-    <meta property="og:description" id="og-description" content="在格子上寫鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是鼓譜編寫工具，不是教室首頁。" />
+    <meta property="og:site_name" content="慕尼克音樂 新北板橋校區">
+<meta property="og:title" id="og-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
+    <meta property="og:description" id="og-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta property="og:image" id="og-image" content="https://moonickmusic.com/groove-test/og-moonick.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" id="og-image-alt" content="慕尼克鼓譜編寫工具：格子鼓譜與歌詞" />
     <meta property="og:url" id="og-url" content="https://moonickmusic.com/groove-test/" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" id="twitter-title" content="鼓譜編寫工具｜慕尼克音樂" />
-    <meta name="twitter:description" id="twitter-description" content="在格子上寫鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是鼓譜編寫工具，不是教室首頁。" />
+    <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
+    <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove-test/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261205a" />
-    <link rel="stylesheet" href="css/theme.css?v=20261205a" />
+    <link rel="stylesheet" href="css/app.css?v=20261216a" />
+    <link rel="stylesheet" href="css/theme.css?v=20261216a" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -35,8 +36,8 @@
         window.__drumSchool = school;
         document.documentElement.setAttribute("data-school", school);
         var img = new URL(school === "moonick" ? "og-moonick.png" : "og-moonick.png", location.href).href;
-        var title = school === "moonick" ? "鼓譜編寫工具｜慕尼克音樂" : "鼓譜編寫工具｜慕尼克音樂";
-        var desc = "在格子上寫鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是鼓譜編寫工具，不是教室首頁。";
+        var title = school === "moonick" ? "板橋鼓譜編寫工具｜慕尼克音樂" : "板橋鼓譜編寫工具｜慕尼克音樂";
+        var desc = "板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。";
         function put(id, value) { var el = document.getElementById(id); if (el) el.setAttribute("content", value); }
         put("og-image", img);
         put("twitter-image", img);
@@ -49,7 +50,44 @@
         document.title = title;
       })();
     </script>
-  </head>
+  <style>
+/* 返回學習資源＋回官網 */
+.back-links{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+.back-links .home-back{margin-left:0!important}
+.back-links .learn-back{display:inline-flex;align-items:center;color:inherit;text-decoration:none;white-space:nowrap;font-weight:700;font-size:15px;opacity:.95}
+@media(min-width:521px){.back-links{flex-direction:row;align-items:center;gap:16px}}
+@media(max-width:520px){.back-links .learn-back,.back-links .home-back{font-size:13px!important;height:auto!important;padding:4px 10px!important;line-height:1.3}}
+/* 設定區（匯入譜面＋MP3 同步）：排在譜面、格子、工具列下方，預設收合，不擋閱讀 */
+#settingsZone{order:7;margin-top:10px}
+#settingsToggle{width:100%;display:flex;align-items:center;gap:8px;padding:12px 14px;background:rgba(0,0,0,.10);border:0;border-top:2px solid rgba(0,0,0,.35);cursor:pointer;font:inherit;font-weight:800;font-size:16px;color:inherit;text-align:left}
+#sheet svg{max-width:100%;transform-origin:top left}
+html,body{overflow-x:hidden}
+#settingsToggle .sz-arrow{margin-left:auto;transition:transform .15s ease}
+#settingsZone.open #settingsToggle .sz-arrow{transform:rotate(180deg)}
+#settingsBody{display:flex;flex-direction:column;gap:10px;padding-bottom:12px}
+#importPanel input[type="number"]{width:64px}
+#importPanel .imp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+#mp3Panel .mp3-clock{font-variant-numeric:tabular-nums;white-space:nowrap}
+#mp3Jump{width:110px}
+</style>
+<style>
+/* 2026-12-16：一起匯入區 */
+#togetherPanel{border:2px dashed #c8862b;padding:10px}
+#togetherDrop{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px;border-radius:10px;background:rgba(232,162,61,.12)}
+#togetherDrop.over{background:rgba(232,162,61,.35);outline:3px solid #e8a23d}
+#togetherDrop b{font-size:17px}
+.tg-pick{border:1px solid #999;border-radius:8px;padding:6px 10px;cursor:pointer;background:#fff}
+.tg-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.tg-name{padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.06)}
+.tg-name.has{background:#e4f3e4;font-weight:700}
+#tgSend{font:inherit;font-weight:800;font-size:18px;padding:10px 26px;border-radius:10px;border:0;background:#e8741d;color:#fff;cursor:pointer;box-shadow:0 2px 0 #a34d0c}
+#tgSend:disabled{background:#bbb;color:#eee;box-shadow:none;cursor:not-allowed}
+#tgSend.ready{animation:tgpulse 1.2s ease-in-out 3}
+@keyframes tgpulse{50%{transform:scale(1.06);box-shadow:0 0 0 6px rgba(232,116,29,.35)}}
+.tg-status{margin:8px 0 0;font-weight:600}
+#impRangeRow.need{outline:3px solid #e8741d;border-radius:8px;padding:6px;background:#fff4e6}
+</style>
+</head>
   <body>
     <div id="app">
       <aside id="rail" aria-label="Subdivision and edit tools">
@@ -58,7 +96,6 @@
           <span class="rail-sub">拍號</span>
         </button>
         <div id="divisionBtns"></div>
-        <button type="button" class="rail-btn edit-only" id="shuffleBtn" data-action="double-shuffle" data-scope="all" title="Hi-hat 一鍵填成每拍 6 等分的 1、3、4、6 點（全部小節）">Double<br />shuffle<span class="rail-sub">1346</span></button>
         <button type="button" class="rail-btn" id="viewBtn" data-action="view">只看<br />樂譜</button>
         <button type="button" class="rail-btn edit-only" id="undoBtn" data-action="undo">復原</button>
         <button type="button" class="rail-btn edit-only" id="redoBtn" data-action="redo">重做</button>
@@ -72,7 +109,7 @@
             <em id="brandTool">鼓譜編寫工具</em>
           </span>
         </a>
-        <a class="home-back" id="homeBack" href="https://moonickmusic.com/">← 回慕尼克官網</a>
+        <div class="back-links"><a class="learn-back" href="https://moonickmusic.com/learn/">← 返回學習資源</a><a class="home-back" id="homeBack" href="https://moonickmusic.com/">← 回慕尼克官網</a></div>
         <script>
           (function () {
             var moonick = window.__drumSchool === "moonick";
@@ -161,10 +198,107 @@
           <button type="button" class="tool" data-action="stickings-menu"><b>手法</b><small>Stickings</small></button>
           <button type="button" class="tool" data-action="download-menu"><b>下載</b><small>Download</small></button>
           <button type="button" class="tool edit-only" data-action="feet-menu" id="feetBtn"><b>腳部</b><small>Feet</small></button>
+          <button type="button" class="tool edit-only" data-action="toggle-split" id="splitBtn" aria-pressed="false" title="同一組五線譜：手（Hi-hat、小鼓、銅鈸、通鼓）符桿朝上，腳（大鼓、踩鈸腳踩）符桿朝下，各自畫休止符"><b>上下分行</b><small>Split</small></button>
           <button type="button" class="tool" data-action="print-menu"><b>列印</b><small>Print</small></button>
           <button type="button" class="tool" data-action="share"><b>分享</b><small>Share</small></button>
         </div>
 
+        <section id="settingsZone" class="paper noprint" aria-label="設定區">
+          <button type="button" id="settingsToggle" aria-expanded="false" aria-controls="settingsBody">
+            <span>設定區：匯入譜面・MP3 同步對拍</span>
+            <span class="sz-arrow" aria-hidden="true">▾</span>
+          </button>
+          <div id="settingsBody" hidden>
+        <section id="togetherPanel" class="paper noprint" aria-label="一起匯入 MP3 和譜面">
+          <div id="togetherDrop" tabindex="0">
+            <b>把 MP3 和 MusicXML 拖到這裡</b>
+            <span class="tg-or">或</span>
+            <label class="tg-pick">選 MP3<input id="tgMp3" type="file" accept="audio/*" hidden /></label>
+            <label class="tg-pick">選 MusicXML／MXL／MIDI<input id="tgXml" type="file" accept=".musicxml,.xml,.mxl,.mid,.midi" hidden /></label>
+          </div>
+          <div class="tg-row">
+            <span id="tgMp3Name" class="tg-name">MP3：尚未選</span>
+            <span id="tgXmlName" class="tg-name">譜面：尚未選</span>
+            <button type="button" id="tgSend" disabled>一起送出</button>
+          </div>
+          <p id="tgStatus" class="tg-status">拖進來或選好檔案會自動匯入；沒有自動匯入時，按「一起送出」。</p>
+        </section>
+        <section id="mp3Panel" class="paper noprint" aria-label="MP3 同步">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <b>MP3 同步</b>
+            <label style="border:1px solid #999;border-radius:8px;padding:6px 10px;cursor:pointer">整首 MP3 拉入<input id="mp3File" type="file" accept="audio/*" hidden /></label>
+            <button type="button" id="mp3Preview">試聽原曲</button>
+            <button type="button" id="mp3Mark">在目前位置標記第一拍</button>
+            <label><input type="checkbox" id="mp3Sync" checked /> 播放時同步</label>
+            <span id="mp3Info">尚未載入 MP3，老師不用剪歌</span>
+          </div>
+          <input id="mp3Seek" type="range" min="0" max="1000" value="0" style="width:100%" aria-label="原曲進度" />
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
+            <span class="mp3-clock" id="mp3Now">0:00 / 0:00</span>
+            <button type="button" id="mp3Back10">« 10秒</button>
+            <button type="button" id="mp3Fwd10">10秒 »</button>
+            <label>跳到 <input id="mp3Jump" type="text" inputmode="numeric" placeholder="4:32 或 272" aria-label="跳到指定時間" /></label>
+            <button type="button" id="mp3Go">跳轉</button>
+            <span>第一拍在 1 分鐘、4 分多後面都沒關係，跳過去試聽再按標記</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span>第一拍位置</span>
+            <button type="button" id="mp3Minus">−0.05秒</button>
+            <output id="mp3OffsetOut">0.00 秒</output>
+            <span class="mp3-clock" id="mp3OffsetClock"></span>
+            <button type="button" id="mp3Plus">+0.05秒</button>
+            <span id="mp3TempoInfo"></span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span>MP3 速度</span>
+            <button type="button" data-mp3-rate="50">50%</button>
+            <button type="button" data-mp3-rate="75">75%</button>
+            <button type="button" data-mp3-rate="90">90%</button>
+            <button type="button" data-mp3-rate="100">100%</button>
+            <label>音樂音量 <input id="musicVolume" type="range" min="0" max="100" value="100" /></label>
+            <label>鼓聲音量 <input id="drumVolume" type="range" min="0" max="150" value="100" /></label>
+          </div>
+          <audio id="mp3Audio" preload="auto"></audio>
+        </section>
+        <section id="soundPanel" class="paper noprint" aria-label="鼓聲測試">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <b>鼓聲測試</b>
+            <button type="button" id="soundAB" data-on="0">鼓聲：A（原本）</button>
+            <label>空間感 <input id="reverbAmt" type="range" min="0" max="100" value="35" /></label>
+            <label>真人化 <input id="humanizeAmt" type="range" min="0" max="100" value="50" /></label>
+          </div>
+        </section>
+        <section id="importPanel" class="paper noprint" aria-label="匯入譜面">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <b>匯入譜面</b>
+            <label style="border:1px solid #999;border-radius:8px;padding:6px 10px;cursor:pointer">選 GP 匯出的檔案<input id="impFile" type="file" accept=".musicxml,.xml,.mxl,.mid,.midi" hidden /></label>
+            <button type="button" id="impSample">載入內建範例測試</button>
+            <span id="impInfo">在 Guitar Pro 匯出 MusicXML（.musicxml／.mxl）拉進來，休止符、拍號、速度照譜還原，不用再 key 一次；MIDI 也可當備用。匯入會換掉目前的譜。</span>
+          </div>
+          <div class="imp-row" id="impRangeRow" hidden>
+            <span>只練這段：</span>
+            <label>從第 <input id="impFrom" type="number" min="1" value="1" /> 小節</label>
+            <label>到第 <input id="impTo" type="number" min="1" value="1" /> 小節</label>
+            <span id="impRangeInfo"></span>
+            <button type="button" id="impApply">套用選取段落</button>
+          </div>
+          <p id="impWarn" style="margin:6px 0 0" hidden></p>
+        </section>
+          </div>
+        </section>
+        <script>
+          (function () {
+            var zone = document.getElementById("settingsZone");
+            var btn = document.getElementById("settingsToggle");
+            var body = document.getElementById("settingsBody");
+            btn.addEventListener("click", function () {
+              var open = body.hidden;
+              body.hidden = !open;
+              zone.classList.toggle("open", open);
+              btn.setAttribute("aria-expanded", open ? "true" : "false");
+            });
+          })();
+        </script>
         <!-- 2026-12-04：「顯示 ABC 記譜」按鈕拿掉（那是譜面背後的 ABC 文字格式，老師用不到）；文字框留著給程式用，不顯示。 -->
         <textarea id="abc" hidden aria-hidden="true"></textarea>
       </main>
@@ -181,6 +315,7 @@
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script type="module" src="js/app.js?v=20261205b"></script>
+    <script src="js/import.js?v=20261216a"></script>
+    <script type="module" src="js/app.js?v=20261216a"></script>
   </body>
 </html>

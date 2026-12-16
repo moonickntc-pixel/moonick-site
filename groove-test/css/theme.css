@@ -596,3 +596,5 @@ body.viewing #sheet svg { width: 100% !important; max-width: 100% !important; he
   }
   #legend { break-inside: avoid; }
 }
+
+html[data-school] #splitBtn.on { background: var(--accent, #f5c542) !important; color: var(--accent-text, #1b1b1b) !important; }

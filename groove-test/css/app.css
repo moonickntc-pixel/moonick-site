@@ -244,6 +244,7 @@ button:disabled { opacity: 0.4; cursor: default; }
   color: #111;
   background: white;
 }
+#splitBtn.on { outline: 3px solid #f5c542; outline-offset: -3px; background: #f5c542 !important; color: #1b1b1b !important; }
 #legendBtn {
   margin-left: auto;
   border: 1px solid #bbb;
@@ -289,6 +290,35 @@ button:disabled { opacity: 0.4; cursor: default; }
   padding: 0;
   z-index: 5;
   touch-action: manipulation;
+}
+/* 在這小節後換行（像 Guitar Pro 的換行）：開著的小節，上方五線譜會在它後面換到新的一行。 */
+.break-measure {
+  position: absolute;
+  top: 4px;
+  right: 44px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1.5px solid var(--blue, #2484c0);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--blue, #2484c0);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  z-index: 5;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.break-measure .br-icon { margin-right: 4px; font-size: 16px; }
+.break-measure .br-short { display: none; }
+.break-measure.on { background: var(--blue, #2484c0); color: #fff; }
+html[data-school] .break-measure { border-color: var(--accent-press); color: var(--accent-press); background: var(--paper, #fff); }
+html[data-school] .break-measure.on { background: var(--accent-press); color: #fff; }
+@media (max-width: 520px) {
+  .break-measure { right: 22px; top: 6px; height: 24px; padding: 0 7px; font-size: 12px; }
+  .break-measure .br-long { display: none; }
+  .break-measure .br-short { display: inline; }
 }
 .staff-row { display: flex; align-items: stretch; width: 100%; }
 /* A light rule in the 28px gutter when two or more measures share a row. */
@@ -1199,48 +1229,34 @@ html[data-school] .menu .chip-row button.on {
   #grid .head { width: min(calc(var(--cell-h, 24px) * 0.6), 92%); height: auto; aspect-ratio: 1; }
 }
 
-/* Desktop: reserve the grid, let the staff pane scroll, and offer a drag splitter. */
+/* Desktop（2026-12-11 改）：譜面依小節數自動長高，整頁只留一個捲軸；拿掉中間可拉的分隔橫桿。 */
 @media (min-width: 521px) {
   #stage {
-    height: calc(100vh - var(--top) - var(--player));
-    overflow: hidden;
+    height: auto;
+    overflow-x: clip;
+    overflow-y: visible;
   }
   #sheetWrap {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     min-height: 110px;
     overflow-x: auto;
-    overflow-y: auto;
+    overflow-y: visible;
   }
   #splitter {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 12px;
-    height: 12px;
-    cursor: row-resize;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    background: transparent;
-    position: relative;
-    z-index: 6;
+    display: none !important;
   }
-  #splitter::before {
-    content: "";
-    width: 48px;
-    height: 4px;
-    border-radius: 999px;
-    background: #bbb;
+  #toolbar {
+    position: sticky;
+    bottom: 0;
+    z-index: 30;
   }
-  #splitter:hover::before,
-  #splitter.dragging::before { background: var(--blue, #2484c0); }
   #grid {
-    flex: 1 1 auto;
-    min-height: 160px;
-    overflow-y: auto;
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow-y: visible;
   }
   html[data-school] #stage {
-    height: calc(100vh - var(--brand-h) - var(--top) - var(--player));
+    height: auto;
   }
   html[data-school] #splitter {
     margin: 0 6px;

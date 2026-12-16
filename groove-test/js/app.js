@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261216a";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216a";
+import * as M from "./model.js?v=20261216b";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216b";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -111,7 +111,8 @@ function redo() {
 
 function writeUrl() {
   const q = toQuery();
-  history.replaceState(null, "", `${location.pathname}?${q}`);
+  const extra = typeof shareAudioQuery === "function" ? shareAudioQuery() : "";
+  history.replaceState(null, "", `${location.pathname}?${q}${extra ? (q ? "&" : "") + extra : ""}`);
   saveDraft(q);
 }
 
@@ -2356,7 +2357,7 @@ function handleAction(el, event) {
 
 function openShare(compact) {
   const query = compact ? `c=${encodeURIComponent(M.toCompact(state.groove))}` : toQuery();
-  const url = `${location.origin}${location.pathname}?${query}`;
+  const url = withShareAudio(`${location.origin}${location.pathname}?${query}`);
   const embed = `<iframe src="${url}${url.includes("Mode=view") ? "" : "&Mode=view"}" width="100%" height="460" style="border:0" title="Drumgrid groove"></iframe>`;
   openModal(`
     <h2>Share this groove</h2>
@@ -2371,8 +2372,8 @@ function openShare(compact) {
       <button type="button" class="primary" data-action="copy-share">Copy</button>
     </div>`);
   const field = $("shareUrl");
-  const full = `${location.origin}${location.pathname}?${toQuery()}`;
-  const short = `${location.origin}${location.pathname}?c=${encodeURIComponent(M.toCompact(state.groove))}`;
+  const full = withShareAudio(`${location.origin}${location.pathname}?${toQuery()}`);
+  const short = withShareAudio(`${location.origin}${location.pathname}?c=${encodeURIComponent(M.toCompact(state.groove))}`);
   const sync = () => {
     const useShort = $("compactBox").checked;
     const base = useShort ? short : full;
@@ -2421,7 +2422,7 @@ async function makeShortLink() {
     btn.textContent = "產生中…";
   }
   try {
-    const short = await shortenUrl(compact);
+    const short = await shortenUrl(withShareAudio(compact));
     field.value = short;
     if ($("compactBox")) $("compactBox").checked = true;
     if ($("embedBox")) $("embedBox").checked = false;
@@ -2980,6 +2981,7 @@ function startMp3Sync() {
   file.addEventListener("change", () => {
     const f = file.files && file.files[0]; if (!f) return;
     a.src = URL.createObjectURL(f);
+    shareAudio.link = ""; shareAudio.src = "";
     a.addEventListener("loadedmetadata", () => {
       $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
       paintMp3();
@@ -3210,6 +3212,7 @@ function impLoaded(song, name) {
     if (!a) return false;
     a.src = URL.createObjectURL(f);
     mp3.offset = 0; mp3.markedTempo = 0; mp3.songStart = null;
+    shareAudio.link = ""; shareAudio.src = "";
     a.addEventListener("loadedmetadata", () => {
       $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
       paintMp3();
@@ -3290,4 +3293,98 @@ function impLoaded(song, name) {
     if (body && body.hidden) $("settingsToggle").click();
   });
   paintPending();
+})();
+
+// ---- 2026-12-16b：分享網址帶音樂（公開 mp3 連結＋第一拍位置＋小節範圍）----
+const shareAudio = { link: "", src: "" };
+function driveFileId(text) {
+  const s = String(text || "").trim();
+  if (!/drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com/.test(s)) return "";
+  const m = s.match(/\/d\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/);
+  return m ? m[1] : "";
+}
+function directAudioUrl(text) {
+  const id = driveFileId(text);
+  if (id) return `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
+  return String(text || "").trim();
+}
+function shareAudioQuery() {
+  if (!shareAudio.link) return "";
+  const bits = [`Mp3=${encodeURIComponent(shareAudio.link)}`, `Mp3At=${(mp3.offset || 0).toFixed(2)}`];
+  bits.push(`Mp3T=${mp3.markedTempo || state.groove.tempo}`);
+  const from = Number(($("impFrom") || {}).value || 1);
+  const to = Number(($("impTo") || {}).value || 0);
+  if (imp.song && from >= 1 && to >= from) bits.push(`Mp3R=${from}-${to}`);
+  return bits.join("&");
+}
+function withShareAudio(url) {
+  const q = shareAudioQuery();
+  if (!q) return url;
+  return url + (url.includes("?") ? "&" : "?") + q;
+}
+function shareAudioStatus(text) {
+  const el = $("mp3LinkInfo");
+  if (el) el.textContent = text;
+}
+function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
+  const a = mp3El();
+  if (!a || !link) return;
+  const src = directAudioUrl(link);
+  shareAudio.link = String(link).trim();
+  shareAudio.src = src;
+  mp3.offset = Math.max(0, Number(offset) || 0);
+  mp3.markedTempo = Number(tempo) || 0;
+  mp3.songStart = null;
+  a.addEventListener("loadedmetadata", () => {
+    $("mp3Info").textContent = `已載入分享的音樂（${mp3Fmt(a.duration)}），第一拍在 ${mp3Fmt(mp3.offset)}，按播放就會同步`;
+    shareAudioStatus(`音樂連結：${shareAudio.link}`);
+    syncMp3Rate();
+    paintMp3();
+    if (auto) {
+      try { a.currentTime = mp3.offset; } catch { /* ignore */ }
+      a.play().then(() => shareAudioStatus(`音樂連結：${shareAudio.link}（播放中）`)).catch(() => {
+        shareAudioStatus(`音樂連結：${shareAudio.link}　瀏覽器擋住自動播放，按上面的播放鍵就會一起播音樂。`);
+      });
+    }
+  }, { once: true });
+  a.addEventListener("error", () => {
+    const isDrive = !!driveFileId(link);
+    shareAudioStatus(isDrive
+      ? "這個 Google 雲端硬碟連結讀不到：雲端硬碟會擋掉別的網站直接播放。請改用放在本站的 mp3 網址，或直接拉入 MP3 檔（只在這台電腦聽）。"
+      : "這個音樂連結讀不到，請確認連結可以直接打開 mp3，而且是公開的。");
+  }, { once: true });
+  a.src = src;
+  a.load();
+}
+(function initShareAudio() {
+  const panel = $("mp3Panel");
+  if (!panel || !mp3El()) return;
+  const row = document.createElement("div");
+  row.id = "mp3LinkRow";
+  row.className = "noprint";
+  row.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px";
+  row.innerHTML = `<b>音樂公開連結</b><input id="mp3Link" type="url" inputmode="url" placeholder="貼上公開的 mp3 網址" style="flex:1;min-width:200px" />
+    <button type="button" id="mp3LinkLoad">載入連結</button>
+    <span id="mp3LinkInfo">貼上公開 mp3 網址後按「載入連結」，按「分享」時音樂和第一拍會一起寫進分享網址。</span>`;
+  panel.appendChild(row);
+  $("mp3LinkLoad").addEventListener("click", () => {
+    const v = $("mp3Link").value.trim();
+    if (!v) { shareAudioStatus("請先貼上音樂連結。"); return; }
+    if (!/^https?:\/\//i.test(v)) { shareAudioStatus("連結要以 https:// 開頭。"); return; }
+    shareAudioStatus("讀取中…");
+    loadLinkedMp3(v, { offset: mp3.offset, tempo: mp3.markedTempo });
+  });
+  // 本機拉入的 MP3 沒有公開連結，不能放進分享網址
+  const file = $("mp3File");
+  if (file) file.addEventListener("change", () => { shareAudio.link = ""; shareAudio.src = ""; });
+  const params = new URLSearchParams(location.search);
+  const link = params.get("Mp3");
+  if (link) {
+    $("mp3Link").value = link;
+    const body = $("settingsBody");
+    loadLinkedMp3(link, { offset: params.get("Mp3At"), tempo: params.get("Mp3T"), auto: false });
+    const range = params.get("Mp3R");
+    if (range) shareAudioStatus(`音樂連結：${link}（老師選的範圍：第 ${range.replace("-", "–")} 小節）`);
+    void body;
+  }
 })();

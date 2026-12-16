@@ -22,8 +22,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove-test/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261216d" />
-    <link rel="stylesheet" href="css/theme.css?v=20261216d" />
+    <link rel="stylesheet" href="css/app.css?v=20261216e" />
+    <link rel="stylesheet" href="css/theme.css?v=20261216e" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -69,6 +69,17 @@ html,body{overflow-x:hidden}
 #importPanel .imp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 #mp3Panel .mp3-clock{font-variant-numeric:tabular-nums;white-space:nowrap}
 #mp3Jump{width:110px}
+
+/* 2026-12-16e：上傳音樂給家長 */
+#upBox{margin-top:10px;border-top:1px dashed #c8862b;padding-top:8px}
+.up-row,.up-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+#upBtn{font:inherit;font-weight:800;font-size:17px;padding:9px 20px;border-radius:10px;border:0;background:#1f7a4d;color:#fff;cursor:pointer}
+#upBtn:disabled{background:#bbb;cursor:wait}
+.up-ask{padding:8px;border-radius:8px;background:#fff4e6}
+.up-ask button{font:inherit;font-weight:700;padding:6px 14px;border-radius:8px;cursor:pointer}
+#upAskYes,#upCodeOk{background:#1f7a4d;color:#fff;border:0}
+#upProgress{width:100%;height:14px;margin-top:6px}
+#upCode{font:inherit;padding:4px 6px}
 </style>
 <style>
 /* 2026-12-16：一起匯入區 */
@@ -315,7 +326,7 @@ html,body{overflow-x:hidden}
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/import.js?v=20261216d"></script>
-    <script type="module" src="js/app.js?v=20261216d"></script>
+    <script src="js/import.js?v=20261216e"></script>
+    <script type="module" src="js/app.js?v=20261216e"></script>
   </body>
 </html>

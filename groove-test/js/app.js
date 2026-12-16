@@ -3419,3 +3419,165 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
     void body;
   }
 })();
+
+// ---- 2026-12-16e：老師自己上傳音樂給家長（傳到節奏感網站的「鼓譜工具音樂上傳」，分享網址自動帶這首音樂）----
+(function initTeacherUpload() {
+  const panel = $("togetherPanel");
+  if (!panel || !mp3El()) return;
+  const ENDPOINT = "https://musicdance.com.tw/wp-json/groove-audio/v1/upload";
+  const CODE_KEY = "grooveUploadCode";
+  const MAX_BYTES = 10 * 1024 * 1024;
+  const box = document.createElement("div");
+  box.id = "upBox";
+  box.className = "noprint";
+  box.innerHTML = `
+    <div class="up-row">
+      <button type="button" id="upBtn">上傳音樂給家長</button>
+      <input id="upFile" type="file" accept=".mp3,audio/mpeg,audio/mp3" hidden />
+      <span id="upName" class="tg-name">要上傳的 MP3：尚未選</span>
+      <button type="button" id="upForget" hidden>忘記這台的上傳碼</button>
+    </div>
+    <div id="upAsk" class="up-ask" hidden>
+      <span id="upAskText"></span>
+      <button type="button" id="upAskYes">上傳</button>
+      <button type="button" id="upAskNo">先不用</button>
+    </div>
+    <div id="upCodeRow" class="up-ask" hidden>
+      <label>老師上傳碼 <input id="upCode" type="password" autocomplete="off" /></label>
+      <button type="button" id="upCodeOk">確定並上傳</button>
+      <button type="button" id="upCodeCancel">取消</button>
+    </div>
+    <progress id="upProgress" max="100" value="0" hidden></progress>
+    <p id="upStatus" class="tg-status">把 MP3 拖進上面的框或按「選 MP3」，匯入後可以按「上傳音樂給家長」；上傳成功後，按「分享」複製的網址就會帶著這首音樂，家長打開就能聽。</p>`;
+  panel.appendChild(box);
+  const up = { file: null, busy: false, askAfter: false };
+  const status = (t) => { $("upStatus").textContent = t; };
+  const isMp3 = (f) => /\.mp3$/i.test(f.name) || /^audio\/(mpeg|mp3)$/i.test(f.type || "");
+  function paintName() {
+    const n = $("upName");
+    n.textContent = up.file ? `要上傳的 MP3：${up.file.name}（${(up.file.size / 1024 / 1024).toFixed(1)} MB）` : "要上傳的 MP3：尚未選";
+    n.classList.toggle("has", !!up.file);
+  }
+  function getCode() { try { return localStorage.getItem(CODE_KEY) || ""; } catch { return ""; } }
+  function setCode(c) { try { if (c) localStorage.setItem(CODE_KEY, c); else localStorage.removeItem(CODE_KEY); } catch { /* private mode */ } $("upForget").hidden = !c; }
+  $("upForget").hidden = !getCode();
+
+  function remember(f, ask) {
+    if (!f) return;
+    up.file = f;
+    paintName();
+    if (!isMp3(f)) {
+      $("upAsk").hidden = true;
+      status("這個音檔不是 mp3，只能在這台電腦聽，不能上傳給家長。請改用 mp3。");
+      return;
+    }
+    if (ask) {
+      $("upAskText").textContent = `要把「${f.name}」上傳給家長嗎？上傳後分享網址會帶著這首音樂。`;
+      $("upAsk").hidden = false;
+      status("已匯入 MP3。要讓家長打開分享網址就聽到音樂，按「上傳」。");
+    }
+  }
+  // 記住老師最後匯入的音檔（一起匯入區、舊的「整首 MP3 拉入」、拖放）
+  const audioLike = (f) => /^audio\//.test(f.type) || /\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(f.name);
+  ["tgMp3", "mp3File"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", () => { const f = el.files && el.files[0]; if (f) remember(f, true); }, true);
+  });
+  document.addEventListener("drop", (e) => {
+    const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+    const f = files.find(audioLike);
+    if (f) remember(f, true);
+  }, true);
+  $("upFile").addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    remember(f, false);
+    if (isMp3(f)) startUpload();
+  });
+
+  $("upBtn").addEventListener("click", () => {
+    if (up.busy) return;
+    $("upAsk").hidden = true;
+    if (!up.file) { status("請選一個要上傳給家長的 mp3。"); $("upFile").click(); return; }
+    startUpload();
+  });
+  $("upAskYes").addEventListener("click", () => { $("upAsk").hidden = true; startUpload(); });
+  $("upAskNo").addEventListener("click", () => { $("upAsk").hidden = true; status("沒有上傳。這首 MP3 只在這台電腦聽得到；之後要給家長聽，按「上傳音樂給家長」。"); });
+  $("upCodeOk").addEventListener("click", () => {
+    const c = $("upCode").value.trim();
+    if (!c) { status("請輸入老師上傳碼。"); return; }
+    setCode(c);
+    $("upCode").value = "";
+    $("upCodeRow").hidden = true;
+    startUpload();
+  });
+  $("upCode").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("upCodeOk").click(); } });
+  $("upCodeCancel").addEventListener("click", () => { $("upCodeRow").hidden = true; status("已取消上傳。"); });
+  $("upForget").addEventListener("click", () => { setCode(""); status("已忘記這台的上傳碼，下次上傳會再請你輸入。"); });
+
+  function startUpload() {
+    if (up.busy) return;
+    const f = up.file;
+    if (!f) { $("upFile").click(); return; }
+    if (!isMp3(f)) { status("只能上傳 mp3 音樂檔。"); return; }
+    if (f.size > MAX_BYTES) { status("這個 mp3 超過 10 MB，不能上傳。請先把 mp3 壓小一點。"); return; }
+    const code = getCode();
+    if (!code) {
+      $("upCodeRow").hidden = false;
+      status("第一次上傳請輸入老師上傳碼，這台之後會記住。");
+      $("upCode").focus();
+      return;
+    }
+    send(f, code);
+  }
+
+  function send(f, code) {
+    up.busy = true;
+    $("upBtn").disabled = true;
+    const prog = $("upProgress");
+    prog.hidden = false; prog.value = 0;
+    status("上傳中… 0%");
+    const fd = new FormData();
+    fd.append("code", code);
+    fd.append("file", f, /\.mp3$/i.test(f.name) ? f.name : `${f.name}.mp3`);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", ENDPOINT);
+    xhr.upload.addEventListener("progress", (e) => {
+      if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); prog.value = p; status(`上傳中… ${p}%`); }
+    });
+    const finish = () => { up.busy = false; $("upBtn").disabled = false; prog.hidden = true; };
+    xhr.addEventListener("load", () => {
+      finish();
+      let j = null;
+      try { j = JSON.parse(xhr.responseText); } catch { j = null; }
+      if (xhr.status === 200 && j && j.ok && j.url) { onUploaded(f, j.url); return; }
+      if (xhr.status === 403) {
+        setCode("");
+        $("upCodeRow").hidden = false;
+        status("上傳碼不對，請重新輸入老師上傳碼。");
+        $("upCode").focus();
+        return;
+      }
+      status((j && j.message) || `上傳失敗（${xhr.status}），請稍後再試。`);
+    });
+    xhr.addEventListener("error", () => { finish(); status("上傳失敗：連不上上傳服務，請檢查網路後再試。"); });
+    xhr.addEventListener("abort", () => { finish(); status("上傳已取消。"); });
+    xhr.send(fd);
+  }
+
+  function onUploaded(f, url) {
+    const a = mp3El();
+    shareAudio.link = url;
+    shareAudio.src = url;
+    if ($("mp3Link")) $("mp3Link").value = url;
+    // 若這首還沒在頁面上播放（例如另外選檔上傳），載入它；已載入的就保留老師標好的第一拍
+    const loadedName = ($("mp3Info").textContent || "");
+    if (!a.src || (loadedName.indexOf(f.name) < 0 && !/^blob:/.test(a.src))) {
+      a.src = URL.createObjectURL(f);
+    }
+    shareAudioStatus(`音樂連結：${url}（已上傳）`);
+    status(`上傳成功：「${f.name}」已成為這份譜的音樂。按「分享」複製網址給家長，家長打開就能聽到這首音樂。`);
+    $("upName").classList.add("has");
+  }
+})();

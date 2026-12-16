@@ -3241,7 +3241,7 @@ function impLoaded(song, name) {
     }
     let msg = done.length ? `${auto ? "已自動匯入" : "已送出"}：${done.join("、")}。` : "";
     if (failed.length) msg += ` ${failed.join("；")}。請重新選檔後按「一起送出」。`;
-    if (pending.xml && imp.song && imp.song.measures.length > M.MAX_MEASURES) msg += ` 整首 ${imp.song.measures.length} 小節超過上限 ${M.MAX_MEASURES} 小節，請在下面「只練這段」選範圍再按「套用選取段落」。`;
+    if (pending.xml && imp.song && imp.song.measures.length > M.MAX_MEASURES) msg += ``;
     else if (done.length && pending.xml && pending.mp3) msg += " 接著到 MP3 同步找到第一拍按標記。";
     $("tgStatus").textContent = msg || "請先拖入或選 MP3、MusicXML。";
     paintPending();
@@ -3580,4 +3580,114 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
     status(`上傳成功：「${f.name}」已成為這份譜的音樂。按「分享」複製網址給家長，家長打開就能聽到這首音樂。`);
     $("upName").classList.add("has");
   }
+})();
+
+// ---- 2026-12-16f：超過 32 小節時，在一起匯入拖放區裡直接問「要練第幾到第幾小節？」，預設 1–32 先套用，改數字自動套用 ----
+(function initRangeAsk() {
+  const drop = $("togetherDrop");
+  if (!drop || !$("impFrom") || !$("impTo")) return;
+  const MAXM = M.MAX_MEASURES;
+  const box = document.createElement("div");
+  box.id = "rangeAsk";
+  box.className = "noprint";
+  box.hidden = true;
+  box.innerHTML = '<p id="rangeAskQ"></p>'
+    + '<div class="range-ask-row"><label>第 <input id="tgFrom" type="number" inputmode="numeric" min="1" value="1" aria-label="起始小節" /> 小節</label>'
+    + '<span class="range-ask-to">到</span>'
+    + '<label>第 <input id="tgTo" type="number" inputmode="numeric" min="1" value="32" aria-label="結束小節" /> 小節</label></div>'
+    + '<p id="rangeAskInfo" aria-live="polite"></p>';
+  drop.appendChild(box);
+  ["click", "keydown", "mousedown", "touchstart"].forEach((t) => box.addEventListener(t, (e) => e.stopPropagation()));
+  let timer = null;
+  let applied = { from: 1, to: MAXM };
+  const total = () => (imp.song ? imp.song.measures.length : 0);
+  const over = () => total() > MAXM;
+  const info = (t) => { $("rangeAskInfo").textContent = t; };
+
+  function show() {
+    const n = total();
+    $("rangeAskQ").textContent = "這首有 " + n + " 小節，要練第幾到第幾小節？";
+    $("tgFrom").max = n; $("tgTo").max = n;
+    $("tgFrom").value = 1; $("tgTo").value = Math.min(n, MAXM);
+    box.hidden = false;
+    box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash");
+    applyNow(true);
+    setTimeout(() => {
+      box.scrollIntoView({ block: "center", behavior: "smooth" });
+      try { $("tgFrom").focus({ preventScroll: true }); $("tgFrom").select(); } catch { /* ignore */ }
+    }, 80);
+  }
+  function hide() {
+    clearTimeout(timer); timer = null;
+    box.hidden = true;
+    box.classList.remove("flash");
+  }
+  function cleanStatus() {
+    const ii = $("impInfo");
+    if (ii && over() && /請在下面/.test(ii.textContent)) {
+      ii.textContent = imp.name + "（" + (imp.song.format || "") + "）已讀入。這首有 " + total() + " 小節，請在「一起匯入」框裡選要練的小節。";
+    }
+  }
+
+  function applyNow(first) {
+    if (!over()) return;
+    const n = total();
+    let from = Math.round(Number($("tgFrom").value) || 1);
+    let to = Math.round(Number($("tgTo").value) || from);
+    let note = "";
+    from = Math.max(1, Math.min(n, from));
+    if (to < from) { to = from; }
+    to = Math.min(n, to);
+    if (to - from + 1 > MAXM) {
+      // 哪一欄剛改，就以那一欄為準夾住另一欄
+      if (changed === "from") to = from + MAXM - 1;
+      else from = Math.max(1, to - MAXM + 1);
+      to = Math.min(n, to);
+      note = "一次最多 " + MAXM + " 小節，已自動調整成第 " + from + "–" + to + " 小節。";
+    }
+    $("tgFrom").value = from; $("tgTo").value = to;
+    $("impFrom").value = from; $("impTo").value = to;
+    $("impRangeRow").hidden = false;
+    impApplyRange();
+    applied = { from, to };
+    $("impFrom").value = from; $("impTo").value = to;
+    const jump = mp3.songStart != null && from > 1 ? "，MP3 已跳到第 " + from + " 小節開頭" : "";
+    info((first ? "已先套用" : "已套用") + "第 " + from + "–" + to + " 小節" + jump + "。改上面的數字就會自動換段落。" + (note ? " " + note : ""));
+    cleanStatus();
+  }
+  let changed = "to";
+  function schedule(which) {
+    changed = which;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; applyNow(false); }, 600);
+  }
+  $("tgFrom").addEventListener("input", () => schedule("from"));
+  $("tgTo").addEventListener("input", () => schedule("to"));
+  ["tgFrom", "tgTo"].forEach((id) => $(id).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); timer = null; applyNow(false); }
+  }));
+  ["tgFrom", "tgTo"].forEach((id) => $(id).addEventListener("change", () => { clearTimeout(timer); timer = null; changed = id === "tgFrom" ? "from" : "to"; applyNow(false); }));
+
+  // 設定區原本那一行保留並同步：在那邊改了或按了套用，一起匯入框裡的數字跟著更新
+  const syncFromSettings = () => {
+    if (box.hidden) return;
+    setTimeout(() => {
+      $("tgFrom").value = $("impFrom").value;
+      $("tgTo").value = $("impTo").value;
+      applied = { from: Number($("impFrom").value), to: Number($("impTo").value) };
+      info("已套用第 " + applied.from + "–" + applied.to + " 小節。改上面的數字就會自動換段落。");
+    }, 0);
+  };
+  if ($("impApply")) $("impApply").addEventListener("click", syncFromSettings);
+
+  const loaded0 = impLoaded;
+  impLoaded = function () {
+    const r = loaded0.apply(this, arguments);
+    if (over()) { show(); cleanStatus(); } else hide();
+    return r;
+  };
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest('[data-action="clear"]');
+    if (btn) hide();
+  });
 })();

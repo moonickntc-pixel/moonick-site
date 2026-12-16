@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261216b";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216b";
+import * as M from "./model.js?v=20261216c";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216c";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -3297,6 +3297,21 @@ function impLoaded(song, name) {
 
 // ---- 2026-12-16b：分享網址帶音樂（公開 mp3 連結＋第一拍位置＋小節範圍）----
 const shareAudio = { link: "", src: "" };
+function b64urlEncode(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(text) {
+  try {
+    const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch {
+    return "";
+  }
+}
 function driveFileId(text) {
   const s = String(text || "").trim();
   if (!/drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com/.test(s)) return "";
@@ -3310,7 +3325,8 @@ function directAudioUrl(text) {
 }
 function shareAudioQuery() {
   if (!shareAudio.link) return "";
-  const bits = [`Mp3=${encodeURIComponent(shareAudio.link)}`, `Mp3At=${(mp3.offset || 0).toFixed(2)}`];
+  // 節奏感主機的防護會擋掉網址參數裡的「https://」（回 406），所以連結用 base64url 寫入
+  const bits = [`Mp3=${b64urlEncode(shareAudio.link)}`, `Mp3At=${(mp3.offset || 0).toFixed(2)}`];
   bits.push(`Mp3T=${mp3.markedTempo || state.groove.tempo}`);
   const from = Number(($("impFrom") || {}).value || 1);
   const to = Number(($("impTo") || {}).value || 0);
@@ -3378,7 +3394,8 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
   const file = $("mp3File");
   if (file) file.addEventListener("change", () => { shareAudio.link = ""; shareAudio.src = ""; });
   const params = new URLSearchParams(location.search);
-  const link = params.get("Mp3");
+  let link = params.get("Mp3");
+  if (link && !/^(https?:)?\/\//i.test(link) && !/^https?:/i.test(link)) link = b64urlDecode(link) || link;
   if (link) {
     $("mp3Link").value = link;
     const body = $("settingsBody");

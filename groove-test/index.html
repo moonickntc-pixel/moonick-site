@@ -249,7 +249,7 @@ html,body{overflow-x:hidden}
         <section id="mp3Panel" class="paper noprint" aria-label="MP3 同步">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
             <b>MP3 同步</b>
-            <label style="border:1px solid #999;border-radius:8px;padding:6px 10px;cursor:pointer">整首 MP3 拉入<input id="mp3File" type="file" accept="audio/*" hidden /></label>
+            <!-- 2026-12-16i：選 MP3 只留上面框裡的「選 MP3」，這裡的舊入口隱藏（欄位保留，程式照舊） --><label hidden style="border:1px solid #999;border-radius:8px;padding:6px 10px;cursor:pointer">整首 MP3 拉入<input id="mp3File" type="file" accept="audio/*" hidden /></label>
             <button type="button" id="mp3Preview">試聽原曲</button>
             <button type="button" id="mp3Mark">在目前位置標記第一拍</button>
             <label><input type="checkbox" id="mp3Sync" checked /> 播放時同步</label>
@@ -266,10 +266,11 @@ html,body{overflow-x:hidden}
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <span>第一拍位置</span>
-            <button type="button" id="mp3Minus">−0.05秒</button>
+            <button type="button" id="mp3Minus" title="每按一次，音樂提早 0.05 秒">音樂早一點</button>
             <output id="mp3OffsetOut">0.00 秒</output>
             <span class="mp3-clock" id="mp3OffsetClock"></span>
-            <button type="button" id="mp3Plus">+0.05秒</button>
+            <button type="button" id="mp3Plus" title="每按一次，音樂延後 0.05 秒">音樂晚一點</button>
+            <span id="mp3ShiftInfo" class="mp3-shift"></span>
             <span id="mp3TempoInfo"></span>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -339,6 +340,6 @@ html,body{overflow-x:hidden}
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
     <script src="js/import.js?v=20261216f"></script>
-    <script type="module" src="js/app.js?v=20261216g"></script>
+    <script type="module" src="js/app.js?v=20261216i"></script>
   </body>
 </html>

@@ -761,9 +761,18 @@ export function removeMeasure(g, index) {
 }
 
 export function clearNotes(g) {
+  // 2026-12-16：全部清除＝回到只剩 1 個空白小節（小節數也清回 1）。
+  // 拍號、格子、速度、搖擺、標題、顯示設定照舊保留（與原本只清音符時相同）。
   const next = cloneGroove(g);
-  const n = stepCount(g);
-  for (const key of INSTRUMENTS) next[key] = fill(n, null);
+  const npm = notesPerMeasureOf(g);
+  next.measures = 1;
+  for (const key of INSTRUMENTS) next[key] = fill(npm, key === "lyrics" ? "" : null);
+  for (const key of Object.keys(next.mute)) next.mute[key] = [false];
+  if (Array.isArray(next.beatDivs)) {
+    next.beatDivs = next.beatDivs.slice(0, g.top);
+    if (!next.beatDivs.some((v) => v != null)) next.beatDivs = null;
+  }
+  next.breaks = [];
   return next;
 }
 
@@ -1845,20 +1854,10 @@ export function toAbc(g, { systems = null } = {}) {
   const group = groupSize(g.division, g.top, g.bottom);
   if (g.split) return toAbcSplit(g, lines, npm, unit, group, systems);
   if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm, systems);
-  const handsUsed = voiceHasNotes(g, "hands");
-  const feetUsed = voiceHasNotes(g, "feet");
+  // 2026-12-17j 第14條：沒按「上下分行」時，手和腳合成一個聲部，符桿全部朝上；
+  // 同一時間點的音共用一根符桿疊成和弦，休止符照單一聲部規則畫（空格補休止符、拍內合併）。
   const ctx = { hasHands: true, hasFeet: true };
-  const voices = [];
-  if (handsUsed || feetUsed) {
-    // GP 式單行雙聲部：手符桿朝上、腳朝下，同一行五線譜
-    lines.push("%%score (1 2)");
-    voices.push({ id: "1", stem: "up", voice: "hands" });
-    voices.push({ id: "2", stem: "down", voice: "feet" });
-  } else if (feetUsed) {
-    voices.push({ id: "1", stem: "down", voice: "feet" });
-  } else {
-    voices.push({ id: "1", stem: "up", voice: "hands" });
-  }
+  const voices = [{ id: "1", stem: "up", voice: "all" }];
   const barsOf = (v) => {
     const measures = [];
     for (let m = 0; m < g.measures; m++) {
@@ -1903,7 +1902,8 @@ function toAbcSplit(g, lines, npm, unit, group, systems) {
     }
     return out;
   };
-  lines.push("%%score {1 | 2}");
+  // 2026-12-16：只用一組五線譜，手（聲部 1）符桿朝上、腳（聲部 2）符桿朝下，跟 Rockschool 鼓譜一樣。
+  lines.push("%%score (1 2)");
   for (const v of voices) lines.push(`V:${v.id} perc stem=${v.stem}`);
   const bars = voices.map(barsOf);
   const plan = systems || [g.measures];

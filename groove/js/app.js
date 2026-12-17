@@ -1,5 +1,5 @@
-import * as M from "./model.js?v=20261215a";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261215a";
+import * as M from "./model.js?v=20261217j";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216d";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -111,7 +111,8 @@ function redo() {
 
 function writeUrl() {
   const q = toQuery();
-  history.replaceState(null, "", `${location.pathname}?${q}`);
+  const extra = typeof shareAudioQuery === "function" ? shareAudioQuery() : "";
+  history.replaceState(null, "", `${location.pathname}?${q}${extra ? (q ? "&" : "") + extra : ""}`);
   saveDraft(q);
 }
 
@@ -1724,9 +1725,12 @@ function openLabelMenu(button, event) {
     ],
   };
   const items = menus[inst] || [];
+  // 2026-12-17j：點 Kick 名字的腳部選單分成「這個小節」和「全部小節」兩組，全部小節的做法和原本腳部鈕的「腳部一鍵（全部小節）」相同。
   const feet = inst === "kick"
     ? `<div class="group-label">腳部（這個小節）</div>` +
-      M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="measure" data-m="${measure}">${label}</button>`).join("")
+      M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="measure" data-m="${measure}">${label}</button>`).join("") +
+      `<div class="group-label">腳部（全部小節）</div>` +
+      M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="all">${label}</button>`).join("")
     : "";
   const html =
     items.map(([id, label]) => `<button type="button" data-action="batch" data-inst="${inst}" data-m="${measure}" data-value="${id}">${label}</button>`).join("") +
@@ -1942,7 +1946,7 @@ function openHelp(which) {
       <li><b>Right-click</b> the <b>Hi-hat</b> name (long-press on a phone) for a fill menu: pick a cymbal-row sound (Hi-hat, Ride, Ride Bell, Crash, Cow Bell, Stacker, and the other voices in the cell menu) and a pattern (4ths, 8ths, 16ths, downbeats, upbeats, all on, clear), or a one-tap combo such as Ride on the beat and Bell on the &amp;s, for this bar or every bar. Pattern fills keep notes that are not in the pattern; only Clear wipes the row.</li>
       <li><b>Beat numbers</b> above the grid (1, 2, 3, 4) open a small menu to set just that beat to 8ths, 16ths, 8th triplets (3連音), sextuplets (6連音), or 32nds (8連音). Other beats keep the global grid. 還原 puts that beat back. Changing the left-hand global grid (1/8, 1/16, triplets, MIX) clears all per-beat settings. Undo restores them.</li>
       <li><b>混合 12</b> is 12 dots per beat, so 16ths and 8th triplets can share a bar. <b>Double shuffle</b>（左邊按鈕，或 Hi-hat 選單）一鍵把 Hi-hat 填成每拍 6 等分的 1、3、4、6 點。需要 6 連音、8 連音時，點每一拍上方的數字設定那一拍即可。</li>
-      <li><b>腳部</b>（下方按鈕或 Kick 名字）一鍵：大鼓正拍、踩 Hi-hat 正拍、反拍、八分音符；大鼓和踩 Hi-hat 在同一格會一起保留。</li>
+      <li><b>腳部</b>（點 Kick 名字，可選套用到這個小節或全部小節）一鍵：大鼓正拍、踩 Hi-hat 正拍、反拍、八分音符；大鼓和踩 Hi-hat 在同一格會一起保留。</li>
       <li><b>歌詞</b>可以打在每一格上方，也會出現在五線譜上，並跟著分享連結走。按「貼整句歌詞」可一次貼上整句或整段：預設一個中文字對一下大鼓，空格和標點會略過，英文單字算一個，跨小節自動往下填。也可改對小鼓或每個格子。對齊後若要改回來，按「復原」。</li>
       <li><b>Stickings</b> can be Off, Right, Left, R/L, or Count. Count prints the syllable (1 e &amp; a). The measure menu also offers paradiddle, double paradiddle, and paradiddle-diddle when those patterns fit the grid.</li>
       <li><b>Metronome</b> options: solo, count-in, auto speed up, and an offset click that moves the strong beat to the e, &amp;, or a, or rotates each loop.</li>
@@ -2285,7 +2289,7 @@ function handleAction(el, event) {
     const next = M.cloneGroove(state.groove);
     next.split = !next.split;
     commit(next);
-    toast(next.split ? "譜面分成上下兩行：上面手、下面腳" : "譜面合回一行", 1800);
+    toast(next.split ? "上下分行：手朝上、腳朝下" : "沒按上下分行：符桿全部朝上", 1800);
   } else if (action === "toggle-break") {
     const at = Number(el.dataset.m);
     const turnedOn = !M.hasBreakAfter(state.groove, at);
@@ -2356,7 +2360,7 @@ function handleAction(el, event) {
 
 function openShare(compact) {
   const query = compact ? `c=${encodeURIComponent(M.toCompact(state.groove))}` : toQuery();
-  const url = `${location.origin}${location.pathname}?${query}`;
+  const url = withShareAudio(`${location.origin}${location.pathname}?${query}`);
   const embed = `<iframe src="${url}${url.includes("Mode=view") ? "" : "&Mode=view"}" width="100%" height="460" style="border:0" title="Drumgrid groove"></iframe>`;
   openModal(`
     <h2>Share this groove</h2>
@@ -2371,8 +2375,8 @@ function openShare(compact) {
       <button type="button" class="primary" data-action="copy-share">Copy</button>
     </div>`);
   const field = $("shareUrl");
-  const full = `${location.origin}${location.pathname}?${toQuery()}`;
-  const short = `${location.origin}${location.pathname}?c=${encodeURIComponent(M.toCompact(state.groove))}`;
+  const full = withShareAudio(`${location.origin}${location.pathname}?${toQuery()}`);
+  const short = withShareAudio(`${location.origin}${location.pathname}?c=${encodeURIComponent(M.toCompact(state.groove))}`);
   const sync = () => {
     const useShort = $("compactBox").checked;
     const base = useShort ? short : full;
@@ -2421,7 +2425,7 @@ async function makeShortLink() {
     btn.textContent = "產生中…";
   }
   try {
-    const short = await shortenUrl(compact);
+    const short = await shortenUrl(withShareAudio(compact));
     field.value = short;
     if ($("compactBox")) $("compactBox").checked = true;
     if ($("embedBox")) $("embedBox").checked = false;
@@ -2900,6 +2904,7 @@ function syncMp3Rate() {
   try { base = mp3.markedTempo || base; } catch { /* mp3 尚未初始化 */ }
   a.playbackRate = state.groove.tempo / base;
   a.preservesPitch = true;
+  a.webkitPreservesPitch = true;
 }
 function setTempo(value) {
   const tempo = Math.round(Math.min(M.MAX_TEMPO, Math.max(M.MIN_TEMPO, value)));
@@ -2949,14 +2954,121 @@ function spaceTypes(el) {
 boot();
 
 // ---- MP3 同步（2026-12-12 新增）：整首拉入不用剪，老師只標第一小節第一拍 ----
-const mp3 = { offset: 0, markedTempo: 0, lastSlot: -1, timer: null };
+const mp3 = { offset: 0, markedTempo: 0, lastSlot: -1, timer: null, songStart: null, autoMarked: false, userMarked: false, localFile: null, detectSeq: 0, autoBase: null, baseKind: "", nudged: false };
+// 2026-12-16g：匯入／上傳 MP3 或套用範圍後，若還沒按過「標記第一拍」，自動對齊、當下速度當標記速度。
+// 2026-12-16i：自動對齊不再一律用 0 秒，改成解碼音檔，找開頭第一個明顯有聲的位置（跳過開頭靜音）當第一拍；解碼失敗才退回 0 秒。
+// 老師按「標記第一拍」、分享網址帶的第一拍、或老師按過早晚按鈕之後，都不會被自動偵測覆蓋。
+function mp3AutoMark() {
+  const a = mp3El();
+  if (!a || !a.src || mp3.userMarked) return;
+  mp3.offset = 0;
+  mp3.markedTempo = state.groove.tempo;
+  mp3.autoMarked = true;
+  mp3.songStart = null;
+  mp3.autoBase = 0;
+  mp3.baseKind = "開頭";
+  mp3.nudged = false;
+  mp3.autoStartOffset = 0;
+  const sync = $("mp3Sync");
+  if (sync) sync.checked = true;
+  $("mp3Info").textContent = "已自動對齊開頭，要更準可按標記第一拍";
+  syncMp3Rate();
+  paintMp3();
+  mp3DetectStart(a.src);
+}
+// 回傳第一個明顯有聲的秒數；找不到就回 0。
+function mp3FindSoundStart(buf) {
+  const sr = buf.sampleRate;
+  const n = buf.length;
+  const chs = [];
+  for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+  const win = Math.max(1, Math.round(sr * 0.005)); // 每 5 毫秒算一次音量
+  const count = Math.ceil(n / win);
+  const rms = new Float32Array(count);
+  let peak = 0;
+  for (let w = 0; w < count; w++) {
+    const s0 = w * win, s1 = Math.min(n, s0 + win);
+    let sum = 0;
+    for (let i = s0; i < s1; i++) {
+      let v = 0;
+      for (let c = 0; c < chs.length; c++) v += Math.abs(chs[c][i]);
+      v /= chs.length;
+      sum += v * v;
+    }
+    rms[w] = Math.sqrt(sum / Math.max(1, s1 - s0));
+    if (rms[w] > peak) peak = rms[w];
+  }
+  if (!(peak > 0)) return 0;
+  // 門檻：整首最大音量的 5%；要連續 3 段（約 15 毫秒）都超過，避免把雜訊當開頭。
+  const thr = Math.max(peak * 0.05, 1e-4);
+  for (let w = 0; w < count; w++) {
+    if (rms[w] < thr) continue;
+    let ok = true;
+    for (let k = 1; k < 3; k++) if (w + k < count && rms[w + k] < thr * 0.6) { ok = false; break; }
+    if (!ok) continue;
+    // 往回找到這一段聲音真正開始的地方（音量降到門檻兩成以下）
+    let b = w;
+    while (b > 0 && rms[b - 1] >= thr * 0.2) b--;
+    return Math.max(0, (b * win) / sr);
+  }
+  return 0;
+}
+async function mp3DetectStart(src) {
+  const seq = ++mp3.detectSeq;
+  let start = 0;
+  let ok = false;
+  let ctx = null;
+  try {
+    let ab = null;
+    if (mp3.localFile && /^blob:/.test(src)) ab = await mp3.localFile.arrayBuffer();
+    else {
+      const res = await fetch(src);
+      if (res.ok) ab = await res.arrayBuffer();
+    }
+    if (ab) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      const buf = await new Promise((resolve, reject) => {
+        const pr = ctx.decodeAudioData(ab, resolve, reject);
+        if (pr && pr.then) pr.then(resolve, reject);
+      });
+      start = mp3FindSoundStart(buf);
+      ok = true;
+    }
+  } catch (e) {
+    ok = false;
+  } finally {
+    try { if (ctx && ctx.close) ctx.close(); } catch (e) { /* ignore */ }
+  }
+  if (seq !== mp3.detectSeq) return; // 已經換了另一首
+  if (!mp3.autoMarked || mp3.userMarked || mp3.nudged) return; // 老師已自己標記或微調
+  if (!ok) start = 0;
+  // 偵測期間老師若已經用範圍跳轉等改了第一拍位置，就不覆蓋
+  if (Math.abs(mp3.offset - (mp3.autoStartOffset || 0)) > 1e-6) return;
+  mp3.offset = Math.max(0, start);
+  mp3.autoBase = mp3.offset;
+  mp3.baseKind = ok && start > 0.005 ? "自動找到的開頭" : "開頭";
+  if (ok && start > 0.005) $("mp3Info").textContent = `已自動跳過開頭靜音，第一拍對在 ${mp3.offset.toFixed(2)} 秒；要更準可按標記第一拍`;
+  paintMp3();
+}
 function mp3El() { return $("mp3Audio"); }
 function mp3Ready() { const a = mp3El(); return a && a.src && $("mp3Sync") && $("mp3Sync").checked; }
 function mp3Fmt(s) { const m = Math.floor(s / 60); const sec = (s % 60).toFixed(2).padStart(5, "0"); return `${m}:${sec}`; }
+const MP3_NUDGE = 0.05; // 早晚按鈕每按一次移動 0.05 秒
+function paintMp3Shift() {
+  const out = $("mp3ShiftInfo");
+  if (!out) return;
+  if (!mp3El() || !mp3El().src || mp3.autoBase == null) { out.textContent = ""; return; }
+  const d = mp3.offset - mp3.autoBase; // 正＝音樂比較早
+  const ref = mp3.baseKind || "開頭";
+  if (Math.abs(d) < 0.005) out.textContent = `目前：音樂和${ref}對齊（第一拍在 ${mp3.offset.toFixed(2)} 秒）`;
+  else out.textContent = `目前：音樂比${ref}${d > 0 ? "早" : "晚"} ${Math.abs(d).toFixed(2)} 秒（第一拍在 ${mp3.offset.toFixed(2)} 秒）`;
+}
 function paintMp3() {
   const a = mp3El(); if (!a) return;
   $("mp3OffsetOut").textContent = `${mp3.offset.toFixed(2)} 秒`;
-  $("mp3TempoInfo").textContent = mp3.markedTempo ? `標記時速度 ${mp3.markedTempo} BPM，調速會同步變速` : "";
+  paintMp3Shift();
+  $("mp3TempoInfo").textContent = mp3.autoMarked ? `已自動對齊開頭，要更準可按標記第一拍（基準速度 ${mp3.markedTempo} BPM，調速會同步變速）` : (mp3.markedTempo ? `標記時速度 ${mp3.markedTempo} BPM，調速會同步變速` : "");
   if (a.duration) $("mp3Seek").value = String(Math.round((a.currentTime / a.duration) * 1000));
 }
 function stopMp3Sync() {
@@ -2969,6 +3081,7 @@ function startMp3Sync() {
   const base = mp3.markedTempo || state.groove.tempo;
   a.playbackRate = state.groove.tempo / base;
   a.preservesPitch = true;
+  a.webkitPreservesPitch = true;
   const countInSec = state.groove.countIn ? state.groove.top * (4 / state.groove.bottom) * 60 / state.groove.tempo : 0;
   const begin = () => { a.currentTime = mp3.offset; a.play().catch(() => {}); };
   if (countInSec > 0) mp3.timer = setTimeout(begin, countInSec * 1000); else begin();
@@ -2980,8 +3093,12 @@ function startMp3Sync() {
   file.addEventListener("change", () => {
     const f = file.files && file.files[0]; if (!f) return;
     a.src = URL.createObjectURL(f);
+    mp3.localFile = f;
+    mp3.userMarked = false;
+    mp3AutoMark();
+    shareAudio.link = ""; shareAudio.src = "";
     a.addEventListener("loadedmetadata", () => {
-      $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
+      if (!mp3.autoMarked) $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
       paintMp3();
     }, { once: true });
   });
@@ -2991,11 +3108,18 @@ function startMp3Sync() {
   $("mp3Mark").addEventListener("click", () => {
     mp3.offset = a.currentTime || 0;
     mp3.markedTempo = state.groove.tempo;
+    mp3.userMarked = true;
+    mp3.autoMarked = false;
+    // 沒有匯入範圍、或套用的是從第 1 小節開始的範圍時，這個標記就是整首第 1 小節第一拍
+    mp3.songStart = !imp.song || Number(($("impFrom") || {}).value || 1) <= 1 ? mp3.offset : mp3.songStart;
+    mp3.autoBase = mp3.offset;
+    mp3.baseKind = "標記的第一拍";
     $("mp3Info").textContent = `第一拍已標記在 ${mp3Fmt(mp3.offset)}，按播放會從這裡同步`;
     paintMp3();
   });
-  $("mp3Minus").addEventListener("click", () => { mp3.offset = Math.max(0, mp3.offset - 0.05); paintMp3(); });
-  $("mp3Plus").addEventListener("click", () => { mp3.offset += 0.05; paintMp3(); });
+  // 2026-12-16i：offset 是「鼓的第一拍響起時，音樂播到第幾秒」。offset 變大＝音樂從比較後面開始播＝音樂聽起來比較早。
+  $("mp3Minus").addEventListener("click", () => { mp3.offset += MP3_NUDGE; mp3.nudged = true; paintMp3(); });
+  $("mp3Plus").addEventListener("click", () => { mp3.offset = Math.max(0, mp3.offset - MP3_NUDGE); mp3.nudged = true; paintMp3(); });
   // 循環回到開頭時 MP3 跳回第一拍
   const prevFrame = null;
   setInterval(() => {
@@ -3072,8 +3196,27 @@ function impApplyRange() {
   commit(result.groove);
   impShowWarnings(result.warnings);
   const rangeText = result.from === result.to ? `第 ${result.from} 小節` : `第 ${result.from}–${result.to} 小節`;
-  $("impInfo").textContent = `${imp.name}：已套用${rangeText}（共 ${result.total} 小節，${result.noteCount} 個鼓點）。接著到 MP3 面板把原曲跳到這段的第一拍按標記，播放和循環就會直接從那個秒數開始。`;
+  let jump = mp3JumpToRange(result.from, result.groove);
+  if (mp3El() && mp3El().src && !mp3.userMarked && mp3.songStart == null) { mp3AutoMark(); jump = "已自動對齊開頭，要更準可按標記第一拍。"; }
+  $("impInfo").textContent = `${imp.name}：已套用${rangeText}（共 ${result.total} 小節，${result.noteCount} 個鼓點）。${jump || "接著到 MP3 面板把原曲跳到這段的第一拍按標記，播放和循環就會直接從那個秒數開始。"}`;
   toast(`已匯入${rangeText}，共 ${result.noteCount} 個鼓點`);
+}
+// 2026-12-16：記住「整首第 1 小節第一拍」在 MP3 的位置，套用範圍時音樂跳到該段開頭。
+function mp3JumpToRange(from, g) {
+  const a = mp3El();
+  if (!a || !a.src) return "";
+  if (from <= 1) {
+    if (mp3.songStart == null && mp3.markedTempo && !mp3.autoMarked) mp3.songStart = mp3.offset;
+    return "";
+  }
+  if (mp3.songStart == null) return `這段從第 ${from} 小節開始：請把 MP3 跳到這段的第一拍按「在目前位置標記第一拍」。若先在整首第 1 小節第一拍按過標記，之後改範圍時音樂會自動跳過去。`;
+  const tempo = (imp.song && imp.song.tempo) || mp3.markedTempo || g.tempo;
+  const quarters = (from - 1) * g.top * (4 / g.bottom);
+  mp3.offset = Math.max(0, mp3.songStart + (quarters * 60) / tempo);
+  mp3.markedTempo = mp3.markedTempo || tempo;
+  try { a.currentTime = mp3.offset; } catch { /* ignore */ }
+  paintMp3();
+  return `MP3 已跳到第 ${from} 小節開頭（${mp3Fmt(mp3.offset)}），依整首第 1 小節第一拍 ${mp3Fmt(mp3.songStart)} 和 ${tempo} BPM 推算，不準可用「音樂早一點／音樂晚一點」微調。`;
 }
 function impLoaded(song, name) {
   imp.song = song;
@@ -3087,7 +3230,12 @@ function impLoaded(song, name) {
   $("impTo").max = total;
   const noteTotal = song.measures.reduce((s, ms) => s + ms.length, 0);
   $("impRangeInfo").textContent = `整首共 ${total} 小節、${noteTotal} 個鼓點，${song.top}/${song.bottom}${song.tempo ? `，${song.tempo} BPM` : ""}（一次最多套用 ${M.MAX_MEASURES} 小節）`;
-  $("impInfo").textContent = `${name}（${song.format}）已讀入。${total > M.MAX_MEASURES ? "整首超過工具上限，請先選要練的小節再套用。" : ""}`;
+  $("impInfo").textContent = `${name}（${song.format}）已讀入。${total > M.MAX_MEASURES ? `整首共 ${total} 小節，超過工具上限 ${M.MAX_MEASURES} 小節，還沒套用。請在下面「只練這段」選起訖小節（最多 ${M.MAX_MEASURES} 小節，例如第 17 到 ${Math.min(total, 16 + M.MAX_MEASURES)} 小節），再按「套用選取段落」。` : ""}`;
+  if (row) row.classList.toggle("need", total > M.MAX_MEASURES);
+  if (total > M.MAX_MEASURES) {
+    toast(`整首 ${total} 小節，超過上限 ${M.MAX_MEASURES} 小節，請選要練的範圍再套用`, 4000);
+    if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
   impShowWarnings(song.warnings);
   if (total <= M.MAX_MEASURES) impApplyRange();
 }
@@ -3161,4 +3309,516 @@ function impLoaded(song, name) {
     const el = $(id);
     if (el) el.addEventListener("input", applySound);
   }
+})();
+
+// ---- 2026-12-16：一起匯入 MP3＋譜面（拖放或選檔自動匯入；「一起送出」當備用）----
+(function initTogether() {
+  const zone = $("togetherDrop");
+  if (!zone) return;
+  const pending = { mp3: null, xml: null };
+  const isAudio = (f) => /^audio\//.test(f.type) || /\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(f.name);
+  const isScore = (f) => /\.(musicxml|xml|mxl|mid|midi)$/i.test(f.name);
+  function paintPending() {
+    const mn = $("tgMp3Name"), xn = $("tgXmlName"), btn = $("tgSend");
+    mn.textContent = pending.mp3 ? `MP3：${pending.mp3.name}` : "MP3：尚未選";
+    xn.textContent = pending.xml ? `譜面：${pending.xml.name}` : "譜面：尚未選";
+    mn.classList.toggle("has", !!pending.mp3);
+    xn.classList.toggle("has", !!pending.xml);
+    const any = !!(pending.mp3 || pending.xml);
+    btn.disabled = !any;
+    btn.classList.toggle("ready", any);
+  }
+  function loadMp3(f) {
+    const a = mp3El();
+    if (!a) return false;
+    a.src = URL.createObjectURL(f);
+    mp3.localFile = f;
+    mp3.offset = 0; mp3.markedTempo = 0; mp3.songStart = null;
+    mp3.userMarked = false;
+    mp3AutoMark();
+    shareAudio.link = ""; shareAudio.src = "";
+    a.addEventListener("loadedmetadata", () => {
+      if (!mp3.autoMarked) $("mp3Info").textContent = `${f.name}（${mp3Fmt(a.duration)}）試聽找到第一小節第一拍，按標記`;
+      paintMp3();
+    }, { once: true });
+    return true;
+  }
+  async function loadScore(f) {
+    if (!window.DrumImport) throw new Error("匯入程式沒有載入");
+    const lower = f.name.toLowerCase();
+    let song;
+    if (lower.endsWith(".mxl")) song = await window.DrumImport.parseMXL(await f.arrayBuffer());
+    else if (lower.endsWith(".mid") || lower.endsWith(".midi")) song = window.DrumImport.parseMIDI(await f.arrayBuffer());
+    else song = window.DrumImport.parseMusicXMLText(await f.text());
+    impLoaded(song, f.name);
+    return song;
+  }
+  async function send(auto) {
+    const done = [];
+    const failed = [];
+    if (pending.mp3) {
+      if (loadMp3(pending.mp3)) done.push(`MP3「${pending.mp3.name}」`); else failed.push("MP3");
+    }
+    if (pending.xml) {
+      try { await loadScore(pending.xml); done.push(`譜面「${pending.xml.name}」`); }
+      catch (err) { failed.push(`譜面讀不到：${err && err.message ? err.message : err}`); }
+    }
+    let msg = done.length ? `${auto ? "已自動匯入" : "已送出"}：${done.join("、")}。` : "";
+    if (failed.length) msg += ` ${failed.join("；")}。請重新選檔後按「一起送出」。`;
+    if (pending.xml && imp.song && imp.song.measures.length > M.MAX_MEASURES) msg += ``;
+    else if (done.length && pending.xml && pending.mp3) msg += " 接著到 MP3 同步找到第一拍按標記。";
+    $("tgStatus").textContent = msg || "請先拖入或選 MP3、MusicXML。";
+    paintPending();
+  }
+  function take(files, auto = true) {
+    const unknown = [];
+    for (const f of files) {
+      if (isScore(f)) pending.xml = f;
+      else if (isAudio(f)) pending.mp3 = f;
+      else unknown.push(f.name);
+    }
+    paintPending();
+    if (unknown.length) $("tgStatus").textContent = `不認得的檔案：${unknown.join("、")}。請用 MP3 和 MusicXML／MXL／MIDI。`;
+    if (auto && (pending.mp3 || pending.xml)) send(true);
+  }
+  ["dragenter", "dragover"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.remove("over"); }));
+  zone.addEventListener("drop", (e) => {
+    const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+    if (files.length) take(files);
+  });
+  // 拖到頁面其他地方時，瀏覽器不要直接開啟檔案
+  ["dragover", "drop"].forEach((t) => document.addEventListener(t, (e) => {
+    if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault();
+  }));
+  document.addEventListener("drop", (e) => {
+    const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+    if (!files.length || zone.contains(e.target)) return;
+    if (!files.some((f) => isScore(f) || isAudio(f))) return;
+    const body = $("settingsBody");
+    if (body && body.hidden) $("settingsToggle").click();
+    take(files);
+  });
+  $("tgMp3").addEventListener("change", (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) take([f]); });
+  $("tgXml").addEventListener("change", (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) take([f]); });
+  $("tgSend").addEventListener("click", () => send(false));
+  // 舊的兩個選檔鈕照舊自動匯入，順便把檔名顯示在一起匯入區
+  const oldMp3 = $("mp3File"), oldXml = $("impFile");
+  if (oldMp3) oldMp3.addEventListener("change", () => { const f = oldMp3.files && oldMp3.files[0]; if (f) { pending.mp3 = f; paintPending(); } });
+  if (oldXml) oldXml.addEventListener("change", () => { const f = oldXml.files && oldXml.files[0]; if (f) { pending.xml = f; paintPending(); } });
+  // 全部清除後，一起匯入區回到可以重新拖檔的狀態
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest('[data-action="clear"]');
+    if (!btn) return;
+    pending.mp3 = null; pending.xml = null;
+    paintPending();
+    $("tgStatus").textContent = "已清除，回到 1 個空白小節。把 MP3 和 MusicXML 拖到上面的框，或按選檔，會自動匯入。";
+    const body = $("settingsBody");
+    if (body && body.hidden) $("settingsToggle").click();
+  });
+  paintPending();
+})();
+
+// ---- 2026-12-16b：分享網址帶音樂（公開 mp3 連結＋第一拍位置＋小節範圍）----
+const shareAudio = { link: "", src: "" };
+function hexEncode(text) {
+  return [...new TextEncoder().encode(text)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function hexDecode(text) {
+  try {
+    if (text.length % 2) return "";
+    const bytes = new Uint8Array(text.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return "";
+  }
+}
+function b64urlEncode(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(text) {
+  try {
+    const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch {
+    return "";
+  }
+}
+function driveFileId(text) {
+  const s = String(text || "").trim();
+  if (!/drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com/.test(s)) return "";
+  const m = s.match(/\/d\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/);
+  return m ? m[1] : "";
+}
+function directAudioUrl(text) {
+  const id = driveFileId(text);
+  if (id) return `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
+  return String(text || "").trim();
+}
+function shareAudioQuery() {
+  if (!shareAudio.link) return "";
+  // 節奏感主機的防護會擋掉網址參數裡的「https://」（回 406），所以連結改用十六進位寫入
+  const bits = [`Mp3=${hexEncode(shareAudio.link)}`, `Mp3At=${(mp3.offset || 0).toFixed(2)}`];
+  bits.push(`Mp3T=${mp3.markedTempo || state.groove.tempo}`);
+  const from = Number(($("impFrom") || {}).value || 1);
+  const to = Number(($("impTo") || {}).value || 0);
+  if (imp.song && from >= 1 && to >= from) bits.push(`Mp3R=${from}-${to}`);
+  return bits.join("&");
+}
+function withShareAudio(url) {
+  const q = shareAudioQuery();
+  if (!q) return url;
+  return url + (url.includes("?") ? "&" : "?") + q;
+}
+function shareAudioStatus(text) {
+  const el = $("mp3LinkInfo");
+  if (el) el.textContent = text;
+}
+function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
+  const a = mp3El();
+  if (!a || !link) return;
+  const src = directAudioUrl(link);
+  shareAudio.link = String(link).trim();
+  shareAudio.src = src;
+  mp3.localFile = null;
+  mp3.detectSeq++;
+  mp3.offset = Math.max(0, Number(offset) || 0);
+  mp3.autoBase = mp3.offset;
+  mp3.baseKind = "分享網址的第一拍";
+  mp3.nudged = false;
+  mp3.markedTempo = Number(tempo) || 0;
+  mp3.songStart = null;
+  mp3.autoMarked = false;
+  mp3.userMarked = true; // 2026-12-16i：分享網址帶的第一拍優先，之後套用範圍也不會被自動對齊蓋掉
+  a.addEventListener("loadedmetadata", () => {
+    $("mp3Info").textContent = `已載入分享的音樂（${mp3Fmt(a.duration)}），第一拍在 ${mp3Fmt(mp3.offset)}，按播放就會同步`;
+    shareAudioStatus(`音樂連結：${shareAudio.link}`);
+    syncMp3Rate();
+    paintMp3();
+    if (auto) {
+      try { a.currentTime = mp3.offset; } catch { /* ignore */ }
+      a.play().then(() => shareAudioStatus(`音樂連結：${shareAudio.link}（播放中）`)).catch(() => {
+        shareAudioStatus(`音樂連結：${shareAudio.link}　瀏覽器擋住自動播放，按上面的播放鍵就會一起播音樂。`);
+      });
+    }
+  }, { once: true });
+  a.addEventListener("error", () => {
+    const isDrive = !!driveFileId(link);
+    shareAudioStatus(isDrive
+      ? "這個 Google 雲端硬碟連結讀不到：雲端硬碟會擋掉別的網站直接播放。請改用放在本站的 mp3 網址，或直接拉入 MP3 檔（只在這台電腦聽）。"
+      : "這個音樂連結讀不到，請確認連結可以直接打開 mp3，而且是公開的。");
+  }, { once: true });
+  a.src = src;
+  a.load();
+}
+(function initShareAudio() {
+  const panel = $("mp3Panel");
+  if (!panel || !mp3El()) return;
+  const row = document.createElement("div");
+  row.id = "mp3LinkRow";
+  row.className = "noprint";
+  row.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px";
+  row.innerHTML = `<b>音樂公開連結</b><input id="mp3Link" type="url" inputmode="url" placeholder="貼上公開的 mp3 網址" style="flex:1;min-width:200px" />
+    <button type="button" id="mp3LinkLoad">載入連結</button>
+    <span id="mp3LinkInfo">貼上公開 mp3 網址後按「載入連結」，按「分享」時音樂和第一拍會一起寫進分享網址。</span>`;
+  panel.appendChild(row);
+  $("mp3LinkLoad").addEventListener("click", () => {
+    const v = $("mp3Link").value.trim();
+    if (!v) { shareAudioStatus("請先貼上音樂連結。"); return; }
+    if (!/^https?:\/\//i.test(v)) { shareAudioStatus("連結要以 https:// 開頭。"); return; }
+    shareAudioStatus("讀取中…");
+    loadLinkedMp3(v, { offset: mp3.offset, tempo: mp3.markedTempo });
+  });
+  // 本機拉入的 MP3 沒有公開連結，不能放進分享網址
+  const file = $("mp3File");
+  if (file) file.addEventListener("change", () => { shareAudio.link = ""; shareAudio.src = ""; });
+  const params = new URLSearchParams(location.search);
+  let link = params.get("Mp3");
+  if (link && /^[0-9a-f]+$/i.test(link)) link = hexDecode(link) || link;
+  else if (link && !/^https?:/i.test(link)) link = b64urlDecode(link) || link;
+  if (link) {
+    $("mp3Link").value = link;
+    const body = $("settingsBody");
+    loadLinkedMp3(link, { offset: params.get("Mp3At"), tempo: params.get("Mp3T"), auto: false });
+    const range = params.get("Mp3R");
+    if (range) shareAudioStatus(`音樂連結：${link}（老師選的範圍：第 ${range.replace("-", "–")} 小節）`);
+    void body;
+  }
+})();
+
+// ---- 2026-12-16e：老師自己上傳音樂給家長（傳到節奏感網站的「鼓譜工具音樂上傳」，分享網址自動帶這首音樂）----
+(function initTeacherUpload() {
+  const panel = $("togetherPanel");
+  if (!panel || !mp3El()) return;
+  const ENDPOINT = "https://musicdance.com.tw/wp-json/groove-audio/v1/upload";
+  const CODE_KEY = "grooveUploadCode";
+  const MAX_BYTES = 10 * 1024 * 1024;
+  const box = document.createElement("div");
+  box.id = "upBox";
+  box.className = "noprint";
+  box.innerHTML = `
+    <div class="up-row">
+      <button type="button" id="upBtn">上傳音樂給家長</button>
+      <input id="upFile" type="file" accept=".mp3,audio/mpeg,audio/mp3" hidden />
+      <span id="upName" class="tg-name">要上傳的 MP3：尚未選</span>
+      <button type="button" id="upForget" hidden>忘記這台的上傳碼</button>
+    </div>
+    <div id="upAsk" class="up-ask" hidden>
+      <span id="upAskText"></span>
+      <button type="button" id="upAskYes">上傳</button>
+      <button type="button" id="upAskNo">先不用</button>
+    </div>
+    <div id="upCodeRow" class="up-ask" hidden>
+      <label>老師上傳碼 <input id="upCode" type="password" autocomplete="off" /></label>
+      <button type="button" id="upCodeOk">確定並上傳</button>
+      <button type="button" id="upCodeCancel">取消</button>
+    </div>
+    <progress id="upProgress" max="100" value="0" hidden></progress>
+    <p id="upStatus" class="tg-status">把 MP3 拖進上面的框或按「選 MP3」，匯入後可以按「上傳音樂給家長」；上傳成功後，按「分享」複製的網址就會帶著這首音樂，家長打開就能聽。</p>`;
+  panel.appendChild(box);
+  const up = { file: null, busy: false, askAfter: false };
+  const status = (t) => { $("upStatus").textContent = t; };
+  const isMp3 = (f) => /\.mp3$/i.test(f.name) || /^audio\/(mpeg|mp3)$/i.test(f.type || "");
+  function paintName() {
+    const n = $("upName");
+    n.textContent = up.file ? `要上傳的 MP3：${up.file.name}（${(up.file.size / 1024 / 1024).toFixed(1)} MB）` : "要上傳的 MP3：尚未選";
+    n.classList.toggle("has", !!up.file);
+  }
+  function getCode() { try { return localStorage.getItem(CODE_KEY) || ""; } catch { return ""; } }
+  function setCode(c) { try { if (c) localStorage.setItem(CODE_KEY, c); else localStorage.removeItem(CODE_KEY); } catch { /* private mode */ } $("upForget").hidden = !c; }
+  $("upForget").hidden = !getCode();
+
+  function remember(f, ask) {
+    if (!f) return;
+    up.file = f;
+    paintName();
+    if (!isMp3(f)) {
+      $("upAsk").hidden = true;
+      status("這個音檔不是 mp3，只能在這台電腦聽，不能上傳給家長。請改用 mp3。");
+      return;
+    }
+    // 2026-12-16i：不再跳出另一個「上傳」詢問列，畫面上只留一個「上傳音樂給家長」按鈕。
+    $("upAsk").hidden = true;
+    if (ask) status(`已匯入「${f.name}」。要讓家長打開分享網址就聽到音樂，按「上傳音樂給家長」。`);
+  }
+  // 記住老師最後匯入的音檔（一起匯入區、舊的「整首 MP3 拉入」、拖放）
+  const audioLike = (f) => /^audio\//.test(f.type) || /\.(mp3|m4a|wav|aac|ogg|flac)$/i.test(f.name);
+  ["tgMp3", "mp3File"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", () => { const f = el.files && el.files[0]; if (f) remember(f, true); }, true);
+  });
+  document.addEventListener("drop", (e) => {
+    const files = [...((e.dataTransfer && e.dataTransfer.files) || [])];
+    const f = files.find(audioLike);
+    if (f) remember(f, true);
+  }, true);
+  $("upFile").addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    remember(f, false);
+    if (isMp3(f)) startUpload();
+  });
+
+  $("upBtn").addEventListener("click", () => {
+    if (up.busy) return;
+    $("upAsk").hidden = true;
+    if (!up.file) { status("還沒有 MP3。請先按上面的「選 MP3」或把 MP3 拖進框裡，再按「上傳音樂給家長」。"); return; }
+    startUpload();
+  });
+  $("upAskYes").addEventListener("click", () => { $("upAsk").hidden = true; startUpload(); });
+  $("upAskNo").addEventListener("click", () => { $("upAsk").hidden = true; status("沒有上傳。這首 MP3 只在這台電腦聽得到；之後要給家長聽，按「上傳音樂給家長」。"); });
+  $("upCodeOk").addEventListener("click", () => {
+    const c = $("upCode").value.trim();
+    if (!c) { status("請輸入老師上傳碼。"); return; }
+    setCode(c);
+    $("upCode").value = "";
+    $("upCodeRow").hidden = true;
+    startUpload();
+  });
+  $("upCode").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("upCodeOk").click(); } });
+  $("upCodeCancel").addEventListener("click", () => { $("upCodeRow").hidden = true; status("已取消上傳。"); });
+  $("upForget").addEventListener("click", () => { setCode(""); status("已忘記這台的上傳碼，下次上傳會再請你輸入。"); });
+
+  function startUpload() {
+    if (up.busy) return;
+    const f = up.file;
+    if (!f) { status("還沒有 MP3。請先按上面的「選 MP3」或把 MP3 拖進框裡，再按「上傳音樂給家長」。"); return; }
+    if (!isMp3(f)) { status("只能上傳 mp3 音樂檔。"); return; }
+    if (f.size > MAX_BYTES) { status("這個 mp3 超過 10 MB，不能上傳。請先把 mp3 壓小一點。"); return; }
+    const code = getCode();
+    if (!code) {
+      $("upCodeRow").hidden = false;
+      status("第一次上傳請輸入老師上傳碼，這台之後會記住。");
+      $("upCode").focus();
+      return;
+    }
+    send(f, code);
+  }
+
+  function send(f, code) {
+    up.busy = true;
+    $("upBtn").disabled = true;
+    const prog = $("upProgress");
+    prog.hidden = false; prog.value = 0;
+    status("上傳中… 0%");
+    const fd = new FormData();
+    fd.append("code", code);
+    fd.append("file", f, /\.mp3$/i.test(f.name) ? f.name : `${f.name}.mp3`);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", ENDPOINT);
+    xhr.upload.addEventListener("progress", (e) => {
+      if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); prog.value = p; status(`上傳中… ${p}%`); }
+    });
+    const finish = () => { up.busy = false; $("upBtn").disabled = false; prog.hidden = true; };
+    xhr.addEventListener("load", () => {
+      finish();
+      let j = null;
+      try { j = JSON.parse(xhr.responseText); } catch { j = null; }
+      if (xhr.status === 200 && j && j.ok && j.url) { onUploaded(f, j.url); return; }
+      if (xhr.status === 403) {
+        setCode("");
+        $("upCodeRow").hidden = false;
+        status("上傳碼不對，請重新輸入老師上傳碼。");
+        $("upCode").focus();
+        return;
+      }
+      status((j && j.message) || `上傳失敗（${xhr.status}），請稍後再試。`);
+    });
+    xhr.addEventListener("error", () => { finish(); status("上傳失敗：連不上上傳服務，請檢查網路後再試。"); });
+    xhr.addEventListener("abort", () => { finish(); status("上傳已取消。"); });
+    xhr.send(fd);
+  }
+
+  function onUploaded(f, url) {
+    const a = mp3El();
+    shareAudio.link = url;
+    shareAudio.src = url;
+    if ($("mp3Link")) $("mp3Link").value = url;
+    // 若這首還沒在頁面上播放（例如另外選檔上傳），載入它；已載入的就保留老師標好的第一拍
+    const loadedName = ($("mp3Info").textContent || "");
+    if (!a.src || (loadedName.indexOf(f.name) < 0 && !/^blob:/.test(a.src))) {
+      a.src = URL.createObjectURL(f);
+      mp3.userMarked = false;
+      mp3AutoMark();
+    }
+    shareAudioStatus(`音樂連結：${url}（已上傳）`);
+    status(`上傳成功：「${f.name}」已成為這份譜的音樂。按「分享」複製網址給家長，家長打開就能聽到這首音樂。`);
+    $("upName").classList.add("has");
+  }
+})();
+
+// ---- 2026-12-16f：超過 32 小節時，在一起匯入拖放區裡直接問「要練第幾到第幾小節？」，預設 1–32 先套用，改數字自動套用 ----
+(function initRangeAsk() {
+  const drop = $("togetherDrop");
+  if (!drop || !$("impFrom") || !$("impTo")) return;
+  const MAXM = M.MAX_MEASURES;
+  const box = document.createElement("div");
+  box.id = "rangeAsk";
+  box.className = "noprint";
+  box.hidden = true;
+  box.innerHTML = '<p id="rangeAskQ"></p>'
+    + '<div class="range-ask-row"><label>第 <input id="tgFrom" type="number" inputmode="numeric" min="1" value="1" aria-label="起始小節" /> 小節</label>'
+    + '<span class="range-ask-to">到</span>'
+    + '<label>第 <input id="tgTo" type="number" inputmode="numeric" min="1" value="32" aria-label="結束小節" /> 小節</label></div>'
+    + '<p id="rangeAskInfo" aria-live="polite"></p>';
+  drop.appendChild(box);
+  ["click", "keydown", "mousedown", "touchstart"].forEach((t) => box.addEventListener(t, (e) => e.stopPropagation()));
+  let timer = null;
+  let applied = { from: 1, to: MAXM };
+  const total = () => (imp.song ? imp.song.measures.length : 0);
+  const over = () => total() > MAXM;
+  const info = (t) => { $("rangeAskInfo").textContent = t; };
+
+  function show() {
+    const n = total();
+    $("rangeAskQ").textContent = "這首有 " + n + " 小節，要練第幾到第幾小節？";
+    $("tgFrom").max = n; $("tgTo").max = n;
+    $("tgFrom").value = 1; $("tgTo").value = Math.min(n, MAXM);
+    box.hidden = false;
+    box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash");
+    applyNow(true);
+    setTimeout(() => {
+      box.scrollIntoView({ block: "center", behavior: "smooth" });
+      try { $("tgFrom").focus({ preventScroll: true }); $("tgFrom").select(); } catch { /* ignore */ }
+    }, 80);
+  }
+  function hide() {
+    clearTimeout(timer); timer = null;
+    box.hidden = true;
+    box.classList.remove("flash");
+  }
+  function cleanStatus() {
+    const ii = $("impInfo");
+    if (ii && over() && /請在下面/.test(ii.textContent)) {
+      ii.textContent = imp.name + "（" + (imp.song.format || "") + "）已讀入。這首有 " + total() + " 小節，請在「一起匯入」框裡選要練的小節。";
+    }
+  }
+
+  function applyNow(first) {
+    if (!over()) return;
+    const n = total();
+    let from = Math.round(Number($("tgFrom").value) || 1);
+    let to = Math.round(Number($("tgTo").value) || from);
+    let note = "";
+    from = Math.max(1, Math.min(n, from));
+    if (to < from) { to = from; }
+    to = Math.min(n, to);
+    if (to - from + 1 > MAXM) {
+      // 哪一欄剛改，就以那一欄為準夾住另一欄
+      if (changed === "from") to = from + MAXM - 1;
+      else from = Math.max(1, to - MAXM + 1);
+      to = Math.min(n, to);
+      note = "一次最多 " + MAXM + " 小節，已自動調整成第 " + from + "–" + to + " 小節。";
+    }
+    $("tgFrom").value = from; $("tgTo").value = to;
+    $("impFrom").value = from; $("impTo").value = to;
+    $("impRangeRow").hidden = false;
+    impApplyRange();
+    applied = { from, to };
+    $("impFrom").value = from; $("impTo").value = to;
+    const jump = mp3.songStart != null && from > 1 ? "，MP3 已跳到第 " + from + " 小節開頭" : "";
+    info((first ? "已先套用" : "已套用") + "第 " + from + "–" + to + " 小節" + jump + "。改上面的數字就會自動換段落。" + (note ? " " + note : ""));
+    cleanStatus();
+  }
+  let changed = "to";
+  function schedule(which) {
+    changed = which;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; applyNow(false); }, 600);
+  }
+  $("tgFrom").addEventListener("input", () => schedule("from"));
+  $("tgTo").addEventListener("input", () => schedule("to"));
+  ["tgFrom", "tgTo"].forEach((id) => $(id).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); timer = null; applyNow(false); }
+  }));
+  ["tgFrom", "tgTo"].forEach((id) => $(id).addEventListener("change", () => { clearTimeout(timer); timer = null; changed = id === "tgFrom" ? "from" : "to"; applyNow(false); }));
+
+  // 設定區原本那一行保留並同步：在那邊改了或按了套用，一起匯入框裡的數字跟著更新
+  const syncFromSettings = () => {
+    if (box.hidden) return;
+    setTimeout(() => {
+      $("tgFrom").value = $("impFrom").value;
+      $("tgTo").value = $("impTo").value;
+      applied = { from: Number($("impFrom").value), to: Number($("impTo").value) };
+      info("已套用第 " + applied.from + "–" + applied.to + " 小節。改上面的數字就會自動換段落。");
+    }, 0);
+  };
+  if ($("impApply")) $("impApply").addEventListener("click", syncFromSettings);
+
+  const loaded0 = impLoaded;
+  impLoaded = function () {
+    const r = loaded0.apply(this, arguments);
+    if (over()) { show(); cleanStatus(); } else hide();
+    return r;
+  };
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest('[data-action="clear"]');
+    if (btn) hide();
+  });
 })();

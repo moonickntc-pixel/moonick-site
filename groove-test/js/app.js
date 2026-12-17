@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261216d";
+import * as M from "./model.js?v=20261217j";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216d";
 
 const kit = createKit();
@@ -1725,9 +1725,12 @@ function openLabelMenu(button, event) {
     ],
   };
   const items = menus[inst] || [];
+  // 2026-12-17j：點 Kick 名字的腳部選單分成「這個小節」和「全部小節」兩組，全部小節的做法和原本腳部鈕的「腳部一鍵（全部小節）」相同。
   const feet = inst === "kick"
     ? `<div class="group-label">腳部（這個小節）</div>` +
-      M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="measure" data-m="${measure}">${label}</button>`).join("")
+      M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="measure" data-m="${measure}">${label}</button>`).join("") +
+      `<div class="group-label">腳部（全部小節）</div>` +
+      M.FOOT_FILLS.map(([id, label]) => `<button type="button" data-action="feet-fill" data-mode="${id}" data-scope="all">${label}</button>`).join("")
     : "";
   const html =
     items.map(([id, label]) => `<button type="button" data-action="batch" data-inst="${inst}" data-m="${measure}" data-value="${id}">${label}</button>`).join("") +
@@ -1943,7 +1946,7 @@ function openHelp(which) {
       <li><b>Right-click</b> the <b>Hi-hat</b> name (long-press on a phone) for a fill menu: pick a cymbal-row sound (Hi-hat, Ride, Ride Bell, Crash, Cow Bell, Stacker, and the other voices in the cell menu) and a pattern (4ths, 8ths, 16ths, downbeats, upbeats, all on, clear), or a one-tap combo such as Ride on the beat and Bell on the &amp;s, for this bar or every bar. Pattern fills keep notes that are not in the pattern; only Clear wipes the row.</li>
       <li><b>Beat numbers</b> above the grid (1, 2, 3, 4) open a small menu to set just that beat to 8ths, 16ths, 8th triplets (3連音), sextuplets (6連音), or 32nds (8連音). Other beats keep the global grid. 還原 puts that beat back. Changing the left-hand global grid (1/8, 1/16, triplets, MIX) clears all per-beat settings. Undo restores them.</li>
       <li><b>混合 12</b> is 12 dots per beat, so 16ths and 8th triplets can share a bar. <b>Double shuffle</b>（左邊按鈕，或 Hi-hat 選單）一鍵把 Hi-hat 填成每拍 6 等分的 1、3、4、6 點。需要 6 連音、8 連音時，點每一拍上方的數字設定那一拍即可。</li>
-      <li><b>腳部</b>（下方按鈕或 Kick 名字）一鍵：大鼓正拍、踩 Hi-hat 正拍、反拍、八分音符；大鼓和踩 Hi-hat 在同一格會一起保留。</li>
+      <li><b>腳部</b>（點 Kick 名字，可選套用到這個小節或全部小節）一鍵：大鼓正拍、踩 Hi-hat 正拍、反拍、八分音符；大鼓和踩 Hi-hat 在同一格會一起保留。</li>
       <li><b>歌詞</b>可以打在每一格上方，也會出現在五線譜上，並跟著分享連結走。按「貼整句歌詞」可一次貼上整句或整段：預設一個中文字對一下大鼓，空格和標點會略過，英文單字算一個，跨小節自動往下填。也可改對小鼓或每個格子。對齊後若要改回來，按「復原」。</li>
       <li><b>Stickings</b> can be Off, Right, Left, R/L, or Count. Count prints the syllable (1 e &amp; a). The measure menu also offers paradiddle, double paradiddle, and paradiddle-diddle when those patterns fit the grid.</li>
       <li><b>Metronome</b> options: solo, count-in, auto speed up, and an offset click that moves the strong beat to the e, &amp;, or a, or rotates each loop.</li>
@@ -2286,7 +2289,7 @@ function handleAction(el, event) {
     const next = M.cloneGroove(state.groove);
     next.split = !next.split;
     commit(next);
-    toast(next.split ? "手上腳下：同一組五線譜，手的符桿朝上、腳的符桿朝下" : "譜面回到原本寫法", 1800);
+    toast(next.split ? "上下分行：手朝上、腳朝下" : "沒按上下分行：符桿全部朝上", 1800);
   } else if (action === "toggle-break") {
     const at = Number(el.dataset.m);
     const turnedOn = !M.hasBreakAfter(state.groove, at);

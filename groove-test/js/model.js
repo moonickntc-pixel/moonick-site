@@ -1854,20 +1854,10 @@ export function toAbc(g, { systems = null } = {}) {
   const group = groupSize(g.division, g.top, g.bottom);
   if (g.split) return toAbcSplit(g, lines, npm, unit, group, systems);
   if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm, systems);
-  const handsUsed = voiceHasNotes(g, "hands");
-  const feetUsed = voiceHasNotes(g, "feet");
+  // 2026-12-17j 第14條：沒按「上下分行」時，手和腳合成一個聲部，符桿全部朝上；
+  // 同一時間點的音共用一根符桿疊成和弦，休止符照單一聲部規則畫（空格補休止符、拍內合併）。
   const ctx = { hasHands: true, hasFeet: true };
-  const voices = [];
-  if (handsUsed || feetUsed) {
-    // GP 式單行雙聲部：手符桿朝上、腳朝下，同一行五線譜
-    lines.push("%%score (1 2)");
-    voices.push({ id: "1", stem: "up", voice: "hands" });
-    voices.push({ id: "2", stem: "down", voice: "feet" });
-  } else if (feetUsed) {
-    voices.push({ id: "1", stem: "down", voice: "feet" });
-  } else {
-    voices.push({ id: "1", stem: "up", voice: "hands" });
-  }
+  const voices = [{ id: "1", stem: "up", voice: "all" }];
   const barsOf = (v) => {
     const measures = [];
     for (let m = 0; m < g.measures; m++) {

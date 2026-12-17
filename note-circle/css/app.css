@@ -414,3 +414,11 @@ html.practice-on #pianoKb,html.freejam-on #pianoKb{display:none}
   @media(max-width:899px){html.has-inv #circleWrap{width:min(100%,calc(100svh - 330px),520px)}}
 }
 @media(min-width:900px){html:not(.practice-on):not(.freejam-on) #circleWrap{width:min(100%,calc(100vh - 470px),720px)}}
+
+/* 2026-12-17 第19條：沒選調時，圓上的和弦根音用特殊顏色（慕尼克灰金系的金色；節奏感用自己的綠色），和三音、五音的藍框區分。
+   選了調時，圓上已經用調內音顏色和級數顯示，根音維持原本較粗的藍框。 */
+html[data-school="moonick"]{--chord-root:#b7804c}
+html[data-school="rhythm"]{--chord-root:#2f6b4a}
+html:not(.has-key) #circle .note.chord-root circle.body{stroke:var(--chord-root);stroke-width:12}
+html:not(.has-key) .sw-chord-root{background:transparent;border:5px solid var(--chord-root)}
+html.has-key .legend-root-nokey{display:none}

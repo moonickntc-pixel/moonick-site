@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261217j";
+import * as M from "./model.js?v=20261217L1";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216d";
 
 const kit = createKit();
@@ -765,6 +765,8 @@ function renderNotation() {
   enlargeNoteheads();
   if (!state.abcDirty) paintRockschoolMarks(sourceGroove());
   shrinkShortLastLine();
+  spreadSystemsForLabels();
+  document.querySelectorAll("#sheet svg").forEach((svg) => placeWrappedBarLabels(svg));
   requestAnimationFrame(fitWritingArea);
   scheduleBarNow();
 }
@@ -894,6 +896,86 @@ function labelBarNumbers(svg) {
     rect.setAttribute("rx", "7");
     rect.setAttribute("fill", "#ffe08a");
     t.parentNode.insertBefore(rect, t);
+  });
+}
+
+
+// 2026-12-17L：換行後那一行開頭的「第N小節」原本被往上移 30，會蓋到上一行左邊的譜號或拍號。
+// 改成放在自己這一行譜號的右邊、譜線上方；如果上一行的音符或歌詞擋到，就往右移到空的地方。
+// 2026-12-17L：上下兩行之間原本空間不夠放「第N小節」標籤，換行後的標籤會被往上擠到上一行左邊，蓋住譜號或拍號。
+// 先把第二行以後整行往下移，空出放標籤的高度，再把換行處的標籤放到自己這一行譜號右邊、譜線上方。
+function spreadSystemsForLabels() {
+  for (const svg of document.querySelectorAll("#sheet svg")) {
+    const wrappers = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
+    if (wrappers.length < 2) continue;
+    const extra = 16;
+    wrappers.forEach((w, i) => {
+      if (i === 0) return;
+      const prev = w.getAttribute("transform") || "";
+      w.setAttribute("transform", ("translate(0 " + extra * i + ") " + prev).trim());
+    });
+    const add = extra * (wrappers.length - 1);
+    const vb = svg.viewBox && svg.viewBox.baseVal;
+    if (vb && vb.height) {
+      svg.setAttribute("viewBox", vb.x + " " + vb.y + " " + vb.width + " " + (vb.height + add));
+      const wpx = parseFloat(svg.getAttribute("width")) || 0;
+      const hpx = parseFloat(svg.getAttribute("height")) || 0;
+      if (wpx && hpx) {
+        const nh = hpx * (vb.height + add) / vb.height;
+        svg.setAttribute("height", String(nh));
+        svg.style.height = nh + "px";
+        svg.style.aspectRatio = vb.width + " / " + (vb.height + add);
+      }
+    }
+  }
+}
+
+function placeWrappedBarLabels(svg) {
+  const hit = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  svg.querySelectorAll("text.abcjs-bar-number").forEach((t) => {
+    const parent = t.parentNode;
+    if (!parent || !parent.classList || !parent.classList.contains("abcjs-clef")) return;
+    const wrapper = parent.closest("g.abcjs-staff-wrapper");
+    if (!wrapper) return;
+    const all = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
+    if (all.indexOf(wrapper) <= 0) return;
+    const staff = wrapper.querySelector(".abcjs-staff");
+    if (!staff) return;
+    const sb = (() => { const b = staff.getBBox(); const m = svg.getScreenCTM().inverse().multiply(staff.getScreenCTM()); const q1 = svg.createSVGPoint(); q1.x = b.x; q1.y = b.y; const q2 = svg.createSVGPoint(); q2.x = b.x + b.width; q2.y = b.y + b.height; const a = q1.matrixTransform(m), c = q2.matrixTransform(m); return { x: Math.min(a.x, c.x), y: Math.min(a.y, c.y), width: Math.abs(c.x - a.x), height: Math.abs(c.y - a.y) }; })();
+    const clefPaths = [...parent.children].filter((c) => c.tagName.toLowerCase() === "path");
+    if (!clefPaths.length) return;
+    const rect = t.previousElementSibling && t.previousElementSibling.classList.contains("bar-label-bg") ? t.previousElementSibling : null;
+    let tb; try { const b = t.getBBox(); const m = svg.getScreenCTM().inverse().multiply(t.getScreenCTM()); const q1 = svg.createSVGPoint(); q1.x = b.x; q1.y = b.y; const q2 = svg.createSVGPoint(); q2.x = b.x + b.width; q2.y = b.y + b.height; const a = q1.matrixTransform(m), c = q2.matrixTransform(m); tb = { x: Math.min(a.x, c.x), y: Math.min(a.y, c.y), width: Math.abs(c.x - a.x), height: Math.abs(c.y - a.y) }; } catch (e) { return; }
+    const h = tb.height;
+    const obstacles = [];
+    svg.querySelectorAll(".abcjs-note, .abcjs-rest, text, .abcjs-clef path, .abcjs-time-signature, .bar-label-bg").forEach((el) => {
+      if (el === t || el === rect || parent.contains(el)) return;
+      let b; try { b = el.getBBox(); } catch (e) { return; }
+      if (b.width || b.height) { const m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM());
+        const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([px, py]) => { const q = svg.createSVGPoint(); q.x = px; q.y = py; return q.matrixTransform(m); });
+        const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+        obstacles.push({ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }); }
+    });
+    const clefRight = Math.max(...clefPaths.map((c) => { try { const b = c.getBBox(); return b.x + b.width; } catch (e) { return 0; } }));
+    let x = clefRight + 5;
+    const y = sb.y - 3 - h;
+    let best = x, bestScore = Infinity;
+    for (let k = 0; k < 60; k++) {
+      const box = { x: x - 4, y: y - 1, width: tb.width + 8, height: h + 2 };
+      const score = obstacles.filter((o) => hit(box, o)).length;
+      if (score === 0) { best = x; bestScore = 0; break; }
+      if (score < bestScore) { bestScore = score; best = x; }
+      x += 5;
+    }
+    x = best;
+    const dx = x - tb.x;
+    const dy = y - tb.y;
+    t.setAttribute("x", String((parseFloat(t.getAttribute("x")) || 0) + dx));
+    t.setAttribute("y", String((parseFloat(t.getAttribute("y")) || 0) + dy));
+    if (rect) {
+      rect.setAttribute("x", String(parseFloat(rect.getAttribute("x")) + dx));
+      rect.setAttribute("y", String(parseFloat(rect.getAttribute("y")) + dy));
+    }
   });
 }
 
@@ -1142,12 +1224,25 @@ function shrinkShortLastLine() {
     if (span <= 0) continue;
     const s = (targetRight - last.left) / span;
     if (!(s > 0 && s < 0.999)) continue;
-    const x0 = last.left;
+    // 2026-12-17L：壓短時左邊的譜號（和拍號）不動，壓縮的起點改成譜號右邊再留一段空間，
+    // 這樣第一個記號不會被往左拉進譜號裡。
+    let prefixRight = last.left;
+    last.w.querySelectorAll('.abcjs-clef, .abcjs-time-signature').forEach((el) => {
+      for (const ch of [...el.children]) {
+        if (ch.classList && (ch.classList.contains('bar-label-bg') || ch.classList.contains('abcjs-bar-number'))) continue;
+        let b; try { b = ch.getBBox(); } catch (e) { continue; }
+        if (b.width) prefixRight = Math.max(prefixRight, b.x + b.width);
+      }
+    });
+    const x0 = Math.max(last.left, prefixRight + 6);
+    if (!(last.right - x0 > 0) || !(targetRight - x0 > 0)) continue;
+    const s2 = (targetRight - x0) / (last.right - x0);
+    if (!(s2 > 0)) continue;
     const isGlyph = (el) => {
       const c = el.getAttribute('class') || '';
       return el.tagName === 'text' || /abcjs-notehead|abcjs-rest|abcjs-accidental|abcjs-dots|abcjs-decoration|abcjs-grace|rs-mark|abcjs-chord|abcjs-annotation|abcjs-triplet|abcjs-clef|abcjs-time-signature|abcjs-tempo|abcjs-bar-number/.test(c);
     };
-    const mapX = (x) => x0 + (x - x0) * s;
+    const mapX = (x) => (x <= x0 ? x : x0 + (x - x0) * s2);
     const walk = (el) => {
       for (const ch of [...el.children]) {
         const tag = ch.tagName.toLowerCase();
@@ -1176,13 +1271,21 @@ function shrinkShortLastLine() {
       }
     };
     const shortenStaff = (el) => {
+      // 譜線左端不動，只把右端往左縮。
       const d = el.getAttribute('d');
       if (d) {
-        // path like M x y L x2 y ...; scale all x coords
-        const nd = d.replace(/(-?\d*\.?\d+(?:e-?\d+)?)([ ,]+-?\d*\.?\d+(?:e-?\d+)?)/g, (mm, x, rest) => `${mapX(parseFloat(x))}${rest}`);
-        el.setAttribute('d', nd); return;
+        const pairs = [...d.matchAll(/(-?\d*\.?\d+(?:e-?\d+)?)([ ,]+-?\d*\.?\d+(?:e-?\d+)?)/g)];
+        if (pairs.length >= 2) {
+          const right = Math.max(...pairs.map((pp) => parseFloat(pp[1])));
+          const nd = d.replace(/(-?\d*\.?\d+(?:e-?\d+)?)([ ,]+-?\d*\.?\d+(?:e-?\d+)?)/g, (mm, x, rest) => String(Math.abs(parseFloat(x) - right) < 0.01 ? mapX(parseFloat(x)) : parseFloat(x)) + rest);
+          el.setAttribute('d', nd);
+        }
+        return;
       }
-      if (el.hasAttribute('x1')) { el.setAttribute('x1', mapX(parseFloat(el.getAttribute('x1')))); el.setAttribute('x2', mapX(parseFloat(el.getAttribute('x2')))); }
+      if (el.hasAttribute('x1')) {
+        const a = parseFloat(el.getAttribute('x1')), b = parseFloat(el.getAttribute('x2'));
+        if (a >= b) el.setAttribute('x2', String(mapX(b))); else el.setAttribute('x1', String(mapX(a)));
+      }
     };
     const scalePathX = (el) => {
       const tag = el.tagName.toLowerCase();

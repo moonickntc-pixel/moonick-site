@@ -99,13 +99,40 @@
     return { start: start, span: span };
   }
 
+  // 2026-12-17 第18條：鍵盤上不再寫和弦的「第幾音」（1、3、5），改寫這個音在所選調裡的首調級數（阿拉伯數字）。
+  // 例：C 調的 F 和弦，F、A、C 寫 4、6、1。
+  // 非調內音：用音名的字母決定是第幾級，比該級低半音加 b、高半音加 #（和圓心和弦級數的寫法一致，例如 b7、#4）。
+  // 沒選調：不知道以哪個調算級數，先只顯示音名、不寫數字（待老師決定）。
+  var KD_LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
+  var KD_LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function keyDegreeLabel(name, pc) {
+    var kn = keyName();
+    var tl = KD_LETTERS.indexOf(kn[0]);
+    var li = KD_LETTERS.indexOf(String(name || "")[0]);
+    if (tl < 0 || li < 0) return "";
+    var deg = (li - tl + 7) % 7;
+    var acc = String(name).slice(1).replace(/\u266f/g, "#").replace(/\u266d/g, "b");
+    var noteAcc = 0, keyAcc = 0;
+    for (var i = 0; i < acc.length; i++) noteAcc += acc[i] === "#" ? 1 : acc[i] === "b" ? -1 : 0;
+    var ks = kn.slice(1);
+    for (var j = 0; j < ks.length; j++) keyAcc += ks[j] === "#" ? 1 : ks[j] === "b" ? -1 : 0;
+    var expect = (KD_LETTER_PC[KD_LETTERS[li]] + noteAcc + 12) % 12;
+    var scalePc = (((KD_LETTER_PC[kn[0]] + keyAcc) + [0, 2, 4, 5, 7, 9, 11][deg]) % 12 + 12) % 12;
+    var diff = ((pc - scalePc) % 12 + 18) % 12 - 6;
+    // 以實際音高和該級調內音比較，避免音名寫法不同造成誤判
+    if (expect !== pc) diff = ((pc - scalePc) % 12 + 18) % 12 - 6;
+    var pre = diff === 0 ? "" : diff > 0 ? new Array(diff + 1).join("#") : new Array(-diff + 1).join("b");
+    return pre + (deg + 1);
+  }
+
   function chordItems(info) {
     var midis = nc.chordDispMidis(info.root, info.id, browseInv());
     return midis.map(function (m) {
       var pc = ((m % 12) + 12) % 12;
       for (var i = 0; i < info.iv.length; i++) {
         if ((info.root + info.iv[i]) % 12 === pc) {
-          return { midi: m, role: roleOf(info.iv[i], info.id), label: ivLabel(info.iv[i], info.id), name: info.tones[i] };
+          var lab = st().key >= 0 ? keyDegreeLabel(info.tones[i], pc) : "";
+          return { midi: m, role: roleOf(info.iv[i], info.id), label: lab, name: info.tones[i] };
         }
       }
       return { midi: m, role: "ext", label: "", name: "" };
@@ -173,9 +200,11 @@
       legend.innerHTML = '<span class="pk-tip">選調或選和弦，琴鍵會亮起；點琴鍵可以發聲。</span>';
       return;
     }
+    var tip = "點琴鍵可發聲";
+    if (mm.kind === "chord") tip = st().key >= 0 ? "琴鍵上的數字是這個音在所選調裡的級數；點琴鍵可發聲" : "還沒選調，琴鍵先只顯示音名；選調後會顯示級數";
     legend.innerHTML = items.map(function (it) {
       return '<span class="pk-chip"><i class="pk-sw r-' + it[0] + '"></i>' + it[1] + "</span>";
-    }).join("") + '<span class="pk-tip">點琴鍵可發聲</span>';
+    }).join("") + '<span class="pk-tip">' + tip + "</span>";
   }
 
   function tap(el) {

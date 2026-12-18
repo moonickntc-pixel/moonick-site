@@ -767,6 +767,7 @@ function renderNotation() {
   shrinkShortLastLine();
   spreadSystemsForLabels();
   document.querySelectorAll("#sheet svg").forEach((svg) => placeWrappedBarLabels(svg));
+  alignStickingsBelow(); // 2026-12-19：手法 R／L 回到同一排並對齊音符正下方
   pcUpdate(); // 2026-12-18M 第21條：重畫譜面後游標也要重畫
   requestAnimationFrame(fitWritingArea);
   scheduleBarNow();
@@ -926,6 +927,86 @@ function spreadSystemsForLabels() {
         svg.setAttribute("height", String(nh));
         svg.style.height = nh + "px";
         svg.style.aspectRatio = vb.width + " / " + (vb.height + add);
+      }
+    }
+  }
+}
+
+// 2026-12-19 手法標記修正：abcjs 遇到下面的註記（手法 R／L）左右太近時，會把後面那個往下挪到第二排，
+// 密集的三十二分音符、六連音底下就變成上下兩排、和音符錯開。abcjs 的註記又是靠左對齊放的，字越大越偏右。
+// 這裡在譜面畫好後，把每一行譜下方的手法字全部放回同一排（用該行最上面那一排的高度），
+// 並把每個字置中對齊在它所屬音符（或休止符）的正下方；同一排相鄰兩個字還是會碰到時，只把碰到的那幾個字縮小，
+// 最小縮到原本的 55%。譜上方的歌詞不動。
+function svgBoxOf(svg, el) {
+  const b = el.getBBox();
+  const m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM());
+  const q = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(m); };
+  const pts = [q(b.x, b.y), q(b.x + b.width, b.y), q(b.x, b.y + b.height), q(b.x + b.width, b.y + b.height)];
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+function alignStickingsBelow() {
+  for (const svg of document.querySelectorAll("#sheet svg")) {
+    if (!svg.getScreenCTM || !svg.getScreenCTM()) continue;
+    const wrappers = [...svg.querySelectorAll("g.abcjs-staff-wrapper")];
+    const groups = wrappers.length ? wrappers : [svg];
+    for (const wrap of groups) {
+      const staff = wrap.querySelector(".abcjs-staff");
+      let staffMid = null;
+      try { if (staff) { const sb = svgBoxOf(svg, staff); staffMid = sb.y + sb.h / 2; } } catch (e) { staffMid = null; }
+      const items = [];
+      for (const t of wrap.querySelectorAll("text.abcjs-annotation")) {
+        const owner = t.parentNode;
+        if (!owner) continue;
+        let tb;
+        try { tb = svgBoxOf(svg, t); } catch (e) { continue; }
+        if (!tb.w && !tb.h) continue;
+        const cy = tb.y + tb.h / 2;
+        if (staffMid !== null ? cy < staffMid : false) continue; // 譜上方的歌詞不處理
+        const heads = [...owner.querySelectorAll(".abcjs-notehead")];
+        if (!heads.length) continue;
+        let l = Infinity, r = -Infinity;
+        for (const h of heads) {
+          try { const hb = svgBoxOf(svg, h); l = Math.min(l, hb.x); r = Math.max(r, hb.x + hb.w); } catch (e) { /* skip */ }
+        }
+        if (!Number.isFinite(l)) continue;
+        items.push({ t, y: parseFloat(t.getAttribute("y")) || 0, cx: (l + r) / 2, size: parseFloat(t.getAttribute("font-size")) || 16 });
+      }
+      if (!items.length) continue;
+      const baseY = Math.min(...items.map((it) => it.y));
+      for (const it of items) {
+        it.t.setAttribute("y", String(baseY));
+        it.t.setAttribute("text-anchor", "middle");
+        it.t.setAttribute("x", it.cx.toFixed(2));
+        it.t.querySelectorAll("tspan").forEach((sp) => sp.setAttribute("x", it.cx.toFixed(2)));
+        it.t.setAttribute("data-stick-aligned", "1");
+      }
+      // 同一排相鄰字若會碰到，縮小碰到的字
+      items.sort((a, b) => a.cx - b.cx);
+      const gap = 1.5;
+      for (let pass = 0; pass < 4; pass++) {
+        let changed = false;
+        const boxes = items.map((it) => { try { return svgBoxOf(svg, it.t); } catch (e) { return null; } });
+        for (let i = 1; i < items.length; i++) {
+          const a = boxes[i - 1], b = boxes[i];
+          if (!a || !b) continue;
+          const overlap = a.x + a.w + gap - b.x;
+          if (overlap <= 0.05) continue;
+          for (const k of [i - 1, i]) {
+            const it = items[k];
+            const bk = boxes[k];
+            const cur = parseFloat(it.t.getAttribute("font-size")) || it.size;
+            const minSize = it.size * 0.55;
+            const want = Math.max(minSize, cur * Math.max(0.5, (bk.w - overlap) / bk.w));
+            if (want < cur - 0.01) {
+              it.t.setAttribute("font-size", want.toFixed(2));
+              changed = true;
+            }
+          }
+          boxes[i - 1] = (() => { try { return svgBoxOf(svg, items[i - 1].t); } catch (e) { return null; } })();
+          boxes[i] = (() => { try { return svgBoxOf(svg, items[i].t); } catch (e) { return null; } })();
+        }
+        if (!changed) break;
       }
     }
   }

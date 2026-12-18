@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261217L2";
+import * as M from "./model.js?v=20261218N2";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216d";
 
 const kit = createKit();
@@ -767,6 +767,7 @@ function renderNotation() {
   shrinkShortLastLine();
   spreadSystemsForLabels();
   document.querySelectorAll("#sheet svg").forEach((svg) => placeWrappedBarLabels(svg));
+  pcUpdate(); // 2026-12-18M 第21條：重畫譜面後游標也要重畫
   requestAnimationFrame(fitWritingArea);
   scheduleBarNow();
 }
@@ -1515,6 +1516,153 @@ async function chooseKit(id) {
   paintChrome();
 }
 
+// ---- 2026-12-18M 第21條：播放時五線譜上的游標線 ----
+// 播放中在五線譜上畫一條直線，對準目前拍點的音符（或休止符），跟著拍點一格一格移動。
+// 位置從畫好的譜面讀：abcjs 每個音符／休止符都有小節編號（abcjs-mm）和長度（abcjs-d），
+// 依長度累加算出每個音在小節裡的時間，再和播放的格子時間對上。停止時游標消失；下方格子原本的淺綠標記保留。
+let playCursor = { playing: false, slot: -1 };
+function pcClear() {
+  document.querySelectorAll("#sheet .play-cursor").forEach((el) => el.remove());
+}
+function pcDur(el) {
+  const m = /(?:^|\s)abcjs-d(\d+(?:-\d+)?)(?:\s|$)/.exec(el.getAttribute("class") || "");
+  if (!m) return null;
+  return Number(m[1].replace("-", "."));
+}
+function pcBox(svg, el) {
+  // 元素在 svg 座標裡的範圍（含自己與上層的位移、縮放）
+  try {
+    const b = el.getBBox();
+    const m = svg.getScreenCTM().inverse().multiply(el.getScreenCTM());
+    const pt = (x, y) => { const q = svg.createSVGPoint(); q.x = x; q.y = y; return q.matrixTransform(m); };
+    const a = pt(b.x, b.y), c = pt(b.x + b.width, b.y + b.height);
+    return { x: Math.min(a.x, c.x), y: Math.min(a.y, c.y), w: Math.abs(c.x - a.x), h: Math.abs(c.y - a.y) };
+  } catch (e) { return null; }
+}
+function pcSlotWhole(g, slot) {
+  // 這一格從第幾小節開頭算起的時間（以全音符為 1），不含搖擺，和譜面寫法一致
+  const tpb = M.storedTicksPerBeat(g);
+  const npm = tpb * g.top;
+  const measure = Math.floor(slot / npm);
+  const local = slot - measure * npm;
+  const beatDur = 4 / g.bottom;
+  const q = (local / tpb) * beatDur;
+  return { measure, whole: q / 4 };
+}
+function pcUpdate() {
+  pcClear();
+  if (!playCursor.playing || playCursor.slot < 0 || state.abcDirty) return;
+  const heard = sourceGroove();
+  const sameGrid = heard.division === state.groove.division && heard.hh.length === state.groove.hh.length;
+  if (!sameGrid) return;
+  const { measure, whole } = pcSlotWhole(heard, playCursor.slot);
+  const barWhole = heard.top / heard.bottom;
+  for (const svg of document.querySelectorAll("#sheet svg")) {
+    const els = [...svg.querySelectorAll("g.abcjs-note, g.abcjs-rest")].filter((e) => {
+      const m = /abcjs-mm(\d+)/.exec(e.getAttribute("class") || "");
+      return m && Number(m[1]) === measure && !e.classList.contains("abcjs-grace");
+    });
+    if (!els.length) continue;
+    const voices = new Map();
+    for (const e of els) {
+      const v = ((e.getAttribute("class") || "").match(/abcjs-v(\d+)/) || [0, "0"])[1];
+      if (!voices.has(v)) voices.set(v, []);
+      voices.get(v).push(e);
+    }
+    // 上下分行時，沒有音的那個聲部會畫一個整小節休止符；另一聲部有內容就不算它。
+    let lists = [...voices.values()];
+    if (lists.length > 1) {
+      const real = lists.filter((l) => !(l.length === 1 && (pcDur(l[0]) || 0) >= barWhole - 1e-6 && l[0].classList.contains("abcjs-rest")));
+      if (real.length) lists = real;
+    }
+    const events = [];
+    for (const l of lists) {
+      let t = 0;
+      for (const e of l) {
+        const d = pcDur(e);
+        if (d == null) continue;
+        const head = e.querySelector(".abcjs-notehead, .abcjs-rest") || e;
+        const bx = pcBox(svg, head);
+        if (bx) events.push({ t, x: bx.x + bx.w / 2, rest: e.classList.contains("abcjs-rest"), el: e });
+        t += d;
+      }
+    }
+    if (!events.length) continue;
+    // 目前時間點：取開始時間不晚於它的最後一個音；同一時間有手和腳時，優先對準音符而不是休止符。
+    let bestT = -1;
+    for (const ev of events) if (ev.t <= whole + 1e-4 && ev.t > bestT) bestT = ev.t;
+    if (bestT < 0) bestT = Math.min(...events.map((ev) => ev.t));
+    const same = events.filter((ev) => Math.abs(ev.t - bestT) < 1e-4);
+    const pick = same.find((ev) => !ev.rest) || same[0];
+    const wrap = pick.el.closest("g.abcjs-staff-wrapper");
+    const staves = wrap ? [...wrap.querySelectorAll(".abcjs-staff")] : [];
+    let top = Infinity, bot = -Infinity;
+    for (const s of staves) { const b = pcBox(svg, s); if (b) { top = Math.min(top, b.y); bot = Math.max(bot, b.y + b.h); } }
+    if (!Number.isFinite(top)) { const b = pcBox(svg, pick.el); if (!b) continue; top = b.y; bot = b.y + b.h; }
+    const h = bot - top;
+    // 2026-12-18N 第22條：游標改成和下方格子目前欄一樣的淺綠色長方形直條（#bdebdd），半透明、放在音符下面。
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    line.setAttribute("class", "play-cursor");
+    const nowCol = document.querySelector(".col.now");
+    const colPx = nowCol ? nowCol.getBoundingClientRect().width : 0;
+    const svgScale = Math.abs(svg.getScreenCTM() ? svg.getScreenCTM().a : 1) || 1;
+    let barW = colPx > 0 ? colPx / svgScale : h * 0.55;
+    barW = Math.max(h * 0.35, Math.min(barW, h * 0.9));
+    // 2026-12-18O 第23條：音符很密、第 22 條的直條會明顯蓋到旁邊音符時，把直條變窄，只框住目前這個音。
+    // 看同一譜行左右最近的相鄰音符（含休止符、相鄰小節；上下分行時腳聲部的整小節休止符不算）；直條若蓋到相鄰符頭，
+    // 而且相鄰音距離不到目前符頭寬度的 1.5 倍，就縮到剛好不碰相鄰符頭。
+    // 其餘情況（音符疏、或只擦到旁邊符頭邊緣）寬度和第 22 條完全一樣。直條最窄不小於目前符頭寬度，不會縮成細線。
+    {
+      const lineRoot = pick.el.closest("g.abcjs-staff-wrapper") || svg;
+      const spots = [];
+      for (const e of lineRoot.querySelectorAll("g.abcjs-note, g.abcjs-rest")) {
+        if (e.classList.contains("abcjs-grace")) continue;
+        // 上下分行時，腳的聲部沒有音會畫一個整小節休止符，放在小節中間偏上，不算左右相鄰的音。
+        if (e.classList.contains("abcjs-rest") && /(?:^|\s)abcjs-d1(?:\s|$)/.test(e.getAttribute("class") || "")) continue;
+        const hd = e.querySelector(".abcjs-notehead, .abcjs-rest") || e;
+        const bx = pcBox(svg, hd);
+        if (!bx || !(bx.w > 0)) continue;
+        spots.push({ x: bx.x + bx.w / 2, l: bx.x, r: bx.x + bx.w });
+      }
+      let leftN = null, rightN = null;
+      for (const sp of spots) {
+        if (Math.abs(sp.x - pick.x) <= 0.8) continue;
+        if (sp.x < pick.x) { if (!leftN || sp.x > leftN.x) leftN = sp; }
+        else if (!rightN || sp.x < rightN.x) rightN = sp;
+      }
+      const curHd = pick.el.querySelector(".abcjs-notehead, .abcjs-rest") || pick.el;
+      const cb = pcBox(svg, curHd);
+      const headW = cb && cb.w > 0 ? cb.w : h * 0.25;
+      let cover = 0, near = Infinity, clear = Infinity, gap = Infinity;
+      if (leftN) {
+        cover = Math.max(cover, pick.x - barW / 2 < leftN.r ? leftN.r - (pick.x - barW / 2) : 0);
+        clear = Math.min(clear, 2 * (pick.x - leftN.r));
+        gap = Math.min(gap, pick.x - leftN.x);
+      }
+      if (rightN) {
+        cover = Math.max(cover, pick.x + barW / 2 > rightN.l ? (pick.x + barW / 2) - rightN.l : 0);
+        clear = Math.min(clear, 2 * (rightN.l - pick.x));
+        gap = Math.min(gap, rightN.x - pick.x);
+      }
+      if (Number.isFinite(clear) && cover > Math.max(0.15, headW * 0.02) && gap < headW * 1.5) {
+        barW = Math.min(barW, Math.max(clear - 0.6, headW * 1.05));
+      }
+    }
+    line.setAttribute("x", (pick.x - barW / 2).toFixed(2));
+    line.setAttribute("width", barW.toFixed(2));
+    line.setAttribute("y", (top - h * 0.45).toFixed(2));
+    line.setAttribute("height", (h * 1.9).toFixed(2));
+    line.setAttribute("rx", (barW * 0.15).toFixed(2));
+    line.setAttribute("pointer-events", "none");
+    line.setAttribute("fill", "#bdebdd");
+    line.setAttribute("fill-opacity", "0.75");
+    // 放在譜線之後、音符之前，音符和手法字會畫在直條上面。
+    const anchor = svg.querySelector("g.abcjs-note, g.abcjs-rest");
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(line, anchor);
+    else svg.appendChild(line);
+    line.dataset.measure = String(measure + 1);
+  }
+}
 transport.onFrame(({ playing, slot }) => {
   paintPlayButton(playing);
   document.querySelectorAll(".col.now").forEach((el) => el.classList.remove("now"));
@@ -1535,6 +1683,8 @@ transport.onFrame(({ playing, slot }) => {
       }
     }
   }
+  playCursor = { playing, slot };
+  pcUpdate();
 });
 
 async function preview(inst, value) {

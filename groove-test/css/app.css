@@ -1600,3 +1600,114 @@ html[data-school] .menu .chip-row button.on {
     display: none !important;
   }
 }
+
+
+/* 2026-12-21R4：五線譜游標自由框選（淡色文字選取標示，無外框、無橫線） */
+#sheet svg.staff-edit-mode {
+  user-select: none;
+  -webkit-user-select: none;
+}
+#sheet svg.staff-edit-mode .loop-bar-hit {
+  cursor: text;
+  touch-action: none;
+}
+#sheet svg .staff-sel-highlight {
+  fill: rgba(37, 99, 235, 0.17);
+  stroke: none;
+  pointer-events: none;
+}
+#sheet svg .staff-sel-edge {
+  stroke: #2563eb;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+#sheet svg .staff-sel-edge.end {
+  stroke: rgba(37, 99, 235, 0.65);
+  stroke-width: 1.4;
+}
+.staff-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #f8fafc;
+  flex-shrink: 0;
+}
+.staff-mode-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  min-height: 24px;
+  cursor: pointer;
+  touch-action: manipulation;
+  line-height: 1.2;
+}
+.staff-mode-btn + .staff-mode-btn {
+  border-left: 1px solid #cbd5e1;
+}
+.staff-mode-btn.on {
+  background: #2563eb;
+  color: #ffffff;
+}
+.staff-sel-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 800;
+}
+.staff-act-btn {
+  appearance: none;
+  border: 1px solid #93c5fd;
+  background: #ffffff;
+  color: #1d4ed8;
+  border-radius: 6px;
+  padding: 2px 8px;
+  min-height: 24px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.staff-act-btn:hover {
+  background: #dbeafe;
+}
+.staff-act-btn.primary {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.staff-act-btn.primary:hover {
+  background: #1d4ed8;
+}
+.staff-act-btn.ghost {
+  border-color: #cbd5e1;
+  color: #475569;
+  font-weight: 700;
+}
+@media (max-width: 520px) {
+  .staff-mode-btn,
+  .staff-act-btn {
+    min-height: 28px;
+    padding: 3px 9px;
+    font-size: 12.5px;
+  }
+}
+@media print {
+  #sheet svg .staff-sel-hl-layer,
+  .staff-mode-toggle,
+  .staff-sel-pill,
+  .staff-act-btn {
+    display: none !important;
+  }
+}

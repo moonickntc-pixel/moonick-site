@@ -430,24 +430,24 @@ export function createTransport(kit) {
       scheduledUntil += Math.max(0.05, plan.duration);
     };
 
-    retimeNow = () => {
+    retimeNow = ({ restart = false } = {}) => {
       if (!playing || !loopDur) return;
       const now = ctx.currentTime;
       const cut = now + 0.03;
       const pos = now - loopStart;
       // Where we are in the loop, as a share of it. Everything in a plan scales
       // with the tempo, so the same share is the same spot in the music.
-      const share = pos > 0 ? Math.min(0.999999, pos / loopDur) : 0;
+      const share = restart ? 0 : pos > 0 ? Math.min(0.999999, pos / loopDur) : 0;
       const plan = buildLoop({
         first: false,
         retime: true,
-        countIn: countIn > 0,
+        countIn: restart ? false : countIn > 0,
         elapsed: Math.max(0, now - speedStarted),
       });
       // If the next loop is already queued, the old loop's last few notes
       // stay as they are and the new tempo starts with the queued loop.
-      const start = pos > 0 ? now - share * plan.duration : loopStart;
-      kit.cancelFrom(Math.max(cut, pos > 0 ? cut : loopStart));
+      const start = restart ? cut : pos > 0 ? now - share * plan.duration : loopStart;
+      kit.cancelFrom(Math.max(cut, restart ? cut : pos > 0 ? cut : loopStart));
       loopStart = start;
       loopDur = plan.duration;
       countIn = plan.countIn || 0;
@@ -482,8 +482,8 @@ export function createTransport(kit) {
     start,
     stop,
     // Apply a new tempo (or swing) right away instead of at the next loop.
-    retime() {
-      if (playing && retimeNow) retimeNow();
+    retime(opts) {
+      if (playing && retimeNow) retimeNow(opts);
     },
     toggle(buildLoop) {
       if (playing) {

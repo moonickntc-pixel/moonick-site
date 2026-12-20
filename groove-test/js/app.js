@@ -1,5 +1,5 @@
 import * as M from "./model.js?v=20261218N2";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261216d";
+import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261220Q1";
 
 const kit = createKit();
 const transport = createTransport(kit);
@@ -57,6 +57,7 @@ const state = {
   rotate: "1",
   mixedWarned: {},
   suppressClick: false,
+  loopRange: null, // 2026-12-20Q1: null = 整份譜；{ from, to } (0-based) = 框選小節重複
 };
 
 const $ = (id) => document.getElementById(id);
@@ -83,6 +84,7 @@ function commit(next, { history = true } = {}) {
     state.future = [];
   }
   state.groove = next;
+  clampLoopRange();
   state.abcDirty = false;
   paint();
   writeUrl();
@@ -147,11 +149,13 @@ function clearSplitStyles() {
 }
 
 function paint() {
+  clampLoopRange();
   document.body.classList.toggle("viewing", state.groove.viewMode);
   // 只看樂譜：拿掉編輯時固定的譜面高度，整頁滿版往下排，不會出現譜面旁的捲軸。
   if (state.groove.viewMode) clearSplitStyles();
   paintChrome();
   paintGrid();
+  paintLoopRangeHighlights();
   paintBanner();
   scheduleNotation();
 }
@@ -184,9 +188,8 @@ function paintChrome() {
   if (g.showLegend) $("legend").innerHTML = legendHtml();
   const dots = "●".repeat(g.showToms) + "○".repeat(3 - g.showToms);
   $("tomDots").textContent = dots;
-  const quarters = g.measures * g.top * (4 / g.bottom);
-  const seconds = (quarters * 60) / g.tempo;
-  $("playMeta").textContent = `${g.measures} bar${g.measures > 1 ? "s" : ""} · ${seconds.toFixed(1)}s`;
+  $("playMeta").textContent = formatPlayMeta(g, g.tempo);
+  paintLoopRangeBar();
   document.querySelectorAll("[data-kit]").forEach((btn) => btn.classList.toggle("on", btn.dataset.kit === kit.current));
   $("loopBtn").classList.toggle("on", transport.looping);
   paintPlayButton(transport.playing);
@@ -768,6 +771,7 @@ function renderNotation() {
   spreadSystemsForLabels();
   document.querySelectorAll("#sheet svg").forEach((svg) => placeWrappedBarLabels(svg));
   alignStickingsBelow(); // 2026-12-19：手法 R／L 回到同一排並對齊音符正下方
+  decorateLoopBars(); // 2026-12-20Q1：譜面小節框選重複互動層與高亮
   pcUpdate(); // 2026-12-18M 第21條：重畫譜面後游標也要重畫
   requestAnimationFrame(fitWritingArea);
   scheduleBarNow();
@@ -1510,7 +1514,7 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
       state.groove.tempo = tempo;
       $("tempo").value = tempo;
       $("tempoNum").value = tempo;
-      $("playMeta").textContent = `${state.groove.measures} bar${state.groove.measures > 1 ? "s" : ""} · ${((state.groove.measures * state.groove.top * (4 / state.groove.bottom) * 60) / tempo).toFixed(1)}s`;
+      $("playMeta").textContent = formatPlayMeta(state.groove, tempo);
       syncMp3Rate();
     }
   }
@@ -1527,11 +1531,29 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
   if (rate) hits = hits.concat(M.metronomeHits(g, { offset, rate, voice: metroVoiceOn() }));
   hits.sort((a, b) => a.time - b.time);
   const spq = 60 / tempo;
-  const slotTimes = [];
-  for (let i = 0; i < g.hh.length; i++) {
-    slotTimes.push(M.slotTimeQuarters(g, i) * spq);
+  const barDur = g.top * (4 / g.bottom) * spq;
+  const range = activeLoopRange(g);
+  let slotTimes = [];
+  let duration = g.measures * barDur;
+  if (range) {
+    const startSec = range.from * barDur;
+    const endSec = (range.to + 1) * barDur;
+    hits = hits
+      .filter((hit) => hit.time >= startSec - 1e-6 && hit.time < endSec - 1e-6)
+      .map((hit) => ({ ...hit, time: Math.max(0, hit.time - startSec) }));
+    const slotsPerBar = M.storedTicksPerBeat(g) * g.top;
+    const startSlot = range.from * slotsPerBar;
+    const endSlot = (range.to + 1) * slotsPerBar;
+    slotTimes = new Array(g.hh.length).fill(Infinity);
+    for (let i = startSlot; i < endSlot && i < g.hh.length; i++) {
+      slotTimes[i] = Math.max(0, M.slotTimeQuarters(g, i) * spq - startSec);
+    }
+    duration = endSec - startSec;
+  } else {
+    for (let i = 0; i < g.hh.length; i++) {
+      slotTimes.push(M.slotTimeQuarters(g, i) * spq);
+    }
   }
-  let duration = g.measures * g.top * (4 / g.bottom) * spq;
   let countIn = 0;
   if (retime ? keepCountIn : first && g.countIn) {
     const intro = M.emptyGroove({ top: g.top, bottom: g.bottom, division: g.division, measures: 1, tempo, swing: 0 });
@@ -1744,7 +1766,7 @@ function pcUpdate() {
     line.dataset.measure = String(measure + 1);
   }
 }
-transport.onFrame(({ playing, slot }) => {
+transport.onFrame(({ playing, slot, local, countIn }) => {
   paintPlayButton(playing);
   document.querySelectorAll(".col.now").forEach((el) => el.classList.remove("now"));
   const heard = sourceGroove();
@@ -1766,6 +1788,15 @@ transport.onFrame(({ playing, slot }) => {
   }
   playCursor = { playing, slot };
   pcUpdate();
+  if (playing && slot >= 0 && typeof mp3Ready === "function" && mp3Ready()) {
+    if (mp3.lastSlot >= 0 && slot < mp3.lastSlot) {
+      const extraSec = Math.max(0, (local || 0) - (countIn || 0));
+      mp3LoopT0 = performance.now() - extraSec * 1000;
+      mp3LoopCountIn = 0;
+      mp3ScheduleFrom(mp3LoopT0, extraSec);
+    }
+    mp3.lastSlot = slot;
+  }
 });
 
 async function preview(inst, value) {
@@ -2512,6 +2543,8 @@ function handleAction(el, event) {
   else if (action === "loop") {
     transport.looping = !transport.looping;
     paintChrome();
+  } else if (action === "loop-range-clear") {
+    setLoopRange(null);
   } else if (action === "metro-options") openMetroOptions(event);
   else if (action === "permutations") {
     state.permOpen = !state.permOpen;
@@ -2545,11 +2578,13 @@ function handleAction(el, event) {
     const next = M.loadPreset(query);
     next.metronome = state.groove.metronome;
     state.perm.kind = "none";
+    state.loopRange = null;
     closeFloaters();
     commit(next);
   } else if (action === "help") openHelp("help");
   else if (action === "about") openHelp("about");
   else if (action === "clear") {
+    state.loopRange = null;
     clearDraft();
     commit(M.clearNotes(state.groove));
   }
@@ -3194,6 +3229,7 @@ function boot() {
     if (el && el.matches && el.matches('input[type="range"]') && document.activeElement === el) el.blur();
   });
 
+  bindSheetLoopSelect();
   window.addEventListener("resize", scheduleNotation);
 }
 
@@ -3419,35 +3455,53 @@ function mp3Rate() {
   const base = mp3.markedTempo || state.groove.tempo;
   return base ? state.groove.tempo / base : 1;
 }
+function mp3EffectiveOffset(g = state.groove) {
+  const range = activeLoopRange(g);
+  if (!range || range.from === 0) return mp3.offset;
+  const base = mp3.markedTempo || g.tempo;
+  const quarters = range.from * g.top * (4 / g.bottom);
+  return mp3.offset + (quarters * 60) / base;
+}
 function mp3DelayMs() {
-  if (!(mp3.offset < 0)) return 0;
-  return (-mp3.offset / (mp3Rate() || 1)) * 1000;
+  const eff = mp3EffectiveOffset();
+  if (!(eff < 0)) return 0;
+  return (-eff / (mp3Rate() || 1)) * 1000;
 }
 function mp3CancelDelay() {
   if (mp3DelayTimer) clearTimeout(mp3DelayTimer);
   mp3DelayTimer = null;
 }
 // 從鼓的第一拍時間 loopStartMs 算起安排音樂：負值先停住，等時間到再從 0 秒播。
-function mp3ScheduleFrom(loopStartMs) {
+function mp3ScheduleFrom(loopStartMs, extraElapsedSec = 0) {
   const a = mp3El();
   if (!a || !mp3Ready()) return;
   mp3CancelDelay();
   const base = mp3.markedTempo || state.groove.tempo;
-  a.playbackRate = state.groove.tempo / base;
+  const rate = state.groove.tempo / base;
+  a.playbackRate = rate;
   a.preservesPitch = true;
   a.webkitPreservesPitch = true;
-  if (mp3.offset < 0) {
+  const eff = mp3EffectiveOffset();
+  if (eff < 0) {
     a.pause();
-    try { a.currentTime = 0; } catch (e) { /* ignore */ }
-    const wait = Math.max(0, loopStartMs + mp3DelayMs() - performance.now());
-    mp3DelayTimer = setTimeout(() => {
-      mp3DelayTimer = null;
-      if (!transport.playing || !mp3Ready() || !(mp3.offset < 0)) return;
-      try { a.currentTime = 0; } catch (e) { /* ignore */ }
+    const targetMs = loopStartMs + mp3DelayMs();
+    const wait = targetMs - performance.now();
+    if (wait <= 10) {
+      const startAt = Math.max(0, (-wait / 1000) * rate);
+      try { a.currentTime = startAt; } catch (e) { /* ignore */ }
       a.play().catch(() => {});
-    }, wait);
+    } else {
+      try { a.currentTime = 0; } catch (e) { /* ignore */ }
+      mp3DelayTimer = setTimeout(() => {
+        mp3DelayTimer = null;
+        if (!transport.playing || !mp3Ready() || !(mp3EffectiveOffset() < 0)) return;
+        try { a.currentTime = 0; } catch (e) { /* ignore */ }
+        a.play().catch(() => {});
+      }, wait);
+    }
   } else {
-    try { a.currentTime = mp3.offset; } catch (e) { /* ignore */ }
+    const targetSec = Math.max(0, eff + extraElapsedSec * rate);
+    try { a.currentTime = targetSec; } catch (e) { /* ignore */ }
     a.play().catch(() => {});
   }
 }
@@ -3471,7 +3525,7 @@ function startMp3Sync() {
   mp3CancelDelay();
   if (countInSec > 0) {
     const a0 = mp3El();
-    if (mp3.offset < 0 && a0) { a0.pause(); try { a0.currentTime = 0; } catch (e) { /* ignore */ } }
+    if (mp3EffectiveOffset() < 0 && a0) { a0.pause(); try { a0.currentTime = 0; } catch (e) { /* ignore */ } }
     mp3.timer = setTimeout(() => mp3ScheduleFrom(mp3LoopT0 + countInSec * 1000), countInSec * 1000);
   } else mp3ScheduleFrom(mp3LoopT0);
   mp3.lastSlot = -1;
@@ -3509,20 +3563,7 @@ function startMp3Sync() {
   // 2026-12-16i：offset 是「鼓的第一拍響起時，音樂播到第幾秒」。offset 變大＝音樂從比較後面開始播＝音樂聽起來比較早。
   $("mp3Minus").addEventListener("click", () => { mp3.offset = Math.round((mp3.offset + MP3_NUDGE) * 100) / 100; mp3.nudged = true; paintMp3(); mp3RescheduleIfWaiting(); });
   $("mp3Plus").addEventListener("click", () => { mp3.offset = Math.max(MP3_NEG_LIMIT, Math.round((mp3.offset - MP3_NUDGE) * 100) / 100); mp3.nudged = true; paintMp3(); mp3RescheduleIfWaiting(); });
-  // 循環回到開頭時 MP3 跳回第一拍
-  const prevFrame = null;
-  setInterval(() => {
-    if (!transport.playing || !mp3Ready()) return;
-    const nowCol = document.querySelector(".col.now");
-    const slot = nowCol ? Number(nowCol.dataset.col) : -1;
-    if (slot >= 0 && mp3.lastSlot > slot && slot === 0) {
-      // 2026-12-17k 第16條：循環回到開頭，以鼓回到第一拍的時間為準重新安排音樂（負值時先停、等幾秒再從 0 秒播）
-      mp3LoopT0 = performance.now();
-      mp3LoopCountIn = 0;
-      mp3ScheduleFrom(mp3LoopT0);
-    }
-    if (slot >= 0) mp3.lastSlot = slot;
-  }, 60);
+  // 2026-12-20Q1：循環回到開頭（整份譜或框選小節）改由 transport.onFrame 精準偵測並呼叫 mp3ScheduleFrom。
   paintMp3();
 })();
 
@@ -3585,6 +3626,7 @@ function impApplyRange() {
   fromEl.value = from; toEl.value = to;
   const result = window.DrumImport.buildGroove(M, imp.song, from, to);
   state.perm.kind = "none";
+  state.loopRange = null;
   commit(result.groove);
   impShowWarnings(result.warnings);
   const rangeText = result.from === result.to ? `第 ${result.from} 小節` : `第 ${result.from}–${result.to} 小節`;
@@ -4214,3 +4256,275 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
     if (btn) hide();
   });
 })();
+
+
+// ---- 2026-12-20Q1：框選小節重複播放（點或拖選譜面小節，連動音樂、速度與 Auto Speed Up）----
+function activeLoopRange(g = state.groove) {
+  const r = state.loopRange;
+  if (!r || !g || !g.measures) return null;
+  const from = Math.max(0, Math.min(g.measures - 1, Math.min(r.from, r.to)));
+  const to = Math.max(0, Math.min(g.measures - 1, Math.max(r.from, r.to)));
+  return { from, to };
+}
+
+function clampLoopRange() {
+  if (!state.loopRange) return;
+  const maxM = Math.max(0, (state.groove && state.groove.measures ? state.groove.measures : 1) - 1);
+  if (state.loopRange.from > maxM || state.loopRange.to > maxM) {
+    state.loopRange = null;
+  }
+}
+
+function formatPlayMeta(g, tempo = g.tempo) {
+  const range = activeLoopRange(g);
+  const count = range ? range.to - range.from + 1 : g.measures;
+  const quarters = count * g.top * (4 / g.bottom);
+  const seconds = (quarters * 60) / tempo;
+  if (range) {
+    const label = range.from === range.to ? `第 ${range.from + 1} 小節` : `第 ${range.from + 1}–${range.to + 1} 小節`;
+    return `重複 ${label}（${count} 小節）· ${seconds.toFixed(1)}s`;
+  }
+  return `${g.measures} bar${g.measures > 1 ? "s" : ""} · ${seconds.toFixed(1)}s`;
+}
+
+function paintLoopRangeBar() {
+  const bar = $("loopRangeBar");
+  if (!bar) return;
+  const range = activeLoopRange();
+  if (!range) {
+    bar.innerHTML = '<span class="loop-range-hint">點譜面小節可框選重複</span>';
+    return;
+  }
+  const label = range.from === range.to ? `第 ${range.from + 1} 小節` : `第 ${range.from + 1}–${range.to + 1} 小節`;
+  bar.innerHTML = `<span class="loop-range-pill">重複播放：${label}</span><button type="button" class="loop-range-clear" data-action="loop-range-clear">取消選取</button>`;
+}
+
+function paintLoopRangeHighlights(previewRange = null) {
+  const active = activeLoopRange();
+  const prev = previewRange
+    ? { from: Math.min(previewRange.from, previewRange.to), to: Math.max(previewRange.from, previewRange.to) }
+    : null;
+  document.querySelectorAll("#sheet svg .loop-bar-highlight").forEach((rect) => {
+    const m = Number(rect.dataset.loopM);
+    const isPrev = !!(prev && m >= prev.from && m <= prev.to);
+    const isSel = !prev && !!(active && m >= active.from && m <= active.to);
+    rect.classList.toggle("preview", isPrev);
+    rect.classList.toggle("selected", isSel);
+  });
+  document.querySelectorAll("#grid .measure").forEach((el, idx) => {
+    const on = !!(active && idx >= active.from && idx <= active.to);
+    el.classList.toggle("in-loop-range", on);
+  });
+}
+
+function paintLoopRangeUI() {
+  paintLoopRangeBar();
+  paintLoopRangeHighlights();
+}
+
+function setLoopRange(range, { silent = false } = {}) {
+  const g = state.groove;
+  if (!range || !g || !g.measures) {
+    state.loopRange = null;
+  } else {
+    const a = Math.max(0, Math.min(g.measures - 1, Number(range.from)));
+    const b = Math.max(0, Math.min(g.measures - 1, Number(range.to)));
+    state.loopRange = { from: Math.min(a, b), to: Math.max(a, b) };
+    if (!transport.looping) transport.looping = true;
+  }
+  paintChrome();
+  paintLoopRangeUI();
+  if (transport.playing) {
+    transport.retime({ restart: true });
+    if (typeof mp3Ready === "function" && mp3Ready()) {
+      mp3.lastSlot = -1;
+      mp3LoopT0 = performance.now() + 30;
+      mp3LoopCountIn = 0;
+      mp3ScheduleFrom(mp3LoopT0);
+    }
+  }
+  if (!silent) {
+    const r = activeLoopRange();
+    if (!r) toast("已取消選取，回到整份譜重複");
+    else if (r.from === r.to) toast(`已框選第 ${r.from + 1} 小節重複播放（再點另一小節可選連續範圍）`);
+    else toast(`已框選第 ${r.from + 1}–${r.to + 1} 小節重複播放`);
+  }
+}
+
+function decorateLoopBars() {
+  const g = state.groove;
+  if (!g || !g.measures) return;
+  for (const svg of document.querySelectorAll("#sheet svg")) {
+    svg.querySelectorAll(".loop-bar-hl-layer, .loop-bar-hit-layer").forEach((el) => el.remove());
+    for (const wrap of svg.querySelectorAll("g.abcjs-staff-wrapper")) {
+      const staves = [...wrap.querySelectorAll(".abcjs-staff")];
+      let top = Infinity, bot = -Infinity;
+      for (const s of staves) {
+        const b = svgBoxOf(svg, s);
+        if (b) { top = Math.min(top, b.y); bot = Math.max(bot, b.y + b.h); }
+      }
+      if (!Number.isFinite(top)) continue;
+      const mBoxes = new Map();
+      for (const el of wrap.querySelectorAll("g.abcjs-note, g.abcjs-rest")) {
+        if (el.classList.contains("abcjs-grace")) continue;
+        const mm = /abcjs-mm(\d+)/.exec(el.getAttribute("class") || "");
+        if (!mm) continue;
+        const m = Number(mm[1]);
+        if (m < 0 || m >= g.measures) continue;
+        const b = svgBoxOf(svg, el);
+        if (!b) continue;
+        const cur = mBoxes.get(m);
+        if (!cur) mBoxes.set(m, { x1: b.x, x2: b.x + b.w });
+        else { cur.x1 = Math.min(cur.x1, b.x); cur.x2 = Math.max(cur.x2, b.x + b.w); }
+      }
+      const rowMeasures = [...mBoxes.keys()].sort((a, b) => a - b);
+      if (!rowMeasures.length) continue;
+
+      const barXs = [];
+      for (const bar of wrap.querySelectorAll(".abcjs-bar")) {
+        const b = svgBoxOf(svg, bar);
+        if (b && b.h > 8) barXs.push(b.x + b.w / 2);
+      }
+      barXs.sort((a, b) => a - b);
+
+      const hlLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      hlLayer.setAttribute("class", "loop-bar-hl-layer");
+      const hitLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      hitLayer.setAttribute("class", "loop-bar-hit-layer");
+
+      const y = top - 8;
+      const h = bot - top + 16;
+
+      const rects = [];
+      for (let i = 0; i < rowMeasures.length; i++) {
+        const m = rowMeasures[i];
+        const mb = mBoxes.get(m);
+        let x1;
+        if (i === 0) {
+          const leftBars = barXs.filter((bx) => bx <= mb.x1 + 2);
+          x1 = leftBars.length ? leftBars[leftBars.length - 1] : Math.max(0, mb.x1 - 10);
+        } else {
+          x1 = rects[i - 1].x2;
+        }
+        let x2;
+        if (i < rowMeasures.length - 1) {
+          const nextMb = mBoxes.get(rowMeasures[i + 1]);
+          const midBars = barXs.filter((bx) => bx >= mb.x2 - 4 && bx <= nextMb.x1 + 4);
+          x2 = midBars.length ? midBars[0] : (mb.x2 + nextMb.x1) / 2;
+        } else {
+          const rightBars = barXs.filter((bx) => bx >= mb.x2 - 4);
+          x2 = rightBars.length ? rightBars[rightBars.length - 1] : mb.x2 + 14;
+        }
+        if (x2 < x1 + 12) x2 = x1 + 12;
+        rects.push({ m, x1, x2 });
+      }
+
+      for (const r of rects) {
+        const hl = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        hl.setAttribute("class", "loop-bar-highlight");
+        hl.dataset.loopM = String(r.m);
+        hl.setAttribute("x", String(r.x1));
+        hl.setAttribute("y", String(y));
+        hl.setAttribute("width", String(r.x2 - r.x1));
+        hl.setAttribute("height", String(h));
+        hl.setAttribute("rx", "4");
+        hlLayer.appendChild(hl);
+
+        const hit = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        hit.setAttribute("class", "loop-bar-hit");
+        hit.dataset.loopM = String(r.m);
+        hit.setAttribute("x", String(r.x1));
+        hit.setAttribute("y", String(y));
+        hit.setAttribute("width", String(r.x2 - r.x1));
+        hit.setAttribute("height", String(h));
+        hit.setAttribute("rx", "4");
+        const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+        title.textContent = `第 ${r.m + 1} 小節：點選或拖曳可框選重複播放`;
+        hit.appendChild(title);
+        hitLayer.appendChild(hit);
+      }
+
+      wrap.insertBefore(hlLayer, wrap.firstChild);
+      wrap.appendChild(hitLayer);
+    }
+  }
+  paintLoopRangeHighlights();
+}
+
+function handleSingleMeasureTap(m) {
+  const cur = activeLoopRange();
+  if (!cur) {
+    setLoopRange({ from: m, to: m });
+  } else if (cur.from === cur.to) {
+    if (cur.from === m) setLoopRange(null);
+    else setLoopRange({ from: cur.from, to: m });
+  } else {
+    setLoopRange({ from: m, to: m });
+  }
+}
+
+function bindSheetLoopSelect() {
+  const sheet = $("sheet");
+  if (!sheet) return;
+  let drag = null;
+
+  const hitMeasureAt = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    const hit = el && el.closest && el.closest(".loop-bar-hit");
+    return hit ? Number(hit.dataset.loopM) : null;
+  };
+
+  sheet.addEventListener("pointerdown", (e) => {
+    if (e.button && e.button !== 0) return;
+    const hit = e.target && e.target.closest && e.target.closest(".loop-bar-hit");
+    if (!hit) return;
+    const m = Number(hit.dataset.loopM);
+    if (!Number.isFinite(m)) return;
+    drag = {
+      pointerId: e.pointerId,
+      pointerType: e.pointerType || "mouse",
+      startM: m,
+      curM: m,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      scrolled: false,
+    };
+    if (drag.pointerType === "mouse") {
+      paintLoopRangeHighlights({ from: m, to: m });
+    }
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+    if (drag.pointerType !== "mouse") {
+      if (dist > 12) drag.scrolled = true;
+      return;
+    }
+    if (dist > 5) drag.moved = true;
+    const m = hitMeasureAt(e.clientX, e.clientY);
+    if (m != null && m !== drag.curM) {
+      drag.curM = m;
+      paintLoopRangeHighlights({ from: drag.startM, to: drag.curM });
+    }
+  });
+
+  const finish = (e, cancelled = false) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const d = drag;
+    drag = null;
+    if (cancelled || d.scrolled) {
+      paintLoopRangeHighlights();
+      return;
+    }
+    if (d.pointerType === "mouse" && d.curM !== d.startM) {
+      setLoopRange({ from: d.startM, to: d.curM });
+    } else {
+      handleSingleMeasureTap(d.startM);
+    }
+  };
+
+  window.addEventListener("pointerup", (e) => finish(e, false));
+  window.addEventListener("pointercancel", (e) => finish(e, true));
+}

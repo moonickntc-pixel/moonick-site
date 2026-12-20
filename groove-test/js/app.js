@@ -4444,8 +4444,8 @@ function decorateLoopBars() {
         hitLayer.appendChild(hit);
       }
 
-      wrap.insertBefore(hlLayer, wrap.firstChild);
-      wrap.appendChild(hitLayer);
+      svg.insertBefore(hlLayer, svg.firstChild);
+      svg.appendChild(hitLayer);
     }
   }
   paintLoopRangeHighlights();

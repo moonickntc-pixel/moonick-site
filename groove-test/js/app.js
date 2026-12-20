@@ -4491,9 +4491,11 @@ function handleSingleMeasureTap(m) {
   const cur = activeLoopRange();
   if (!cur) {
     setLoopRange({ from: m, to: m });
+  } else if (m >= cur.from && m <= cur.to) {
+    // 2026-12-21R2：點目前選取範圍內的任一小節，就取消重複播放選取
+    setLoopRange(null);
   } else if (cur.from === cur.to) {
-    if (cur.from === m) setLoopRange(null);
-    else setLoopRange({ from: cur.from, to: m });
+    setLoopRange({ from: cur.from, to: m });
   } else {
     setLoopRange({ from: m, to: m });
   }

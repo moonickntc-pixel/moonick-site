@@ -1347,12 +1347,18 @@ html[data-school] .menu .chip-row button.on {
 .loop-range-clear:active {
   transform: translateY(1px);
 }
+/* 2026-12-21R3：點選區不畫外框與底色（只保留點選重複播放小節的功能） */
 #sheet svg .loop-bar-hit {
   fill: transparent;
+  stroke: none;
+  stroke-width: 0;
   cursor: pointer;
 }
-#sheet svg .loop-bar-hit:hover {
-  fill: rgba(217, 119, 6, 0.06);
+#sheet svg .loop-bar-hit:hover,
+#sheet svg .loop-bar-hit:active,
+#sheet svg .loop-bar-hit:focus {
+  fill: transparent;
+  stroke: none;
 }
 #sheet svg .loop-bar-highlight {
   fill: transparent;
@@ -1544,6 +1550,53 @@ html[data-school] .menu .chip-row button.on {
   .edit-clip-bar,
   .measure-edit-bar,
   .beat-sel-btn {
+    display: none !important;
+  }
+}
+
+
+/* 2026-12-21R3：點格子選取 */
+.edit-cell-tools {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.edit-pick-group {
+  display: inline-flex;
+  gap: 4px;
+}
+.edit-clip-btn.cell-mode-btn.on,
+.edit-clip-btn.pick-btn.on {
+  background: #1d4ed8;
+  border-color: #1e3a8a;
+  color: #ffffff;
+}
+#grid.cell-sel-mode .col {
+  cursor: pointer;
+}
+#grid.cell-sel-mode .col > * {
+  pointer-events: none;
+}
+#grid .col.edit-cell-sel .beat-no,
+#grid .col.edit-cell-sel .lyric {
+  outline: 2px solid #2563eb;
+  outline-offset: -1px;
+  border-radius: 4px;
+}
+@media (max-width: 520px) {
+  .edit-clip-btn.cell-mode-btn,
+  .edit-clip-btn.pick-btn {
+    min-height: 36px;
+    font-size: 14px;
+  }
+  .edit-clip-status {
+    font-size: 14px;
+  }
+}
+@media print {
+  .edit-cell-tools {
     display: none !important;
   }
 }

@@ -3145,3 +3145,213 @@ export function pasteBeats(g, targetBeat, clip) {
     addedMeasures: needMeasures - g.measures,
   };
 }
+
+// ---- 2026-12-21R3：以「格子」為單位的剪下／複製／貼上（可只選一個八分、十六分、三十二分或連音格） ----
+
+function gcdSpan(a, b) {
+  a = Math.abs(a);
+  b = Math.abs(b);
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+/** 把 groove 轉成每拍 24 點的 tick 座標，並回傳每個 tick 對應的原本儲存索引（對不到的為 -1）。 */
+function tickView(g) {
+  const tpb = TICKS_PER_BEAT;
+  const beats = g.top * g.measures;
+  const stored = storedTicksPerBeat(g);
+  const expanded = expandGrooveToTicks(g);
+  const map = new Array(beats * tpb).fill(-1);
+  for (let gb = 0; gb < beats; gb++) {
+    if (stored === tpb) {
+      for (let t = 0; t < tpb; t++) map[gb * tpb + t] = gb * tpb + t;
+    } else {
+      for (let s = 0; s < stored; s++) {
+        const t = (s * tpb) / stored;
+        if (Number.isInteger(t)) map[gb * tpb + t] = gb * stored + s;
+      }
+    }
+  }
+  return { expanded, map, stored };
+}
+
+function tickFilled(expanded, tick) {
+  for (const key of INSTRUMENTS) {
+    const v = expanded[key] ? expanded[key][tick] : null;
+    if (v != null && v !== "") return true;
+  }
+  return false;
+}
+
+/**
+ * 複製從 startTick 開始、長度 lenTicks 的片段（24 點／拍座標）。
+ * 內容含鼓點、重音、R/L 手法與歌詞；同時記下片段經過的每一拍原本的分格，
+ * 以及開頭與拍線的偏移（從第幾點開始），貼上時用來對齊時間位置。
+ */
+export function copySpan(g, startTick, lenTicks) {
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const a = clampInt(startTick, 0, total, 0);
+  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
+  const { expanded } = tickView(g);
+  const data = {};
+  for (const key of INSTRUMENTS) data[key] = expanded[key].slice(a, a + len);
+  const beats = [];
+  const firstGb = Math.floor(a / tpb);
+  const lastGb = Math.floor((a + len - 1) / tpb);
+  for (let gb = firstGb; gb <= lastGb; gb++) {
+    beats.push({ cells: cellsPerBeatAt(g, gb), offset: gb * tpb - a });
+  }
+  return { kind: "span", top: g.top, len, phase: a % tpb, data, beats, startTick: a };
+}
+
+/** 舊格式（整拍）剪貼簿轉成片段格式。 */
+export function spanFromBeatClip(clip) {
+  if (!clip) return null;
+  if (clip.kind === "span") return clip;
+  if (!Array.isArray(clip.beats) || !clip.beats.length) return null;
+  const tpb = TICKS_PER_BEAT;
+  const data = {};
+  for (const key of INSTRUMENTS) data[key] = [];
+  const beats = [];
+  clip.beats.forEach((bt, k) => {
+    for (const key of INSTRUMENTS) {
+      const vals = bt.data[key] || fill(tpb, key === "lyrics" ? "" : null);
+      for (let i = 0; i < tpb; i++) data[key].push(vals[i]);
+    }
+    beats.push({ cells: bt.cells, offset: k * tpb });
+  });
+  return { kind: "span", top: clip.top, len: clip.beats.length * tpb, phase: 0, data, beats, legacyBeats: true };
+}
+
+/** 清空片段（剪下用）。 */
+export function clearSpan(g, startTick, lenTicks) {
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const a = clampInt(startTick, 0, total - 1, 0);
+  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
+  const { map, stored } = tickView(g);
+  const next = cloneGroove(g);
+  for (let t = a; t < a + len; t++) {
+    const idx = map[t];
+    if (idx < 0) continue;
+    for (const key of INSTRUMENTS) next[key][idx] = key === "lyrics" ? "" : null;
+  }
+  return next;
+}
+
+/**
+ * 從 destTick 開始覆蓋貼上片段，不推移後面的內容。
+ * 貼上位置不在拍線上、或來源與目的地細分不同時，會替受影響的拍挑選能同時顯示
+ * 原有內容與貼上內容的分格（例如 16 分＋3 連音可共用 6 連音？不行則 8 連音也無法，便改為提示）。
+ * 若沒有任何可選分格能同時容納，回傳錯誤且不修改。
+ */
+export function pasteSpan(g, destTick, clipInput) {
+  const clip = spanFromBeatClip(clipInput);
+  if (!clip || !clip.len) return { error: "剪貼簿是空的，請先複製或剪下" };
+  const tpb = TICKS_PER_BEAT;
+  const d = clampInt(destTick, 0, g.measures * g.top * tpb - 1, 0);
+  const endTick = d + clip.len;
+  const needMeasures = Math.ceil(endTick / (tpb * g.top));
+  if (needMeasures > MAX_MEASURES) {
+    return { error: "貼上後會超過 " + MAX_MEASURES + " 小節上限，請改貼到較前面的位置" };
+  }
+  let base = cloneGroove(g);
+  const origMeasures = base.measures;
+  while (base.measures < needMeasures) {
+    const ins = insertBlankMeasure(base, base.measures);
+    if (ins.error) return ins;
+    base = ins.groove;
+  }
+  const before = tickView(base);
+  const next = expandGrooveToTicks(base);
+  ensureBeatDivs(next);
+  const def = defaultCellsPerBeat(next);
+  const totalTicks = next.measures * next.top * tpb;
+  const firstGb = Math.floor(d / tpb);
+  const lastGb = Math.floor((Math.min(endTick, totalTicks) - 1) / tpb);
+
+  // 舊格式整拍貼上：完全沿用原本的整拍覆蓋行為
+  const legacyAligned = clip.legacyBeats && d % tpb === 0;
+  const srcCellsFor = new Map();
+  for (const bt of clip.beats) {
+    const srcStart = d + bt.offset;
+    const gb = Math.floor(srcStart / tpb);
+    if (srcStart % tpb === 0 && gb >= 0) srcCellsFor.set(gb, bt.cells);
+  }
+
+  const plans = [];
+  for (let gb = firstGb; gb <= lastGb; gb++) {
+    const bs = gb * tpb;
+    const destCells = cellsPerBeatAt(base, gb);
+    const destStep = tpb / destCells;
+    if (legacyAligned) {
+      plans.push({ gb, cells: srcCellsFor.has(gb) ? srcCellsFor.get(gb) : destCells, force: true });
+      continue;
+    }
+    // 這一拍貼上後會出現內容的位置
+    const required = [];
+    for (let t = 0; t < tpb; t++) {
+      const abs = bs + t;
+      const inSpan = abs >= d && abs < endTick;
+      const filled = inSpan ? (() => {
+        for (const key of INSTRUMENTS) {
+          const v = clip.data[key] ? clip.data[key][abs - d] : null;
+          if (v != null && v !== "") return true;
+        }
+        return false;
+      })() : tickFilled(next, abs);
+      if (filled) required.push(t);
+    }
+    const fits = (cells) => required.every((t) => t % (tpb / cells) === 0);
+    let chosen = null;
+    if (fits(destCells)) chosen = destCells;
+    else {
+      const src = srcCellsFor.get(gb);
+      const order = [];
+      if (src) order.push(src);
+      const unit = required.reduce((acc, t) => gcdSpan(acc, t), tpb);
+      order.push(tpb / unit);
+      order.push(8, 6, 4, 3, 2);
+      for (const c of order) {
+        if (BEAT_SUBDIV_OPTIONS.some(([n]) => n === c) && fits(c)) { chosen = c; break; }
+      }
+    }
+    if (chosen == null) {
+      const m = Math.floor(gb / g.top) + 1;
+      const b = (gb % g.top) + 1;
+      return { error: "貼上位置對不齊：第 " + m + " 小節第 " + b + " 拍原本的內容和貼上的內容無法放在同一種格子裡（例如 16 分和 3 連音錯開），請改貼到拍線上或先調整這一拍的分格" };
+    }
+    plans.push({ gb, cells: chosen, force: false });
+  }
+
+  let hasSticking = false;
+  let maxTom = next.showToms || 0;
+  for (let t = d; t < Math.min(endTick, totalTicks); t++) {
+    for (const key of INSTRUMENTS) {
+      const vals = clip.data[key] || [];
+      const v = vals[t - d];
+      next[key][t] = v == null ? (key === "lyrics" ? "" : null) : v;
+      if (key === "sticking" && next[key][t]) hasSticking = true;
+      if (key === "tom1" && next[key][t]) maxTom = Math.max(maxTom, 1);
+      if (key === "tom2" && next[key][t]) maxTom = Math.max(maxTom, 2);
+      if (key === "tom3" && next[key][t]) maxTom = Math.max(maxTom, 3);
+    }
+  }
+  const changedDivs = [];
+  for (const p of plans) {
+    const want = BEAT_SUBDIV_OPTIONS.some(([n]) => n === p.cells) ? p.cells : null;
+    const prev = cellsPerBeatAt(base, p.gb);
+    next.beatDivs[p.gb] = want && want !== def ? want : null;
+    if (!p.force && want && want !== prev) changedDivs.push(p.gb);
+  }
+  if (hasSticking) next.showStickings = true;
+  next.showToms = maxTom;
+  return {
+    groove: collapseGrooveIfUniform(next),
+    startTick: d,
+    endTick,
+    addedMeasures: needMeasures - origMeasures,
+    changedDivs,
+  };
+}

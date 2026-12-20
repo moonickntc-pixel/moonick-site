@@ -1808,3 +1808,27 @@ html[data-school] .menu .chip-row button.on {
     display: none !important;
   }
 }
+
+
+/* 2026-12-21R6：下方格子只留歌詞與每拍分格設定，不顯示鼓點選取藍框 */
+#grid .col.edit-cell-sel .beat-no,
+#grid .col.edit-cell-sel .lyric,
+#grid .beat-group.edit-selected {
+  outline: none;
+  box-shadow: none;
+}
+#grid.lyrics-only .staff-row { min-height: 0; }
+#grid.lyrics-only .columns { padding-bottom: 4px; }
+
+/* 2026-12-21R6：滑鼠停留的藍色位置標示（只標所在的線或間與時間位置，不是整行外框） */
+#sheet svg .staff-hover-layer { pointer-events: none; }
+#sheet svg .staff-hover-hint {
+  fill: rgba(37, 99, 235, 0.16);
+  stroke: #2563eb;
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+#sheet svg .staff-hover-hint.on-note { fill: rgba(37, 99, 235, 0.10); stroke-dasharray: 3 2; }
+#sheet svg .staff-hover-line { stroke: #1d4ed8; stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
+#sheet svg [data-label-m] { cursor: pointer; pointer-events: all; }
+@media print { #sheet svg .staff-hover-layer { display: none !important; } }

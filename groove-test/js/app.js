@@ -263,22 +263,17 @@ function paintGrid() {
   const perBeat = M.storedTicksPerBeat(g);
   const defaultCells = M.defaultCellsPerBeat(g);
   const group = M.hasBeatDivs(g) ? perBeat : M.groupSize(g.division, g.top, g.bottom);
-  const showStick = g.showStickings;
-  const rows = [
-    ["hh", "Hi-hat", true],
-    ["tom1", "通鼓 1", g.showToms >= 1],
-    ["tom2", "通鼓 2", g.showToms >= 2],
-    ["snare", "Snare", true],
-    ["tom3", "落地通鼓", g.showToms >= 3],
-    ["kick", "Kick", true],
-  ].filter((row) => row[2]);
+  // 2026-12-21R6：下方格子只留歌詞與每一拍的分格設定；鼓點改在五線譜上編輯。
+  const showStick = false;
+  const rows = [];
   let densest = defaultCells;
   if (M.hasBeatDivs(g)) {
     for (let i = 0; i < g.top * g.measures; i++) densest = Math.max(densest, M.cellsPerBeatAt(g, i));
   }
   $("grid").dataset.density = String(densest);
   $("grid").classList.toggle("has-beat-divs", M.hasBeatDivs(g));
-  $("grid").classList.toggle("cell-sel-mode", !!state.cellSelMode);
+  $("grid").classList.remove("cell-sel-mode");
+  $("grid").classList.add("lyrics-only");
   const mixNote =
     M.hasBeatDivs(g) ? ""
     : defaultCells === 12
@@ -330,11 +325,10 @@ function paintGrid() {
         for (const [inst, , shown] of rows) {
           cells += cellHtml(inst, i, g[inst][i], shown);
         }
-        beatCols += `<div class="col ${pip}${cellSelected ? " edit-cell-sel" : ""}" data-col="${i}">${cells}</div>`;
+        beatCols += `<div class="col ${pip}" data-col="${i}">${cells}</div>`;
       }
       const parity = b % 2 === 0 ? "beat-a" : "beat-b";
-      const gbSel = isBeatEditSelected(m * g.top + b) ? " edit-selected" : "";
-      cols += `<div class="beat-group ${parity}${gbSel}" data-m="${m}" data-b="${b}" data-gb="${m * g.top + b}" style="--n:${beatCells}">${beatCols}</div>`;
+      cols += `<div class="beat-group ${parity}" data-m="${m}" data-b="${b}" data-gb="${m * g.top + b}" style="--n:${beatCells}">${beatCols}</div>`;
       if (b !== g.top - 1) cols += '<div class="group-gap" aria-hidden="true"></div>';
     }
     const lineTop = 48 + 28 + (showStick ? 40 : 0);
@@ -356,10 +350,8 @@ function paintGrid() {
     </section>`;
   }
   html += `</div>`;
-  if (g.measures < M.MAX_MEASURES) {
-    html += '<button type="button" class="add-measure" data-action="add-measure" aria-label="Add measure">+</button>';
-  }
-  html += `</div><p class="hint">點格子寫音符。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12 是整首共用的密格子；左邊「Double shuffle」一鍵填 1、3、4、6 點。</p>`;
+  // 2026-12-21R6：下方的新增小節「＋」拿掉，新增小節改用五線譜小節旁的「後面插空白」。
+  html += `</div><p class="hint">鼓點請在上方五線譜上編輯：點空白的線或間輸入鼓，點音符選取後可加減時值或按 R 變休止。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12 是整首共用的密格子；左邊「Double shuffle」一鍵填 1、3、4、6 點。</p>`;
   $("grid").innerHTML = html;
   requestAnimationFrame(fitWritingArea);
 }
@@ -787,6 +779,7 @@ function renderNotation() {
   document.querySelectorAll("#sheet svg").forEach((svg) => placeWrappedBarLabels(svg));
   alignStickingsBelow(); // 2026-12-19：手法 R／L 回到同一排並對齊音符正下方
   decorateLoopBars(); // 2026-12-20Q1：譜面小節框選重複互動層與高亮
+  separateStaffChrome(); // 2026-12-21R6：小節標籤、拍子計數與小節按鈕互不重疊
   pcUpdate(); // 2026-12-18M 第21條：重畫譜面後游標也要重畫
   requestAnimationFrame(fitWritingArea);
   scheduleBarNow();
@@ -885,7 +878,12 @@ function addFirstBarNumber(svg) {
   text.setAttribute("x", "5.25");
   text.setAttribute("y", String(box.y - 5.53));
   text.textContent = "1";
-  (ref ? ref.parentNode : svg).appendChild(text);
+  // 2026-12-21R6：手機一行一個小節時，第一個 abcjs 小節號在第二行，第1小節標籤會被放到第二行、蓋住第2小節。
+  // 改放進第一行譜的同一個群組，讓第1小節標籤留在第一行。
+  const firstWrap = svg.querySelector("g.abcjs-staff-wrapper");
+  const refWrap = ref ? ref.closest("g.abcjs-staff-wrapper") : null;
+  if (firstWrap && refWrap && refWrap !== firstWrap) firstWrap.appendChild(text);
+  else (ref ? ref.parentNode : svg).appendChild(text);
 }
 
 // 譜面小節號改成「第N小節」加底色標籤，和拍號（4/4）明顯不同；只加在譜面外，不影響音符。
@@ -910,6 +908,8 @@ function labelBarNumbers(svg) {
     try { box = t.getBBox(); } catch { return; }
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     rect.setAttribute("class", "bar-label-bg rs-mark");
+    rect.dataset.labelM = String(Number(n) - 1);
+    t.dataset.labelM = String(Number(n) - 1);
     rect.setAttribute("x", String(box.x - 4));
     rect.setAttribute("y", String(box.y - 1));
     rect.setAttribute("width", String(box.width + 8));
@@ -998,8 +998,12 @@ function alignStickingsBelow() {
       for (const it of items) {
         it.t.setAttribute("y", String(baseY));
         it.t.setAttribute("text-anchor", "middle");
-        it.t.setAttribute("x", it.cx.toFixed(2));
-        it.t.querySelectorAll("tspan").forEach((sp) => sp.setAttribute("x", it.cx.toFixed(2)));
+        // 2026-12-21R6：最後一行被壓短時，手法／拍子計數字上已有 translate(dx 0)。
+        // cx 是畫面上的位置，要扣掉這個位移才不會被再推一次，否則最後一行的計數會整排飛到左邊。
+        const tf = /translate\(\s*(-?[\d.]+)/.exec(it.t.getAttribute("transform") || "");
+        const localX = it.cx - (tf ? parseFloat(tf[1]) || 0 : 0);
+        it.t.setAttribute("x", localX.toFixed(2));
+        it.t.querySelectorAll("tspan").forEach((sp) => sp.setAttribute("x", localX.toFixed(2)));
         it.t.setAttribute("data-stick-aligned", "1");
       }
       // 同一排相鄰字若會碰到，縮小碰到的字
@@ -2066,6 +2070,51 @@ function openCellMenu(cell, event) {
   openMenu(html, event.clientX, event.clientY);
 }
 
+
+// 2026-12-21R6：手法／拍子計數選單。原本只能在下方格子的 Stickings 名稱逐小節設定；
+// 下方格子改成只留歌詞與分格後，改由下方「手法」按鈕開啟，並可一次套用到全部小節。
+function stickingTargetMeasure() {
+  const g = state.groove;
+  const sel = activeEditSel(g);
+  if (sel) return Math.floor(sel.start / (g.top * EDIT_TPB));
+  return 0;
+}
+
+function openStickingsMenu(event) {
+  const g = state.groove;
+  const m = stickingTargetMeasure();
+  const opts = [
+    ["all_count", "拍子計數（1 & 2 & …）"],
+    ["alternate", "左右交替 R/L"],
+    ["all_right", "全部右手 R"],
+    ["all_left", "全部左手 L"],
+    ...M.stickingFillOptions(g),
+    ["all_off", "清除手法"],
+  ];
+  const btn = (scope, id, label) => `<button type="button" data-action="stick-apply" data-scope="${scope}" data-value="${id}"${scope === "measure" ? ` data-m="${m}"` : ""}>${label}</button>`;
+  const html =
+    `<div class="group-label">套用到全部小節（共 ${g.measures} 小節）</div>` +
+    opts.map(([id, label]) => btn("all", id, label)).join("") +
+    `<div class="group-label">只套用到第 ${m + 1} 小節${activeEditSel(g) ? "（目前選取的小節）" : ""}</div>` +
+    opts.map(([id, label]) => btn("measure", id, label)).join("") +
+    `<div class="group-label">顯示</div>` +
+    `<button type="button" data-action="stick-toggle">${g.showStickings ? "隱藏" : "顯示"}手法與拍子計數</button>` +
+    `<button type="button" data-action="stick-reverse">左右手互換 R/L</button>` +
+    `<button type="button" data-action="close-float">取消</button>`;
+  openMenu(html, event.clientX - 40, event.clientY - 20);
+}
+
+function applyStickingOption(scope, m, mode) {
+  const g = state.groove;
+  let next = M.cloneGroove(g);
+  const list = scope === "all" ? [...Array(g.measures).keys()] : [Math.max(0, Math.min(g.measures - 1, m))];
+  for (const mi of list) next = M.fillMeasure(next, "sticking", mi, mode);
+  if (mode !== "all_off") next.showStickings = true;
+  commit(next);
+  const name = { all_count: "拍子計數", alternate: "左右交替 R/L", all_right: "全部右手 R", all_left: "全部左手 L", all_off: "清除手法" }[mode] || "手法";
+  toast(scope === "all" ? `已把「${name}」套用到全部 ${g.measures} 小節（可按復原還原）` : `已把「${name}」套用到第 ${list[0] + 1} 小節（可按復原還原）`);
+}
+
 function openLabelMenu(button, event) {
   const inst = button.dataset.label;
   const measure = button.dataset.m;
@@ -2612,12 +2661,10 @@ function handleAction(el, event) {
     next.showToms = (next.showToms + 1) % 4;
     commit(next);
   } else if (action === "stickings-menu") {
-    openMenu(
-      `<button type="button" data-action="stick-toggle"><b>Show or hide stickings</b></button>
-       <button type="button" data-action="stick-reverse"><b>Reverse stickings R/L</b></button>`,
-      event.clientX - 40,
-      event.clientY - 20
-    );
+    openStickingsMenu(event);
+  } else if (action === "stick-apply") {
+    closeFloaters();
+    applyStickingOption(el.dataset.scope === "all" ? "all" : "measure", Number(el.dataset.m) || 0, el.dataset.value);
   } else if (action === "stick-toggle") {
     const next = M.cloneGroove(state.groove);
     next.showStickings = !next.showStickings;
@@ -3284,6 +3331,13 @@ function boot() {
   });
 
   bindSheetLoopSelect();
+  (() => {
+    const sheet = $("sheet");
+    if (!sheet) return;
+    sheet.addEventListener("pointermove", (e) => updateStaffHoverHint(e));
+    sheet.addEventListener("pointerleave", () => hideStaffHoverHint());
+    sheet.addEventListener("pointerdown", () => hideStaffHoverHint());
+  })();
   bindEditClipboardKeys();
   window.addEventListener("resize", scheduleNotation);
 }
@@ -4862,6 +4916,104 @@ function renderStaffMeasureTools() {
   sheet.appendChild(layer);
 }
 
+
+// 2026-12-21R6：畫面不能有重疊。
+// 1) 「第N小節」標籤若壓到符槓、符桿、重音、連音數字或上方歌詞，整行標籤一起往上移到這些東西上方，並在上方補空間。
+// 2) 小節旁的「前面插空白／後面插空白／換行」按鈕若壓到譜下方的拍子計數或手法字，整行按鈕一起移到這些字下方。
+function separateStaffChrome() {
+  const sheet = $("sheet");
+  if (!sheet) return;
+  const cr = (el) => { try { const r = el.getBoundingClientRect(); return r.width || r.height ? r : null; } catch (e) { return null; } };
+  const xOverlap = (a, b, pad = 1) => a.left < b.right + pad && b.left < a.right + pad;
+  for (const svg of sheet.querySelectorAll("svg")) {
+    const ctm = svg.getScreenCTM();
+    if (!ctm || !ctm.d) continue;
+    const scale = ctm.d;
+    const labels = [...svg.querySelectorAll(".bar-label-bg")].map((bg) => ({ bg, text: bg.nextElementSibling && bg.nextElementSibling.matches("text.abcjs-bar-number") ? bg.nextElementSibling : null, r: cr(bg) })).filter((l) => l.r);
+    if (!labels.length) continue;
+    const obstacles = [...svg.querySelectorAll(".abcjs-note, .abcjs-rest, .abcjs-beam-elem, .abcjs-stem, .abcjs-articulation, .abcjs-annotation, .abcjs-triplet, .abcjs-tuplet, .rs-mark, .abcjs-tempo, .abcjs-chord")]
+      .filter((el) => !el.classList.contains("bar-label-bg") && !el.closest(".abcjs-grace"))
+      .map(cr).filter(Boolean);
+    const groups = [];
+    for (const l of labels) {
+      const g = groups.find((g) => Math.abs(g[0].r.top - l.r.top) < 6);
+      if (g) g.push(l); else groups.push([l]);
+    }
+    let totalShiftPx = 0;
+    for (const g of groups) {
+      let shift = 0;
+      for (const l of g) {
+        for (const o of obstacles) {
+          if (!xOverlap(l.r, o)) continue;
+          if (o.bottom <= l.r.top + 0.5 || o.top >= l.r.bottom - 0.5) continue;
+          shift = Math.max(shift, l.r.bottom - o.top + 4);
+        }
+      }
+      if (shift <= 0.5) continue;
+      const dy = shift / scale;
+      for (const l of g) {
+        for (const el of [l.bg, l.text]) {
+          if (!el) continue;
+          el.setAttribute("transform", ("translate(0 " + (-dy).toFixed(2) + ") " + (el.getAttribute("transform") || "")).trim());
+        }
+      }
+      const topMost = Math.min(...g.map((l) => l.r.top)) - shift;
+      const svgTop = svg.getBoundingClientRect().top;
+      if (topMost < svgTop + 2) totalShiftPx = Math.max(totalShiftPx, svgTop + 2 - topMost);
+    }
+    if (totalShiftPx > 0) {
+      const vb = svg.viewBox && svg.viewBox.baseVal;
+      if (vb && vb.height) {
+        const add = totalShiftPx / scale;
+        svg.setAttribute("viewBox", vb.x + " " + (vb.y - add) + " " + vb.width + " " + (vb.height + add));
+        const wpx = parseFloat(svg.getAttribute("width")) || 0;
+        const hpx = parseFloat(svg.getAttribute("height")) || 0;
+        if (wpx && hpx) {
+          const nh = hpx * (vb.height + add) / vb.height;
+          svg.setAttribute("height", String(nh));
+          svg.style.height = nh + "px";
+          svg.style.aspectRatio = vb.width + " / " + (vb.height + add);
+        }
+        // 標籤跟著 viewBox 上移後仍在畫面內；小節按鈕是 HTML，重新定位。
+      }
+    }
+  }
+  renderStaffMeasureTools();
+  const below = [...sheet.querySelectorAll("svg text.abcjs-annotation, svg .abcjs-staff")];
+  const tools = [...sheet.querySelectorAll(".staff-m-tools")];
+  const rowsOf = [];
+  for (const t of tools) {
+    const r = t.getBoundingClientRect();
+    const row = rowsOf.find((x) => Math.abs(x.top - r.top) < 6);
+    if (row) row.items.push(t); else rowsOf.push({ top: r.top, items: [t] });
+  }
+  const sheetRect = sheet.getBoundingClientRect();
+  for (const row of rowsOf) {
+    let shift = 0;
+    for (const t of row.items) {
+      const tr = t.getBoundingClientRect();
+      const svg = [...sheet.querySelectorAll("svg")].find((s) => { const r = s.getBoundingClientRect(); return tr.top >= r.top - 2 && tr.top <= r.bottom + 80; });
+      for (const el of below) {
+        if (svg && !svg.contains(el)) continue;
+        const o = cr(el);
+        if (!o || !xOverlap(tr, o, 2)) continue;
+        if (el.classList.contains("abcjs-staff")) continue;
+        // 只看譜下方的字：在按鈕同一高度附近或更下面
+        if (o.bottom <= tr.top + 0.5) continue;
+        if (o.top > tr.bottom + 30) continue;
+        shift = Math.max(shift, o.bottom - tr.top + 4);
+      }
+    }
+    if (shift <= 0.5) continue;
+    for (const t of row.items) t.style.top = (parseFloat(t.style.top) + shift).toFixed(1) + "px";
+  }
+  // 按鈕若超出 #sheet 底部，撐高 #sheet，避免被下面的內容蓋住。
+  let maxBottom = 0;
+  for (const t of tools) maxBottom = Math.max(maxBottom, t.getBoundingClientRect().bottom - sheetRect.top);
+  if (maxBottom > sheet.clientHeight) sheet.style.minHeight = Math.ceil(maxBottom + 6) + "px";
+  else sheet.style.minHeight = "";
+}
+
 function decorateLoopBars() {
   staffRows = [];
   const g = state.groove;
@@ -5001,6 +5153,87 @@ function handleSingleMeasureTap(m) {
   }
 }
 
+
+// 2026-12-21R6：點「第N小節」標籤選取整個小節
+function staffLabelMeasureFromEvent(e) {
+  const t = e.target;
+  if (!t || !t.closest) return null;
+  const lab = t.closest("[data-label-m]");
+  if (!lab) return null;
+  const m = Number(lab.dataset.labelM);
+  return Number.isFinite(m) && m >= 0 && m < state.groove.measures ? m : null;
+}
+
+function selectWholeMeasureFromLabel(m) {
+  const g = state.groove;
+  const start = m * g.top * EDIT_TPB;
+  const end = start + g.top * EDIT_TPB;
+  const lastCell = editCellAt(end - 1, g).tick;
+  state.editSel = { a: start, b: lastCell, inst: null };
+  paintGrid();
+  paintLoopRangeHighlights();
+}
+
+// 2026-12-21R6：滑鼠移到五線譜上時，在即將點擊的線或間、時間位置顯示藍色標示
+function hideStaffHoverHint() {
+  document.querySelectorAll("#sheet svg .staff-hover-layer").forEach((el) => el.remove());
+}
+
+function staffPitchY(lines, step) {
+  return lines.line1Y - step * lines.halfStep;
+}
+
+function updateStaffHoverHint(e) {
+  if ((e.pointerType && e.pointerType !== "mouse") || state.staffMode === "loop") { hideStaffHoverHint(); return; }
+  if (e.buttons) { hideStaffHoverHint(); return; }
+  if (e.target && e.target.closest && e.target.closest(".staff-bar-tools-layer, button, [data-label-m]")) { hideStaffHoverHint(); return; }
+  const hit = staffHitAtPoint(e.clientX, e.clientY, { strict: true, pointerType: "mouse" });
+  if (!hit || !hit.cell || !hit.row.lines) { hideStaffHoverHint(); return; }
+  hideStaffHoverHint();
+  const row = hit.row;
+  const lines = row.lines;
+  const svg = row.svg;
+  let cy;
+  let onLine;
+  let x1;
+  let x2;
+  if (hit.note) {
+    cy = hit.note.cy;
+    x1 = hit.note.x1 - 3;
+    x2 = hit.note.x2 + 3;
+    const fStep = (lines.line1Y - cy) / lines.halfStep;
+    onLine = Math.abs(fStep - Math.round(fStep)) < 0.25 && Math.round(fStep) % 2 === 0;
+  } else {
+    if (!hit.drumTarget) return;
+    cy = staffPitchY(lines, hit.drumTarget.step);
+    onLine = hit.drumTarget.step % 2 === 0;
+    x1 = hit.cell.x1 + 1;
+    x2 = hit.cell.x2 - 1;
+    if (x2 - x1 < 10) { const mid = (x1 + x2) / 2; x1 = mid - 6; x2 = mid + 6; }
+  }
+  const layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  layer.setAttribute("class", "staff-hover-layer");
+  const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  const h = onLine ? lines.halfStep * 0.9 : lines.stepY * 0.86;
+  rect.setAttribute("class", "staff-hover-hint" + (hit.note ? " on-note" : ""));
+  rect.setAttribute("x", x1.toFixed(2));
+  rect.setAttribute("y", (cy - h / 2).toFixed(2));
+  rect.setAttribute("width", Math.max(8, x2 - x1).toFixed(2));
+  rect.setAttribute("height", h.toFixed(2));
+  rect.setAttribute("rx", "2");
+  layer.appendChild(rect);
+  if (onLine) {
+    const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    ln.setAttribute("class", "staff-hover-line");
+    ln.setAttribute("x1", x1.toFixed(2));
+    ln.setAttribute("x2", (x1 + Math.max(8, x2 - x1)).toFixed(2));
+    ln.setAttribute("y1", cy.toFixed(2));
+    ln.setAttribute("y2", cy.toFixed(2));
+    layer.appendChild(ln);
+  }
+  svg.appendChild(layer);
+}
+
 function bindSheetLoopSelect() {
   const sheet = $("sheet");
   const sheetWrap = $("sheetWrap");
@@ -5017,6 +5250,15 @@ function bindSheetLoopSelect() {
     if (e.button && e.button !== 0) return;
 
     if (e.target && e.target.closest && e.target.closest(".staff-bar-tools-layer, button")) return;
+
+    const labelM = staffLabelMeasureFromEvent(e);
+    if (labelM != null) {
+      e.preventDefault();
+      hideStaffHoverHint();
+      if (state.staffMode === "loop") handleSingleMeasureTap(labelM);
+      else selectWholeMeasureFromLabel(labelM);
+      return;
+    }
 
     if (state.staffMode !== "loop") {
       const hit = staffHitAtPoint(e.clientX, e.clientY, { strict: true, pointerType: e.pointerType || "mouse" });
@@ -5305,47 +5547,7 @@ function clipLenLabel(clip) {
   return span ? editLenLabel(span.len) : "";
 }
 
-function editClipBarHtml(g) {
-  const sel = activeEditSel(g);
-  const clip = state.clipboard;
-  const clipText = clip ? "剪貼簿：已存 " + clipLenLabel(clip) : "";
-  const mode = !!state.cellSelMode;
-  const pick = state.cellPick === "end" ? "end" : "start";
-  const modeHtml = '<div class="edit-cell-tools">'
-    + '<button type="button" class="edit-clip-btn cell-mode-btn' + (mode ? " on" : "") + '" data-action="cell-mode" aria-pressed="' + (mode ? "true" : "false") + '">' + (mode ? "✓ 點格子選取：開" : "點格子選取") + "</button>"
-    + (mode
-      ? '<span class="edit-pick-group" role="group" aria-label="點格子時要設定">'
-        + '<button type="button" class="edit-clip-btn pick-btn' + (pick === "start" ? " on" : "") + '" data-action="cell-pick" data-pick="start" aria-pressed="' + (pick === "start" ? "true" : "false") + '">設起點</button>'
-        + '<button type="button" class="edit-clip-btn pick-btn' + (pick === "end" ? " on" : "") + '" data-action="cell-pick" data-pick="end" aria-pressed="' + (pick === "end" ? "true" : "false") + '">設終點</button>'
-        + "</span>"
-        + '<span class="edit-clip-meta">' + (pick === "end" ? "現在點下面任何一格，就把它設為選取的終點。" : "現在點下面任何一格，就從那一格開始選（只選這一格也可以）。") + "</span>"
-      : '<span class="edit-clip-meta">要只選一個八分、十六分音符或任意長度時，先按「點格子選取」，再點下面格子裡的位置。</span>')
-    + "</div>";
-  if (!sel && !clip) {
-    return '<div id="editClipBar" class="edit-clip-bar noprint">'
-      + '<span class="edit-clip-status">剪下／複製／貼上：</span>'
-      + '<span class="edit-clip-meta">可直接在上方五線譜拖曳或點選範圍，也可點下方「選這小節」、拍子「選」或「點格子選取」。</span>'
-      + modeHtml
-      + "</div>";
-  }
-  const selText = sel ? "已選取：" + formatEditSelLabel(g, sel) : "請選要貼上的起始位置（小節、拍或格子）";
-  const canPaste = !!(clip && sel);
-  const pasteHint = canPaste
-    ? '<span class="edit-clip-meta">貼上會從' + (sel.a === sel.b || sel.start % EDIT_TPB !== 0 ? "起點那一格" : "選取起點") + "（" + editPosLabel(g, sel.start, { withCell: sel.start % EDIT_TPB !== 0 }) + "）開始覆蓋 " + clipLenLabel(clip) + "，不推移後面內容（可按復原還原）</span>"
-    : "";
-  return '<div id="editClipBar" class="edit-clip-bar' + (sel ? " has-sel" : "") + ' noprint">'
-    + '<span class="edit-clip-status">' + selText + "</span>"
-    + (clipText ? '<span class="edit-clip-meta">（' + clipText + "）</span>" : "")
-    + '<div class="edit-clip-actions">'
-    + '<button type="button" class="edit-clip-btn" data-action="clip-copy"' + (sel ? "" : " disabled") + ">複製</button>"
-    + '<button type="button" class="edit-clip-btn" data-action="clip-cut"' + (sel ? "" : " disabled") + ">剪下</button>"
-    + '<button type="button" class="edit-clip-btn primary" data-action="clip-paste"' + (canPaste ? "" : " disabled") + ' title="從所選起點覆蓋貼上（可復原）">覆蓋貼上</button>'
-    + (sel ? '<button type="button" class="edit-clip-btn ghost" data-action="clip-clear">取消選取</button>' : "")
-    + "</div>"
-    + pasteHint
-    + modeHtml
-    + "</div>";
-}
+// 2026-12-21R6：下方複製貼上與點格子選取工具列已移除，改在五線譜上操作。
 
 function toggleEditSelectMeasure(m) {
   const g = state.groove;

@@ -4417,7 +4417,7 @@ function paintLoopRangeBar() {
   let parts = [toggleHtml];
   if (isEdit) {
     if (sel) {
-      const instTag = state.editSel && state.editSel.inst ? "・" + drumInstLabel(state.editSel.inst) : "";
+      const instTag = state.editSel && state.editSel.inst ? "・" + (state.editSel.drumLabel || drumInstLabel(state.editSel.inst)) : "";
       parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + "</span>");
       parts.push(
         '<span class="staff-gp-tools" role="group" aria-label="五線譜音符編輯">'
@@ -4691,6 +4691,14 @@ const STAFF_DRUM_STEPS = [
   { step: 9, inst: "hh", value: "normal", label: "Hi-hat" },
   { step: 10, inst: "hh", value: "crash", label: "Crash" },
 ];
+
+// 2026-12-21R8：鈸類在選取標示上分開寫 Ride／Crash／Hi-hat，不再一律寫「鈸／Hi-hat」
+function cymbalLabelFromPitch(dataName) {
+  const n = String(dataName || "").trim();
+  if (n === "f" || n === "^f") return "Ride";
+  if (n === "a" || n === "c'") return "Crash";
+  return null;
+}
 
 function drumInstLabel(inst) {
   return { hh: "鈸／Hi-hat", snare: "小鼓", kick: "大鼓／腳", tom1: "高音 Tom", tom2: "中音 Tom", tom3: "低音 Tom" }[inst] || "音符";
@@ -5688,14 +5696,14 @@ function bindSheetLoopSelect() {
         return;
       }
       if (d.hitNote) {
-        state.editSel = { a: d.hitNote.tick, b: d.hitNote.tick, inst: d.hitNote.inst || null };
+        state.editSel = { a: d.hitNote.tick, b: d.hitNote.tick, inst: d.hitNote.inst || null, drumLabel: cymbalLabelFromPitch(d.hitNote.dataName) };
         paintGrid();
         paintLoopRangeHighlights();
         return;
       }
       if (d.drumTarget && !d.moved) {
         const res = M.inputDrumAtTick(state.groove, d.startTick, d.drumTarget);
-        state.editSel = { a: d.startTick, b: d.startTick, inst: d.drumTarget.inst };
+        state.editSel = { a: d.startTick, b: d.startTick, inst: d.drumTarget.inst, drumLabel: d.drumTarget.inst === "hh" ? d.drumTarget.label : null };
         if (res.changed) {
           commit(res.groove);
           toast("已輸入：" + d.drumTarget.label + "（" + editPosLabel(res.groove, d.startTick) + "）", 1600);

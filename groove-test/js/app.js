@@ -780,6 +780,10 @@ function renderNotation() {
   alignStickingsBelow(); // 2026-12-19：手法 R／L 回到同一排並對齊音符正下方
   decorateLoopBars(); // 2026-12-20Q1：譜面小節框選重複互動層與高亮
   separateStaffChrome(); // 2026-12-21R6：小節標籤、拍子計數與小節按鈕互不重疊
+  arrangeBarLabels(); // 2026-12-21R7：小節標籤固定在自己小節開頭上方、高於所有記號
+  separateStaffChrome(); // 標籤定位後再檢查一次按鈕與拍子計數
+  settleStaffToolsAndRows(); // 2026-12-21R7b：按鈕在譜與計數下方，下一行標籤在上一行按鈕下方
+  evenCountSpacing(); // 2026-12-21R7b：各行拍子計數字距一致
   pcUpdate(); // 2026-12-18M 第21條：重畫譜面後游標也要重畫
   requestAnimationFrame(fitWritingArea);
   scheduleBarNow();
@@ -5012,6 +5016,307 @@ function separateStaffChrome() {
   for (const t of tools) maxBottom = Math.max(maxBottom, t.getBoundingClientRect().bottom - sheetRect.top);
   if (maxBottom > sheet.clientHeight) sheet.style.minHeight = Math.ceil(maxBottom + 6) + "px";
   else sheet.style.minHeight = "";
+}
+
+// 2026-12-21R7：小節標籤固定放法。
+// 每個「第N小節」都放在自己小節開頭的上方、該行所有符槓／符桿／重音／上方記號之上，同一行的標籤同一高度。
+// 換行後那一行開頭的標籤不再往右找空位（之前會跑到譜的右邊外面）。標籤上方不夠空間時，把該行以下整段往下移。
+function arrangeBarLabels() {
+  const NS = "http://www.w3.org/2000/svg";
+  for (const svg of document.querySelectorAll("#sheet svg")) {
+    if (!svg.getScreenCTM || !svg.getScreenCTM()) continue;
+    const wrappers = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
+    if (!wrappers.length) continue;
+    const labels = [...svg.querySelectorAll(".bar-label-bg")].map((bg) => ({
+      bg,
+      text: bg.nextElementSibling && bg.nextElementSibling.matches("text.abcjs-bar-number") ? bg.nextElementSibling : null,
+      m: Number(bg.dataset.labelM),
+    })).filter((l) => Number.isFinite(l.m));
+    if (!labels.length) continue;
+    // 先拿掉先前加上的位移，從頭算
+    for (const l of labels) for (const el of [l.bg, l.text]) if (el) el.removeAttribute("transform");
+    const hits = new Map();
+    for (const h of svg.querySelectorAll(".loop-bar-hit")) {
+      const m = Number(h.dataset.loopM);
+      if (!hits.has(m)) hits.set(m, h);
+    }
+    const rows = wrappers.map((w) => {
+      const staff = w.querySelector(".abcjs-staff");
+      const sb = staff ? staff.getBoundingClientRect() : null;
+      const ms = new Set();
+      w.querySelectorAll(".loop-bar-hit").forEach((h) => ms.add(Number(h.dataset.loopM)));
+      return { w, sb, ms };
+    }).filter((r) => r.sb);
+    const contentSel = ".abcjs-note path, .abcjs-rest path, .abcjs-note text, .abcjs-beam-elem, .abcjs-stem, .abcjs-tempo, .abcjs-tuplet, .abcjs-triplet, text.abcjs-annotation, .abcjs-slur, .abcjs-tie, .rs-mark:not(.bar-label-bg), .abcjs-clef path, .abcjs-time-signature path";
+    const rowOf = (l) => {
+      const h = hits.get(l.m);
+      if (h) {
+        const w = h.closest("g.abcjs-staff-wrapper");
+        const r = rows.find((r) => r.w === w);
+        if (r) return r;
+      }
+      const w = l.bg.closest("g.abcjs-staff-wrapper");
+      return rows.find((r) => r.w === w) || rows[0];
+    };
+    const shiftEl = (el, dxPx, dyPx) => {
+      const ctm = el.getScreenCTM();
+      if (!ctm) return;
+      const sx = Math.hypot(ctm.a, ctm.b) || 1;
+      const sy = Math.hypot(ctm.c, ctm.d) || 1;
+      const prev = el.getAttribute("transform");
+      el.setAttribute("transform", `translate(${(dxPx / sx).toFixed(2)} ${(dyPx / sy).toFixed(2)})${prev ? " " + prev : ""}`);
+    };
+    const place = () => {
+      const byRow = new Map();
+      for (const l of labels) {
+        const r = rowOf(l);
+        if (!byRow.has(r)) byRow.set(r, []);
+        byRow.get(r).push(l);
+      }
+      for (const [r, ls] of byRow) {
+        let top = r.sb.top;
+        for (const el of r.w.querySelectorAll(contentSel)) {
+          if (el.classList.contains("bar-label-bg") || el.closest(".abcjs-grace")) continue;
+          if (el.matches("text.abcjs-annotation")) {
+            const b = el.getBoundingClientRect();
+            if (b.top > (r.sb.top + r.sb.bottom) / 2) continue; // 譜下方的手法／拍子計數不算
+          }
+          const b = el.getBoundingClientRect();
+          if (b.width || b.height) top = Math.min(top, b.top);
+        }
+        const gap = 5;
+        for (const l of ls) {
+          const lr = l.bg.getBoundingClientRect();
+          const h = hits.get(l.m);
+          let left = h ? h.getBoundingClientRect().left + 2 : lr.left;
+          if (l.m === 0 && !h) left = lr.left;
+          const svgR = svg.getBoundingClientRect();
+          if (h) {
+            const hr = h.getBoundingClientRect();
+            if (left + lr.width > hr.right - 2 && hr.width > lr.width) left = Math.max(hr.left, hr.right - 2 - lr.width);
+          }
+          left = Math.max(svgR.left + 1, left);
+          const dy = (top - gap) - lr.bottom;
+          const dx = left - lr.left;
+          for (const el of [l.bg, l.text]) if (el) shiftEl(el, dx, dy);
+        }
+      }
+    };
+    place();
+    // 往下推開：標籤若壓到上一行的拍子計數／手法／小節按鈕，或超出 SVG 頂端，就把該行以下往下移
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      const svgR = svg.getBoundingClientRect();
+      const scale = svg.getScreenCTM().d || 1;
+      const belowEls = [...svg.querySelectorAll("text.abcjs-annotation, .abcjs-note path, .abcjs-beam-elem")];
+      const tools = [...document.querySelectorAll("#sheet .staff-m-tools")];
+      for (let ri = 0; ri < rows.length; ri++) {
+        const r = rows[ri];
+        const ls = labels.filter((l) => rowOf(l) === r);
+        if (!ls.length) continue;
+        let need = 0;
+        for (const l of ls) {
+          const lr = l.bg.getBoundingClientRect();
+          if (ri === 0) {
+            if (lr.top < svgR.top + 2) need = Math.max(need, svgR.top + 2 - lr.top);
+            continue;
+          }
+          const prev = rows[ri - 1];
+          const prevBottomLimit = prev.sb.bottom;
+          const cands = [];
+          for (const el of belowEls) if (prev.w.contains(el)) cands.push(el.getBoundingClientRect());
+          for (const el of tools) {
+            const b = el.getBoundingClientRect();
+            if (b.top >= prevBottomLimit - 4 && b.top < r.sb.top) cands.push(b);
+          }
+          for (const b of cands) {
+            if (!(b.width || b.height)) continue;
+            if (b.bottom <= prevBottomLimit - 1) continue;
+            const xo = lr.left < b.right + 3 && b.left < lr.right + 3;
+            if (!xo) continue;
+            if (b.bottom + 5 > lr.top) need = Math.max(need, b.bottom + 5 - lr.top);
+          }
+          // 上一行任何內容（不限左右重疊）也不該低於標籤頂端太多時仍保持間距
+        }
+        if (need <= 0.5) continue;
+        moved = true;
+        if (ri === 0) {
+          const vb = svg.viewBox.baseVal;
+          const add = need / scale;
+          svg.setAttribute("viewBox", `${vb.x} ${vb.y - add} ${vb.width} ${vb.height + add}`);
+          const wpx = parseFloat(svg.getAttribute("width")) || 0;
+          const hpx = parseFloat(svg.getAttribute("height")) || 0;
+          if (wpx && hpx) {
+            const nh = hpx * (vb.height + add) / vb.height;
+            svg.setAttribute("height", String(nh));
+            svg.style.height = nh + "px";
+            svg.style.aspectRatio = vb.width + " / " + (vb.height + add);
+          }
+        } else {
+          const dyU = need / scale;
+          for (let k = ri; k < rows.length; k++) {
+            const w = rows[k].w;
+            w.setAttribute("transform", `translate(0 ${dyU.toFixed(2)}) ${w.getAttribute("transform") || ""}`.trim());
+          }
+          const vb = svg.viewBox.baseVal;
+          svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.width} ${vb.height + dyU}`);
+          const wpx = parseFloat(svg.getAttribute("width")) || 0;
+          const hpx = parseFloat(svg.getAttribute("height")) || 0;
+          if (wpx && hpx) {
+            const nh = hpx * (vb.height + dyU) / vb.height;
+            svg.setAttribute("height", String(nh));
+            svg.style.height = nh + "px";
+            svg.style.aspectRatio = vb.width + " / " + (vb.height + dyU);
+          }
+        }
+        // 行移動後，標籤跟著行移動，重新定位一次；按鈕重新定位
+        for (const l of labels) for (const el of [l.bg, l.text]) if (el) el.removeAttribute("transform");
+        place();
+        renderStaffMeasureTools();
+      }
+      if (!moved) break;
+    }
+  }
+}
+
+// 2026-12-21R7b：小節按鈕一定放在該行譜線與拍子計數／手法字的下方；
+// 下一行的「第N小節」標籤一定放在上一行按鈕下方，不夠空間就把下一行以下整段往下移。
+function settleStaffToolsAndRows() {
+  const sheet = $("sheet");
+  if (!sheet) return;
+  for (let iter = 0; iter < 6; iter++) {
+    let moved = false;
+    for (const svg of sheet.querySelectorAll("svg")) {
+      if (!svg.getScreenCTM || !svg.getScreenCTM()) continue;
+      const scale = svg.getScreenCTM().d || 1;
+      const wrappers = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
+      const sheetRect = sheet.getBoundingClientRect();
+      const rows = wrappers.map((w) => {
+        const staff = w.querySelector(".abcjs-staff");
+        if (!staff) return null;
+        const sb = staff.getBoundingClientRect();
+        const mid = (sb.top + sb.bottom) / 2;
+        // 小節框選層是放在 svg 底下、不在 wrapper 裡，所以用垂直位置判斷屬於哪一行
+        const ms = new Set([...svg.querySelectorAll(".loop-bar-hit")].filter((h) => {
+          const hb = h.getBoundingClientRect();
+          const cy = (hb.top + hb.bottom) / 2;
+          return cy >= sb.top - 40 && cy <= sb.bottom + 40;
+        }).map((h) => Number(h.dataset.loopM)));
+        let below = sb.bottom;
+        for (const t of w.querySelectorAll("text.abcjs-annotation")) {
+          const b = t.getBoundingClientRect();
+          if (b.top >= mid && (b.width || b.height)) below = Math.max(below, b.bottom);
+        }
+        for (const el of w.querySelectorAll(".abcjs-note path, .abcjs-rest path")) {
+          const b = el.getBoundingClientRect();
+          if (b.top >= mid && b.bottom < sb.bottom + 80 && (b.width || b.height)) below = Math.max(below, b.bottom);
+        }
+        return { w, sb, ms, below };
+      }).filter(Boolean);
+      if (!rows.length) continue;
+      const tools = [...sheet.querySelectorAll(".staff-m-tools")];
+      const rowTools = rows.map(() => []);
+      for (const t of tools) {
+        const m = Number(t.dataset.m);
+        const ri = rows.findIndex((r) => r.ms.has(m));
+        if (ri >= 0) rowTools[ri].push(t);
+      }
+      // 1) 按鈕移到譜線／計數下方
+      rows.forEach((r, ri) => {
+        const want = r.below + 5;
+        for (const t of rowTools[ri]) {
+          const b = t.getBoundingClientRect();
+          if (b.top < want - 0.5) t.style.top = (parseFloat(t.style.top) + (want - b.top)).toFixed(1) + "px";
+        }
+      });
+      // 2) 下一行標籤要在上一行按鈕下方
+      const labels = [...svg.querySelectorAll(".bar-label-bg")].map((bg) => ({ bg, m: Number(bg.dataset.labelM) }));
+      for (let ri = 1; ri < rows.length; ri++) {
+        const prev = rows[ri - 1];
+        let prevBottom = prev.below;
+        for (const t of rowTools[ri - 1]) prevBottom = Math.max(prevBottom, t.getBoundingClientRect().bottom);
+        const ls = labels.filter((l) => rows[ri].ms.has(l.m));
+        if (!ls.length) continue;
+        const labelTop = Math.min(...ls.map((l) => l.bg.getBoundingClientRect().top));
+        const need = prevBottom + 10 - labelTop;
+        if (need <= 0.5) continue;
+        moved = true;
+        const dyU = need / scale;
+        for (let k = ri; k < rows.length; k++) {
+          const w = rows[k].w;
+          w.setAttribute("transform", `translate(0 ${dyU.toFixed(2)}) ${w.getAttribute("transform") || ""}`.trim());
+        }
+        const vb = svg.viewBox.baseVal;
+        svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.width} ${vb.height + dyU}`);
+        const wpx = parseFloat(svg.getAttribute("width")) || 0;
+        const hpx = parseFloat(svg.getAttribute("height")) || 0;
+        if (wpx && hpx) {
+          const nh = hpx * (vb.height + dyU) / vb.height;
+          svg.setAttribute("height", String(nh));
+          svg.style.height = nh + "px";
+          svg.style.aspectRatio = vb.width + " / " + (vb.height + dyU);
+        }
+        break; // 重新量一次
+      }
+      if (moved) {
+        decorateLoopBars();
+        arrangeBarLabels();
+      }
+    }
+    if (!moved) break;
+  }
+  // 按鈕若超出 #sheet 底部，撐高 #sheet
+  const sheetRect = sheet.getBoundingClientRect();
+  let maxBottom = 0;
+  for (const t of sheet.querySelectorAll(".staff-m-tools")) maxBottom = Math.max(maxBottom, t.getBoundingClientRect().bottom - sheetRect.top);
+  for (const svg of sheet.querySelectorAll("svg")) maxBottom = Math.max(maxBottom, svg.getBoundingClientRect().bottom - sheetRect.top);
+  if (maxBottom > sheet.clientHeight) sheet.style.minHeight = Math.ceil(maxBottom + 8) + "px";
+}
+
+// 2026-12-21R7b：拍子計數／手法字在比較窄的行（一行小節較多、或最後一行被壓短）會擠成「1&2&3&4&」。
+// 以最寬鬆那一行的字距為準，把太擠的那一行字縮小，讓各行字與字之間的空隙看起來一致。
+function evenCountSpacing() {
+  // 讓各行拍子計數／手法字之間的空隙（像素）跟第一行一樣大。
+  // 比較擠的行把字縮小，字縮小後空隙變大；字級不小於原本的 60%，也不小於 11。
+  for (const svg of document.querySelectorAll("#sheet svg")) {
+    const rows = [...svg.querySelectorAll("g.abcjs-staff-wrapper")];
+    const info = [];
+    for (const w of rows) {
+      const staff = w.querySelector(".abcjs-staff");
+      if (!staff) continue;
+      const sb = staff.getBoundingClientRect();
+      const mid = (sb.top + sb.bottom) / 2;
+      const ts = [...w.querySelectorAll("text.abcjs-annotation")].filter((t) => t.getBoundingClientRect().top >= mid);
+      if (ts.length < 2) continue;
+      const items = ts.map((t) => ({ t, b: t.getBoundingClientRect(), fs0: parseFloat(t.getAttribute("font-size")) || 16 })).sort((a, b) => a.b.left - b.b.left);
+      info.push({ items });
+    }
+    if (info.length < 2) continue;
+    const medGap = (row) => {
+      const gs = [];
+      for (let i = 1; i < row.items.length; i++) gs.push(row.items[i].b.left - row.items[i - 1].b.right);
+      gs.sort((x, y) => x - y);
+      return gs[Math.floor(gs.length / 2)];
+    };
+    const target = medGap(info[0]);
+    if (!(target > 2)) continue;
+    info.forEach((row, i) => {
+      if (i === 0) return;
+      for (let pass = 0; pass < 16; pass++) {
+        const cur = medGap(row);
+        if (cur >= target - 0.6) break;
+        let stop = false;
+        row.items.forEach((it) => {
+          const fs = parseFloat(it.t.getAttribute("font-size")) || it.fs0;
+          const next = Math.max(it.fs0 * 0.6, 11, fs * 0.95);
+          if (next >= fs - 0.01) stop = true;
+          it.t.setAttribute("font-size", next.toFixed(2));
+        });
+        row.items.forEach((it) => { it.b = it.t.getBoundingClientRect(); });
+        if (stop) break;
+      }
+    });
+  }
 }
 
 function decorateLoopBars() {

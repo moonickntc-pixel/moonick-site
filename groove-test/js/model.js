@@ -3355,3 +3355,265 @@ export function pasteSpan(g, destTick, clipInput) {
     changedDivs,
   };
 }
+
+
+// ---- 2026-12-21R5：五線譜比照 Guitar Pro 編輯（點擊輸入鼓點、+/- 調時值、R 變休止符） ----
+
+const DRUM_KEYS = ["hh", "snare", "kick", "tom1", "tom2", "tom3"];
+
+function beatCanUseCells(g, gb, cells) {
+  const step = TICKS_PER_BEAT / cells;
+  const bs = gb * TICKS_PER_BEAT;
+  for (let t = 0; t < TICKS_PER_BEAT; t++) {
+    if (t % step === 0) continue;
+    const abs = bs + t;
+    for (const key of INSTRUMENTS) {
+      const v = g[key] && g[key][abs];
+      if (v != null && v !== "") return false;
+    }
+  }
+  return true;
+}
+
+/** 在指定 tick 位置輸入對應鼓件（不覆蓋其他鼓件，kick 與 foot 同時有則合成 both）。 */
+export function inputDrumAtTick(g, tick, target) {
+  if (!g || !target || !target.inst) return { groove: g, changed: false };
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const t = clampInt(tick, 0, total - 1, 0);
+  const { inst, value = "normal" } = target;
+  if (!DRUM_KEYS.includes(inst)) return { groove: g, changed: false };
+
+  let next = cloneGroove(g);
+  let tv = tickView(next);
+  let idx = tv.map[t];
+  if (idx < 0) {
+    next = expandGrooveToTicks(next);
+    ensureBeatDivs(next);
+    idx = t;
+  }
+
+  let newVal = value;
+  if (inst === "kick") {
+    const cur = next.kick[idx];
+    if (value === "normal" && (cur === "splash" || cur === "both")) newVal = "both";
+    else if (value === "splash" && (cur === "normal" || cur === "both")) newVal = "both";
+  }
+
+  const prevVal = next[inst][idx];
+  const needToms = inst === "tom3" ? 3 : inst === "tom2" ? 2 : inst === "tom1" ? 1 : 0;
+  const tomsChanged = needToms > (next.showToms || 0);
+  if (prevVal === newVal && !tomsChanged) return { groove: g, changed: false };
+
+  next[inst][idx] = newVal;
+  if (tomsChanged) next.showToms = needToms;
+  return { groove: next, changed: true };
+}
+
+/** 將選取範圍的鼓點變成休止符（保留歌詞與手法）。 */
+export function restSpan(g, startTick, lenTicks) {
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const a = clampInt(startTick, 0, total - 1, 0);
+  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
+  const { map } = tickView(g);
+  const next = cloneGroove(g);
+  let changed = false;
+  for (let t = a; t < a + len; t++) {
+    const idx = map[t];
+    if (idx < 0) continue;
+    for (const key of DRUM_KEYS) {
+      if (next[key][idx] != null) {
+        next[key][idx] = null;
+        changed = true;
+      }
+    }
+  }
+  return { groove: changed ? next : g, changed };
+}
+
+/** 刪除指定鼓件（若未指定則清空範圍內所有鼓點，保留歌詞與手法）。 */
+export function deleteDrumInSpan(g, startTick, lenTicks, inst = null) {
+  if (!inst || !DRUM_KEYS.includes(inst)) return restSpan(g, startTick, lenTicks);
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const a = clampInt(startTick, 0, total - 1, 0);
+  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
+  const { map } = tickView(g);
+  const next = cloneGroove(g);
+  let changed = false;
+  for (let t = a; t < a + len; t++) {
+    const idx = map[t];
+    if (idx < 0) continue;
+    if (next[inst][idx] != null) {
+      next[inst][idx] = null;
+      changed = true;
+    }
+  }
+  return { groove: changed ? next : g, changed };
+}
+
+/**
+ * 比照 Guitar Pro 調整選取音符的時值：
+ * dir > 0（按 +）：時值變細（例：4分→8分→16分→32分；三連音→六連音），將選取音符細分為兩顆較細音符。
+ * dir < 0（按 -）：時值變寬（例：32分→16分→8分→4分；六連音→三連音），吸收同拍內被覆蓋的相鄰次音符。
+ * 每一拍總長固定 24 tick，小節長度絕對不變、後面小節絕不錯位。
+ */
+export function changeSelectionDuration(g, startTick, lenTicks, dir, { inst = null } = {}) {
+  if (!g || !dir) return { groove: g, changed: false };
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const a = clampInt(startTick, 0, total - 1, 0);
+  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
+  const end = Math.min(total, a + len);
+
+  const next = expandGrooveToTicks(g);
+  ensureBeatDivs(next);
+  const def = defaultCellsPerBeat(next);
+  const firstGb = Math.floor(a / tpb);
+  const lastGb = Math.floor((end - 1) / tpb);
+  let changed = false;
+  let noteChanged = false;
+  let gridOnlyChanged = false;
+
+  for (let gb = firstGb; gb <= lastGb; gb++) {
+    const bs = gb * tpb;
+    const be = bs + tpb;
+    const selLo = Math.max(a, bs);
+    const selHi = Math.min(end, be);
+    const curCells = cellsPerBeatAt(next, gb);
+    const isTrip = curCells === 3 || curCells === 6;
+    const ladder = isTrip ? [24, 8, 4] : [24, 12, 6, 3];
+
+    let keys = inst && DRUM_KEYS.includes(inst) ? [inst] : DRUM_KEYS;
+    // 若指定鼓件在選取範圍沒有音，改對範圍內所有有音的鼓件作用
+    const hasKeyHit = (ks) => {
+      for (const k of ks) {
+        for (let t = selLo; t < selHi; t++) {
+          if (next[k][t] != null) return true;
+        }
+      }
+      return false;
+    };
+    if (keys.length === 1 && !hasKeyHit(keys)) keys = DRUM_KEYS;
+
+    if (!hasKeyHit(keys)) {
+      // 選到的是休止符／空白格：調整這一拍的分格細度
+      const wantCells = dir > 0
+        ? (isTrip ? (curCells < 6 ? 6 : curCells) : (curCells < 4 ? 4 : curCells < 8 ? 8 : curCells))
+        : (isTrip ? (curCells > 3 ? 3 : curCells) : (curCells > 4 ? 4 : curCells > 2 ? 2 : curCells));
+      if (wantCells !== curCells && (dir > 0 || beatCanUseCells(next, gb, wantCells))) {
+        next.beatDivs[gb] = wantCells === def ? null : wantCells;
+        changed = true;
+        gridOnlyChanged = true;
+      }
+      continue;
+    }
+
+    let needCells = curCells;
+
+    if (dir > 0) {
+      // + 變細
+      for (const k of keys) {
+        const allOnsets = [];
+        for (let t = bs; t < be; t++) if (next[k][t] != null) allOnsets.push(t);
+        const selOnsets = allOnsets.filter((t) => t >= selLo && t < selHi);
+        if (!selOnsets.length) continue;
+
+        const splits = [];
+        for (const t of selOnsets) {
+          const idxAll = allOnsets.indexOf(t);
+          const nextOnset = idxAll + 1 < allOnsets.length ? allOnsets[idxAll + 1] : be;
+          const span = nextOnset - t;
+          // 找出目前最接近且 <= span 的階梯時值
+          let curIdx = ladder.findIndex((d) => d <= span);
+          if (curIdx < 0) curIdx = ladder.length - 1;
+          if (curIdx >= ladder.length - 1) continue; // 已是最細
+          const newDur = ladder[curIdx + 1];
+          const mid = t + newDur;
+          if (mid < be && next[k][mid] == null) {
+            splits.push({ tick: mid, val: next[k][t], newDur });
+          }
+        }
+        for (const sp of splits) {
+          next[k][sp.tick] = sp.val;
+          const req = Math.round(tpb / sp.newDur);
+          if (req > needCells) needCells = req;
+          changed = true;
+          noteChanged = true;
+        }
+      }
+      if (needCells !== curCells) {
+        next.beatDivs[gb] = needCells === def ? null : needCells;
+        changed = true;
+      }
+    } else {
+      // - 變寬
+      for (const k of keys) {
+        const allOnsets = [];
+        for (let t = bs; t < be; t++) if (next[k][t] != null) allOnsets.push(t);
+        const selOnsets = allOnsets.filter((t) => t >= selLo && t < selHi);
+        if (!selOnsets.length) continue;
+
+        if (selOnsets.length === 1) {
+          const t = selOnsets[0];
+          const idxAll = allOnsets.indexOf(t);
+          const nextOnset = idxAll + 1 < allOnsets.length ? allOnsets[idxAll + 1] : be;
+          const span = nextOnset - t;
+          // 找嚴格大於 span 的下一個較寬時值
+          let newDur = null;
+          for (let i = ladder.length - 1; i >= 0; i--) {
+            if (ladder[i] > span) { newDur = ladder[i]; break; }
+          }
+          if (newDur == null) continue;
+          const clearUntil = Math.min(be, t + newDur);
+          for (let ct = t + 1; ct < clearUntil; ct++) {
+            if (next[k][ct] != null) {
+              next[k][ct] = null;
+              changed = true;
+              noteChanged = true;
+            }
+          }
+        } else {
+          // 框選多顆音符：找出選取內最細的間隔，往上一階合併
+          let minSpan = tpb;
+          for (const t of selOnsets) {
+            const idxAll = allOnsets.indexOf(t);
+            const nextOnset = idxAll + 1 < allOnsets.length ? allOnsets[idxAll + 1] : be;
+            minSpan = Math.min(minSpan, nextOnset - t);
+          }
+          let newDur = null;
+          for (let i = ladder.length - 1; i >= 0; i--) {
+            if (ladder[i] > minSpan) { newDur = ladder[i]; break; }
+          }
+          if (newDur == null) continue;
+          const base = selOnsets[0];
+          for (const t of selOnsets) {
+            if ((t - base) % newDur !== 0) {
+              next[k][t] = null;
+              changed = true;
+              noteChanged = true;
+            }
+          }
+        }
+      }
+      // 變寬後若不再需要過細的分格，順便收斂回較乾淨的格數（不低於預設）
+      if (isTrip) {
+        if (curCells === 6 && beatCanUseCells(next, gb, 3)) {
+          next.beatDivs[gb] = 3 === def ? null : 3;
+        }
+      } else {
+        let target = curCells;
+        if (target === 8 && beatCanUseCells(next, gb, 4)) target = 4;
+        if (target === 4 && def <= 2 && beatCanUseCells(next, gb, 2)) target = 2;
+        if (target !== curCells) {
+          next.beatDivs[gb] = target === def ? null : target;
+        }
+      }
+    }
+  }
+
+  if (!changed) return { groove: g, changed: false };
+  const finalGroove = hasBeatDivs(next) ? next : collapseGrooveIfUniform(next);
+  return { groove: finalGroove, changed: true, noteChanged, gridOnlyChanged };
+}

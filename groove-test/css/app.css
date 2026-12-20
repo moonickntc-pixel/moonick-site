@@ -1711,3 +1711,100 @@ html[data-school] .menu .chip-row button.on {
     display: none !important;
   }
 }
+
+
+/* 2026-12-21R5：五線譜比照 GP 編輯（點位置輸入、點音符選取、選取小工具列、五線譜小節旁插空白與換行） */
+#sheet {
+  position: relative;
+}
+#sheet svg.staff-edit-mode .loop-bar-hit {
+  cursor: crosshair;
+  touch-action: none;
+}
+.staff-gp-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.staff-act-btn.gp-btn {
+  min-width: 30px;
+  font-weight: 800;
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+.staff-act-btn.gp-btn:hover {
+  background: #e2e8f0;
+}
+.staff-bar-tools-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.staff-m-tools {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: auto;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.staff-m-num {
+  font-size: 10px;
+  font-weight: 800;
+  color: #64748b;
+  margin-right: 1px;
+  user-select: none;
+}
+.staff-m-btn {
+  appearance: none;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  padding: 2px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.staff-m-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.staff-m-btn.br.on {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.staff-m-btn.at-limit {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+@media (max-width: 520px) {
+  .staff-gp-tools {
+    width: 100%;
+    gap: 5px;
+  }
+  .staff-act-btn,
+  .staff-act-btn.gp-btn {
+    min-height: 32px;
+    padding: 4px 9px;
+    font-size: 13px;
+  }
+  .staff-m-btn {
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+}
+@media print {
+  .staff-bar-tools-layer,
+  .staff-gp-tools {
+    display: none !important;
+  }
+}

@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261218N2";
+import * as M from "./model.js?v=20261221R1";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261220Q1";
 
 const kit = createKit();
@@ -58,6 +58,8 @@ const state = {
   mixedWarned: {},
   suppressClick: false,
   loopRange: null, // 2026-12-20Q1: null = 整份譜；{ from, to } (0-based) = 框選小節重複
+  editSel: null, // 2026-12-21R1: { from, to } (0-based globalBeat) = 編輯選取（剪下／複製／貼上）
+  clipboard: null, // 2026-12-21R1: copyBeats() 回傳的拍段剪貼簿
 };
 
 const $ = (id) => document.getElementById(id);
@@ -85,6 +87,7 @@ function commit(next, { history = true } = {}) {
   }
   state.groove = next;
   clampLoopRange();
+  clampEditSel();
   state.abcDirty = false;
   paint();
   writeUrl();
@@ -282,6 +285,7 @@ function paintGrid() {
       <button type="button" class="lyric-paste-main" data-action="paste-lyrics" aria-label="貼整句歌詞，自動對到拍點">貼整句歌詞</button>
       <span class="lyric-paste-hint">貼上整句或整段，自動對到大鼓拍點。一個中文字對一下，空格和標點會略過；也可改對小鼓或每個格子。</span>
     </div>`;
+  html += editClipBarHtml(g);
   html += '<div class="editor-row"><div class="measures">';
   for (let m = 0; m < g.measures; m++) {
     const labels = [`<div class="lyric-spacer">歌詞<button type="button" class="lyric-paste-btn" data-action="paste-lyrics" data-m="${m}" title="從第 ${m + 1} 小節貼上整句歌詞">貼整句</button></div>`, `<div class="beat-spacer"></div>`];
@@ -306,9 +310,13 @@ function paintGrid() {
         const pip = custom ? (c === 0 ? "pip-beat" : "") : pipClass(defaultCells, c);
         const lyric = escapeAttr((g.lyrics && g.lyrics[i]) || "");
         let cells = `<input class="lyric" data-i="${i}" value="${lyric}" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lyric ${i + 1}" />`;
+        const gb = m * g.top + b;
+        const beatSelected = isBeatEditSelected(gb);
         if (c === 0) {
           const tag = custom ? `<abbr class="sub-tag" title="這一拍是 ${beatCells === 3 ? "3連音" : beatCells === 6 ? "6連音" : beatCells === 8 ? "8連音" : beatCells === 2 ? "8分" : "16分"}">${beatCells === 3 ? "3" : beatCells === 6 ? "6" : beatCells === 8 ? "8" : beatCells === 2 ? "8分" : "16分"}</abbr>` : "";
           cells += `<button type="button" class="beat-no beat-subdiv${custom ? " custom" : ""}" data-action="beat-subdiv-menu" data-m="${m}" data-b="${b}" title="點這裡可把這一拍改成 3、6 或 8 連音" aria-label="第 ${b + 1} 拍的格子${custom ? "，目前是自訂連音" : ""}">${b + 1}${tag}</button>`;
+        } else if (c === 1) {
+          cells += `<div class="beat-no"><button type="button" class="beat-sel-btn${beatSelected ? " on" : ""}" data-action="sel-beat" data-gb="${gb}" aria-pressed="${beatSelected ? "true" : "false"}" title="點選第 ${m + 1} 小節第 ${b + 1} 拍進行剪下／複製／貼上">${beatSelected ? "✓" : "選"}</button></div>`;
         } else {
           cells += `<div class="beat-no"></div>`;
         }
@@ -319,7 +327,8 @@ function paintGrid() {
         beatCols += `<div class="col ${pip}" data-col="${i}">${cells}</div>`;
       }
       const parity = b % 2 === 0 ? "beat-a" : "beat-b";
-      cols += `<div class="beat-group ${parity}" data-b="${b}" style="--n:${beatCells}">${beatCols}</div>`;
+      const gbSel = isBeatEditSelected(m * g.top + b) ? " edit-selected" : "";
+      cols += `<div class="beat-group ${parity}${gbSel}" data-m="${m}" data-b="${b}" data-gb="${m * g.top + b}" style="--n:${beatCells}">${beatCols}</div>`;
       if (b !== g.top - 1) cols += '<div class="group-gap" aria-hidden="true"></div>';
     }
     const lineTop = 48 + 28 + (showStick ? 40 : 0);
@@ -331,6 +340,11 @@ function paintGrid() {
       <span class="measure-no">${m + 1}</span>
       ${g.measures > 1 ? `<button type="button" class="close-measure" data-action="close-measure" data-m="${m}" aria-label="Remove measure ${m + 1}">×</button>` : ""}
       ${m < g.measures - 1 ? `<button type="button" class="break-measure${M.hasBreakAfter(g, m) ? " on" : ""}" data-action="toggle-break" data-m="${m}" aria-pressed="${M.hasBreakAfter(g, m) ? "true" : "false"}" title="在第 ${m + 1} 小節後面換行（上方的五線譜從下一小節換到新的一行）" aria-label="在第 ${m + 1} 小節後換行"><span class="br-icon" aria-hidden="true">↵</span><span class="br-long">在這小節後換行</span><span class="br-short">換行</span></button>` : ""}
+      <div class="measure-edit-bar noprint">
+        <button type="button" class="measure-tool-btn sel-btn${isMeasureWholeEditSelected(g, m) ? " on" : ""}" data-action="sel-measure" data-m="${m}" title="選取第 ${m + 1} 小節來剪下、複製或貼上">${isMeasureWholeEditSelected(g, m) ? "✓ 已選這小節" : "選這小節"}</button>
+        ${m === 0 ? `<button type="button" class="measure-tool-btn ins-btn${g.measures >= M.MAX_MEASURES ? " at-limit" : ""}" data-action="insert-measure" data-at="0" title="在第 1 小節前面插入一個空白小節">＋前面插空白</button>` : ""}
+        <button type="button" class="measure-tool-btn ins-btn${g.measures >= M.MAX_MEASURES ? " at-limit" : ""}" data-action="insert-measure" data-at="${m + 1}" title="在第 ${m + 1} 小節後面插入一個空白小節">＋後面插空白</button>
+      </div>
       <div class="staff-row">
         <div class="labels">${labels.join("")}</div>
         <div class="columns">
@@ -2579,12 +2593,14 @@ function handleAction(el, event) {
     next.metronome = state.groove.metronome;
     state.perm.kind = "none";
     state.loopRange = null;
+    state.editSel = null;
     closeFloaters();
     commit(next);
   } else if (action === "help") openHelp("help");
   else if (action === "about") openHelp("about");
   else if (action === "clear") {
     state.loopRange = null;
+    state.editSel = null;
     clearDraft();
     commit(M.clearNotes(state.groove));
   }
@@ -2652,8 +2668,26 @@ function handleAction(el, event) {
     renderNotation();
   } else if (action === "save-abc") {
     downloadBlob(`${fileStem()}.abc`, new Blob([$("abc").value], { type: "text/plain" }));
-  } else if (action === "add-measure") commit(M.addMeasure(state.groove));
-  else if (action === "close-measure") commit(M.removeMeasure(state.groove, Number(el.dataset.m)));
+  } else if (action === "add-measure") {
+    if (state.groove.measures >= M.MAX_MEASURES) toast(`已達 ${M.MAX_MEASURES} 小節上限，無法再新增小節`);
+    else commit(M.addMeasure(state.groove));
+  } else if (action === "insert-measure") {
+    insertBlankMeasureAt(Number(el.dataset.at));
+  } else if (action === "sel-measure") {
+    toggleEditSelectMeasure(Number(el.dataset.m));
+  } else if (action === "sel-beat") {
+    toggleEditSelectBeat(Number(el.dataset.gb));
+  } else if (action === "clip-copy") {
+    copyEditSelection();
+  } else if (action === "clip-cut") {
+    cutEditSelection();
+  } else if (action === "clip-paste") {
+    pasteAtEditSelection();
+  } else if (action === "clip-clear") {
+    state.editSel = null;
+    paintGrid();
+    paintLoopRangeHighlights();
+  } else if (action === "close-measure") commit(M.removeMeasure(state.groove, Number(el.dataset.m)));
   else if (action === "toggle-split") {
     const next = M.cloneGroove(state.groove);
     next.split = !next.split;
@@ -3230,6 +3264,7 @@ function boot() {
   });
 
   bindSheetLoopSelect();
+  bindEditClipboardKeys();
   window.addEventListener("resize", scheduleNotation);
 }
 
@@ -3627,6 +3662,7 @@ function impApplyRange() {
   const result = window.DrumImport.buildGroove(M, imp.song, from, to);
   state.perm.kind = "none";
   state.loopRange = null;
+  state.editSel = null;
   commit(result.groove);
   impShowWarnings(result.warnings);
   const rangeText = result.from === result.to ? `第 ${result.from} 小節` : `第 ${result.from}–${result.to} 小節`;
@@ -4527,4 +4563,219 @@ function bindSheetLoopSelect() {
 
   window.addEventListener("pointerup", (e) => finish(e, false));
   window.addEventListener("pointercancel", (e) => finish(e, true));
+}
+
+
+// ---- 2026-12-21R1：編輯選取（剪下／複製／貼上）與任意位置插入空白小節 ----
+function clampEditSel() {
+  if (!state.editSel) return;
+  const maxB = Math.max(0, (state.groove.measures || 1) * (state.groove.top || 4) - 1);
+  if (state.editSel.from > maxB || state.editSel.to > maxB) {
+    state.editSel = null;
+  }
+}
+
+function activeEditSel(g = state.groove) {
+  if (!state.editSel || !g) return null;
+  const maxB = Math.max(0, g.measures * g.top - 1);
+  const a = Math.max(0, Math.min(maxB, Math.min(state.editSel.from, state.editSel.to)));
+  const b = Math.max(0, Math.min(maxB, Math.max(state.editSel.from, state.editSel.to)));
+  return { from: a, to: b };
+}
+
+function isBeatEditSelected(gb) {
+  const s = activeEditSel();
+  return !!(s && gb >= s.from && gb <= s.to);
+}
+
+function isMeasureWholeEditSelected(g, m) {
+  const s = activeEditSel(g);
+  if (!s) return false;
+  const start = m * g.top;
+  const end = start + g.top - 1;
+  return s.from <= start && s.to >= end;
+}
+
+function formatBeatRangeLabel(g, from, to) {
+  const top = g.top || 4;
+  const m1 = Math.floor(from / top) + 1;
+  const b1 = (from % top) + 1;
+  const m2 = Math.floor(to / top) + 1;
+  const b2 = (to % top) + 1;
+  const count = to - from + 1;
+  if (from % top === 0 && count % top === 0) {
+    const bars = count / top;
+    return bars === 1 ? `第 ${m1} 小節（${count} 拍）` : `第 ${m1}–${m2} 小節（共 ${bars} 小節）`;
+  }
+  if (m1 === m2) {
+    return b1 === b2 ? `第 ${m1} 小節 第 ${b1} 拍` : `第 ${m1} 小節 第 ${b1}–${b2} 拍（${count} 拍）`;
+  }
+  return `第 ${m1} 小節第 ${b1} 拍 ～ 第 ${m2} 小節第 ${b2} 拍（共 ${count} 拍）`;
+}
+
+function editClipBarHtml(g) {
+  const sel = activeEditSel(g);
+  const clip = state.clipboard;
+  const clipText = clip ? `剪貼簿：已存 ${clip.beats.length} 拍` : "";
+  if (!sel && !clip) {
+    return `<div id="editClipBar" class="edit-clip-bar noprint">
+      <span class="edit-clip-status">剪下／複製／貼上：</span>
+      <span class="edit-clip-meta">點小節的「選這小節」或拍子上的「選」（可連點兩處選連續範圍）。上方五線譜點小節仍為重複播放。</span>
+    </div>`;
+  }
+  const selText = sel ? `已選取：${formatBeatRangeLabel(g, sel.from, sel.to)}` : "請點要貼上的起始小節或拍子";
+  const canPaste = !!(clip && sel);
+  return `<div id="editClipBar" class="edit-clip-bar${sel ? " has-sel" : ""} noprint">
+    <span class="edit-clip-status">${selText}</span>
+    ${clipText ? `<span class="edit-clip-meta">（${clipText}）</span>` : ""}
+    <div class="edit-clip-actions">
+      <button type="button" class="edit-clip-btn" data-action="clip-copy"${sel ? "" : " disabled"}>複製</button>
+      <button type="button" class="edit-clip-btn" data-action="clip-cut"${sel ? "" : " disabled"}>剪下</button>
+      <button type="button" class="edit-clip-btn primary" data-action="clip-paste"${canPaste ? "" : " disabled"} title="從所選起點覆蓋貼上相同拍數（可復原）">覆蓋貼上</button>
+      ${sel ? '<button type="button" class="edit-clip-btn ghost" data-action="clip-clear">取消選取</button>' : ""}
+    </div>
+    ${canPaste ? '<span class="edit-clip-meta">貼上會從選取起點覆蓋相同長度（可按復原還原）</span>' : ""}
+  </div>`;
+}
+
+function toggleEditSelectMeasure(m) {
+  const g = state.groove;
+  const start = m * g.top;
+  const end = start + g.top - 1;
+  const cur = activeEditSel(g);
+  if (!cur) {
+    state.editSel = { from: start, to: end };
+  } else if (cur.from === start && cur.to === end) {
+    state.editSel = null;
+  } else if (cur.to - cur.from + 1 === g.top && cur.from % g.top === 0) {
+    // 原本選單一小節 -> 再點另一小節擴展成連續多小節
+    state.editSel = { from: Math.min(cur.from, start), to: Math.max(cur.to, end) };
+  } else {
+    state.editSel = { from: start, to: end };
+  }
+  paintGrid();
+  paintLoopRangeHighlights();
+}
+
+function toggleEditSelectBeat(gb) {
+  const g = state.groove;
+  const cur = activeEditSel(g);
+  if (!cur) {
+    state.editSel = { from: gb, to: gb };
+  } else if (cur.from === gb && cur.to === gb) {
+    state.editSel = null;
+  } else if (cur.from === cur.to) {
+    // 原本選單一拍 -> 再點另一拍擴展成連續拍段（可跨小節）
+    state.editSel = { from: Math.min(cur.from, gb), to: Math.max(cur.to, gb) };
+  } else {
+    state.editSel = { from: gb, to: gb };
+  }
+  paintGrid();
+  paintLoopRangeHighlights();
+}
+
+function copyEditSelection() {
+  const g = state.groove;
+  const sel = activeEditSel(g);
+  if (!sel) {
+    toast("請先點「選這小節」或拍子上的「選」框選範圍");
+    return;
+  }
+  state.clipboard = M.copyBeats(g, sel.from, sel.to);
+  paintGrid();
+  paintLoopRangeHighlights();
+  toast(`已複製：${formatBeatRangeLabel(g, sel.from, sel.to)}（含鼓點、手法、拍子分格與歌詞）`);
+}
+
+function cutEditSelection() {
+  const g = state.groove;
+  const sel = activeEditSel(g);
+  if (!sel) {
+    toast("請先點「選這小節」或拍子上的「選」框選範圍");
+    return;
+  }
+  state.clipboard = M.copyBeats(g, sel.from, sel.to);
+  const label = formatBeatRangeLabel(g, sel.from, sel.to);
+  const next = M.clearBeats(g, sel.from, sel.to);
+  commit(next);
+  toast(`已剪下：${label}（原位置已清空，可按復原還原）`);
+}
+
+function pasteAtEditSelection() {
+  const g = state.groove;
+  const sel = activeEditSel(g);
+  if (!state.clipboard) {
+    toast("剪貼簿是空的，請先複製或剪下");
+    return;
+  }
+  if (!sel) {
+    toast("請先點要貼上的起始小節或拍子");
+    return;
+  }
+  const res = M.pasteBeats(g, sel.from, state.clipboard);
+  if (res.error) {
+    toast(res.error, 3600);
+    return;
+  }
+  state.editSel = { from: res.fromBeat, to: res.toBeat };
+  commit(res.groove);
+  const extra = res.addedMeasures > 0 ? `（自動補了 ${res.addedMeasures} 個小節）` : "";
+  toast(`已覆蓋貼上到 ${formatBeatRangeLabel(res.groove, res.fromBeat, res.toBeat)}${extra}`);
+}
+
+function insertBlankMeasureAt(atIndex) {
+  const g = state.groove;
+  if (g.measures >= M.MAX_MEASURES) {
+    toast(`已達 ${M.MAX_MEASURES} 小節上限，無法再新增小節`, 3200);
+    return;
+  }
+  const res = M.insertBlankMeasure(g, atIndex);
+  if (res.error) {
+    toast(res.error, 3200);
+    return;
+  }
+  // 同步調整已框選的重複播放範圍與編輯選取範圍，避免錯位
+  if (state.loopRange) {
+    const idx = res.insertedAt;
+    if (idx <= state.loopRange.from) {
+      state.loopRange = { from: state.loopRange.from + 1, to: state.loopRange.to + 1 };
+    } else if (idx <= state.loopRange.to) {
+      state.loopRange = { from: state.loopRange.from, to: state.loopRange.to + 1 };
+    }
+  }
+  if (state.editSel) {
+    const cutBeat = res.insertedAt * g.top;
+    if (cutBeat <= state.editSel.from) {
+      state.editSel = { from: state.editSel.from + g.top, to: state.editSel.to + g.top };
+    } else if (cutBeat <= state.editSel.to) {
+      state.editSel = { from: state.editSel.from, to: state.editSel.to + g.top };
+    }
+  }
+  commit(res.groove);
+  const where = res.insertedAt === 0 ? "第 1 小節前面" : `第 ${res.insertedAt} 小節後面`;
+  toast(`已在${where}插入 1 個空白小節（目前共 ${res.groove.measures} 小節）`);
+}
+
+function bindEditClipboardKeys() {
+  document.addEventListener("keydown", (e) => {
+    if (spaceTypes(e.target)) return;
+    if (e.key === "Escape" && state.editSel) {
+      state.editSel = null;
+      paintGrid();
+      paintLoopRangeHighlights();
+      return;
+    }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "c" && state.editSel) {
+      e.preventDefault();
+      copyEditSelection();
+    } else if (k === "x" && state.editSel) {
+      e.preventDefault();
+      cutEditSelection();
+    } else if (k === "v" && state.editSel && state.clipboard) {
+      e.preventDefault();
+      pasteAtEditSelection();
+    }
+  });
 }

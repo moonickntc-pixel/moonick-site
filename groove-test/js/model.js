@@ -3029,3 +3029,119 @@ export const PRESETS = [
 export function loadPreset(query) {
   return fromQuery(query.startsWith("?") ? query : `?${query}`);
 }
+
+
+// ---- 2026-12-21R1：任意位置插入空白小節（含第 1 小節前）與拍／小節剪下複製貼上 ----
+export function insertBlankMeasure(g, atIndex) {
+  if (g.measures >= MAX_MEASURES) return { error: `已達 ${MAX_MEASURES} 小節上限，無法再新增小節` };
+  const idx = clampInt(atIndex, 0, g.measures, g.measures);
+  const next = cloneGroove(g);
+  const npm = notesPerMeasureOf(g);
+  for (const key of INSTRUMENTS) {
+    next[key].splice(idx * npm, 0, ...fill(npm, key === "lyrics" ? "" : null));
+  }
+  for (const key of Object.keys(next.mute)) {
+    next.mute[key].splice(idx, 0, false);
+  }
+  if (Array.isArray(next.beatDivs)) {
+    next.beatDivs.splice(idx * g.top, 0, ...fill(g.top, null));
+  }
+  next.measures += 1;
+  // 換行記號跟著原來的小節往後移
+  next.breaks = (g.breaks || [])
+    .map((b) => (b >= idx ? b + 1 : b))
+    .filter((b) => b < next.measures - 1);
+  return { groove: collapseGrooveIfUniform(next), insertedAt: idx };
+}
+
+export function copyBeats(g, fromBeat, toBeat) {
+  const totalBeats = g.measures * g.top;
+  const a = clampInt(Math.min(fromBeat, toBeat), 0, totalBeats - 1, 0);
+  const b = clampInt(Math.max(fromBeat, toBeat), 0, totalBeats - 1, a);
+  const expanded = expandGrooveToTicks(g);
+  const tpb = TICKS_PER_BEAT;
+  const beats = [];
+  for (let gb = a; gb <= b; gb++) {
+    const cells = cellsPerBeatAt(g, gb);
+    const data = {};
+    const start = gb * tpb;
+    for (const key of INSTRUMENTS) {
+      data[key] = expanded[key].slice(start, start + tpb);
+    }
+    beats.push({ cells, data });
+  }
+  return {
+    top: g.top,
+    bottom: g.bottom,
+    beats,
+    fromBeat: a,
+    toBeat: b,
+    isWholeMeasures: a % g.top === 0 && (b - a + 1) % g.top === 0,
+  };
+}
+
+export function clearBeats(g, fromBeat, toBeat) {
+  const totalBeats = g.measures * g.top;
+  const a = clampInt(Math.min(fromBeat, toBeat), 0, totalBeats - 1, 0);
+  const b = clampInt(Math.max(fromBeat, toBeat), 0, totalBeats - 1, a);
+  const next = cloneGroove(g);
+  const tpb = storedTicksPerBeat(next);
+  for (let gb = a; gb <= b; gb++) {
+    const start = gb * tpb;
+    for (const key of INSTRUMENTS) {
+      const empty = key === "lyrics" ? "" : null;
+      for (let i = 0; i < tpb; i++) next[key][start + i] = empty;
+    }
+  }
+  return next;
+}
+
+export function pasteBeats(g, targetBeat, clip) {
+  if (!clip || !Array.isArray(clip.beats) || !clip.beats.length) {
+    return { error: "剪貼簿是空的，請先複製或剪下小節或拍子" };
+  }
+  const totalBeats = g.measures * g.top;
+  const startBeat = clampInt(targetBeat, 0, totalBeats - 1, 0);
+  const endBeat = startBeat + clip.beats.length;
+  const needMeasures = Math.ceil(endBeat / g.top);
+  if (needMeasures > MAX_MEASURES) {
+    return { error: `貼上後會超過 ${MAX_MEASURES} 小節上限，請改貼到較前面的位置` };
+  }
+  let base = cloneGroove(g);
+  while (base.measures < needMeasures) {
+    const ins = insertBlankMeasure(base, base.measures);
+    if (ins.error) return ins;
+    base = ins.groove;
+  }
+  const next = expandGrooveToTicks(base);
+  ensureBeatDivs(next);
+  const def = defaultCellsPerBeat(next);
+  const tpb = TICKS_PER_BEAT;
+  let hasSticking = false;
+  let maxTom = next.showToms || 0;
+  for (let k = 0; k < clip.beats.length; k++) {
+    const destGb = startBeat + k;
+    const src = clip.beats[k];
+    const offset = destGb * tpb;
+    for (const key of INSTRUMENTS) {
+      const vals = src.data[key] || fill(tpb, key === "lyrics" ? "" : null);
+      for (let i = 0; i < tpb; i++) {
+        next[key][offset + i] = vals[i];
+        if (key === "sticking" && vals[i]) hasSticking = true;
+        if (key === "tom1" && vals[i]) maxTom = Math.max(maxTom, 1);
+        if (key === "tom2" && vals[i]) maxTom = Math.max(maxTom, 2);
+        if (key === "tom3" && vals[i]) maxTom = Math.max(maxTom, 3);
+      }
+    }
+    const wantCells = BEAT_SUBDIV_OPTIONS.some(([n]) => n === src.cells) ? src.cells : null;
+    next.beatDivs[destGb] = wantCells && wantCells !== def ? wantCells : null;
+  }
+  if (hasSticking) next.showStickings = true;
+  next.showToms = maxTom;
+  return {
+    groove: collapseGrooveIfUniform(next),
+    fromBeat: startBeat,
+    toBeat: endBeat - 1,
+    addedMeasures: needMeasures - g.measures,
+  };
+}

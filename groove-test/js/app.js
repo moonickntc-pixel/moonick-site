@@ -5502,7 +5502,11 @@ function updateStaffHoverHint(e) {
   let onLine;
   let x1;
   let x2;
-  if (hit.note) {
+  // 2026-12-21R8：藍色標示只看滑鼠所在的線或間；Hi-hat 叉號（含符桿）的範圍往下蓋到第五線，
+  // 不能因為滑鼠在第五線上、剛好在叉號下方就跳到叉號上。只有音符本身就在滑鼠那一線／間時才框住音符。
+  const targetCy = hit.drumTarget ? staffPitchY(lines, hit.drumTarget.step) : null;
+  const noteOnTarget = !!(hit.note && targetCy != null && Math.abs(hit.note.cy - targetCy) < lines.halfStep * 0.5);
+  if (hit.note && (noteOnTarget || targetCy == null)) {
     cy = hit.note.cy;
     x1 = hit.note.x1 - 3;
     x2 = hit.note.x2 + 3;
@@ -5520,7 +5524,7 @@ function updateStaffHoverHint(e) {
   layer.setAttribute("class", "staff-hover-layer");
   const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
   const h = onLine ? lines.halfStep * 0.9 : lines.stepY * 0.86;
-  rect.setAttribute("class", "staff-hover-hint" + (hit.note ? " on-note" : ""));
+  rect.setAttribute("class", "staff-hover-hint" + (hit.note && (noteOnTarget || targetCy == null) ? " on-note" : ""));
   rect.setAttribute("x", x1.toFixed(2));
   rect.setAttribute("y", (cy - h / 2).toFixed(2));
   rect.setAttribute("width", Math.max(8, x2 - x1).toFixed(2));
@@ -5576,7 +5580,14 @@ function bindSheetLoopSelect() {
         return;
       }
       e.preventDefault();
-      const startTick = hit.note ? hit.note.tick : hit.cell.tick;
+      // 2026-12-21R8：與藍色停留標示一致——只有音符本身在滑鼠所指的線／間上才算點到音符；
+      // 在第五線上（即使上方是 Hi-hat 叉號的符桿）點擊，視為在第五線輸入 Ride。
+      let clickNote = hit.note;
+      if (clickNote && hit.drumTarget && hit.row.lines) {
+        const tCy = staffPitchY(hit.row.lines, hit.drumTarget.step);
+        if (Math.abs(clickNote.cy - tCy) >= hit.row.lines.halfStep * 0.5) clickNote = null;
+      }
+      const startTick = clickNote ? clickNote.tick : hit.cell.tick;
       drag = {
         mode: "edit",
         pointerId: e.pointerId,
@@ -5586,7 +5597,7 @@ function bindSheetLoopSelect() {
         startX: e.clientX,
         startY: e.clientY,
         moved: false,
-        hitNote: hit.note,
+        hitNote: clickNote,
         drumTarget: hit.drumTarget,
       };
       try {

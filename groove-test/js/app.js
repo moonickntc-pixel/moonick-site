@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261221R11";
+import * as M from "./model.js?v=20261221R12";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261220Q1";
 
 const kit = createKit();
@@ -1448,7 +1448,11 @@ function shrinkShortLastLine() {
       for (const ch of [...g.children]) {
         const c = ch.getAttribute('class') || '';
         const tag = ch.tagName.toLowerCase();
-        if (tag === 'text' || /notehead|rest|accidental|dots|decoration|annotation/.test(c)) { shiftEl(ch, dx); if (tag==='text') {} }
+        // 20261221R12：符桿、符尾（旗子）、休止符圖形只跟著音符平移，不再橫向縮放，
+        // 否則最後一行不滿一行時符桿被壓成細線、休止符被壓扁、符尾和符桿脫離。
+        const dn = ch.getAttribute('data-name') || '';
+        const inRest = g.classList && g.classList.contains('abcjs-rest');
+        if (tag === 'text' || inRest || /notehead|rest|accidental|dots|decoration|annotation|stem|flag/.test(c) || /^(stem|flags\.|rests\.)/.test(dn)) { shiftEl(ch, dx); }
         else if (tag === 'g') { shiftEl(ch, dx); }
         else { scalePathX(ch); }
       }
@@ -4433,7 +4437,9 @@ function paintLoopRangeBar() {
         const dd = M.currentNoteDuration(g, sel.start, dInst);
         if (M.soundingAtTick ? M.soundingAtTick(g, sel.start, dInst) : true) durTag = "・" + M.durationName(dd);
       }
-      parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + durTag + "</span>");
+      const cur = sel.a === sel.b && state.editSel ? state.editSel.cursor : null;
+      if (cur) parts.push('<span class="staff-sel-pill">游標：' + formatEditSelLabel(g, sel) + "・" + cur.label + "（按 Enter 輸入）</span>");
+      else parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + durTag + "</span>");
       parts.push(
         '<span class="staff-gp-tools" role="group" aria-label="五線譜音符編輯">'
         + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-finer" title="音符時值變細（鍵盤 +）" aria-label="時值變細（加號）">＋</button>'
@@ -4797,6 +4803,29 @@ function paintStaffEditSelection(previewSel = null) {
       layer.appendChild(lEnd);
     }
 
+    const curMark = single && state.editSel && state.editSel.cursor && row.lines ? state.editSel.cursor : null;
+    if (curMark) {
+      const cy = staffPitchY(row.lines, curMark.step);
+      const onLine = ((curMark.step % 2) + 2) % 2 === 0;
+      const h = onLine ? row.lines.halfStep * 0.9 : row.lines.stepY * 0.86;
+      const mk = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      mk.setAttribute("class", "staff-cursor-mark");
+      mk.setAttribute("x", x1.toFixed(2));
+      mk.setAttribute("y", (cy - h / 2).toFixed(2));
+      mk.setAttribute("width", Math.max(8, x2 - x1).toFixed(2));
+      mk.setAttribute("height", h.toFixed(2));
+      mk.setAttribute("rx", "2");
+      layer.appendChild(mk);
+      if (onLine) {
+        const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        ln.setAttribute("class", "staff-cursor-line");
+        ln.setAttribute("x1", x1.toFixed(2));
+        ln.setAttribute("x2", x2.toFixed(2));
+        ln.setAttribute("y1", cy.toFixed(2));
+        ln.setAttribute("y2", cy.toFixed(2));
+        layer.appendChild(ln);
+      }
+    }
     row.svg.insertBefore(layer, row.svg.firstChild);
   }
 }
@@ -5851,16 +5880,12 @@ function bindSheetLoopSelect() {
         paintLoopRangeHighlights();
         return;
       }
+      // 20261221R12：比照 Guitar Pro，點五線譜空白處只移動游標、記住線／間，按 Enter 才輸入
       if (d.drumTarget && !d.moved) {
-        const res = M.inputDrumAtTick(state.groove, d.startTick, d.drumTarget);
-        state.editSel = { a: d.startTick, b: d.startTick, inst: d.drumTarget.inst, drumLabel: d.drumTarget.inst === "hh" ? d.drumTarget.label : null, voice: state.groove.split ? (d.drumTarget.inst === "kick" ? "feet" : "hands") : null };
-        if (res.changed) {
-          commit(res.groove);
-          toast("已輸入：" + d.drumTarget.label + "（" + editPosLabel(res.groove, d.startTick) + "）", 1600);
-        } else {
-          paintGrid();
-          paintLoopRangeHighlights();
-        }
+        const dt = d.drumTarget;
+        state.editSel = { a: d.startTick, b: d.startTick, inst: dt.inst, drumLabel: dt.inst === "hh" ? dt.label : null, voice: state.groove.split ? (dt.inst === "kick" ? "feet" : "hands") : null, cursor: { step: dt.step, inst: dt.inst, value: dt.value, label: dt.label } };
+        paintGrid();
+        paintLoopRangeHighlights();
         return;
       }
       state.editSel = null;
@@ -6318,12 +6343,90 @@ function moveEditCursor(dir, extend) {
   }
   const fa = cells[anchor].tick;
   const ff = cells[focus].tick;
-  state.editSel = { a: fa, b: ff, inst: null, navAnchor: fa, navFocus: ff };
+  const keepCur = sel && sel.cursor && fa === ff ? sel.cursor : null;
+  state.editSel = { a: fa, b: ff, inst: keepCur ? keepCur.inst : null, drumLabel: keepCur && keepCur.inst === "hh" ? keepCur.label : null, navAnchor: fa, navFocus: ff, cursor: keepCur };
   paintGrid();
   paintLoopRangeHighlights();
   const hl = document.querySelector("#sheet svg .staff-sel-highlight");
   if (hl && hl.scrollIntoView) {
     try { hl.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch {}
+  }
+}
+
+// 20261221R12：Enter 在游標位置輸入／切換鼓點；上下方向鍵在線／間之間移動游標
+function cursorStepForSelection() {
+  const es = state.editSel;
+  if (!es) return null;
+  if (es.cursor) return es.cursor.step;
+  const inst = es.inst;
+  if (!inst) return null;
+  if (inst === "hh") {
+    const lab = es.drumLabel || "";
+    if (/Ride/.test(lab)) return 8;
+    if (/Crash/.test(lab)) return 10;
+    return 9;
+  }
+  const f = STAFF_DRUM_STEPS.find((x) => x.inst === inst && !(inst === "kick" && x.value === "splash"));
+  return f ? f.step : null;
+}
+
+function setCursorStep(step) {
+  const es = state.editSel;
+  if (!es) return;
+  const item = STAFF_DRUM_STEPS.find((x) => x.step === step);
+  if (!item) return;
+  const tick = Math.min(es.a, es.b);
+  state.editSel = { a: tick, b: tick, inst: item.inst, drumLabel: item.inst === "hh" ? item.label : null, voice: state.groove.split ? (item.inst === "kick" ? "feet" : "hands") : null, cursor: { step: item.step, inst: item.inst, value: item.value, label: item.label } };
+  paintGrid();
+  paintLoopRangeHighlights();
+}
+
+function moveCursorVertical(dir) {
+  if (!state.editSel) {
+    state.editSel = { a: 0, b: 0, inst: null };
+  }
+  const steps = STAFF_DRUM_STEPS.map((x) => x.step).sort((a, b) => a - b);
+  let cur = cursorStepForSelection();
+  if (cur == null) cur = dir > 0 ? steps[0] - 1 : steps[steps.length - 1] + 1;
+  // dir > 0：往上（step 變大）
+  let next = null;
+  if (dir > 0) next = steps.find((x) => x > cur);
+  else next = [...steps].reverse().find((x) => x < cur);
+  if (next == null) next = cur;
+  if (!steps.includes(cur) && next === cur) next = dir > 0 ? steps[0] : steps[steps.length - 1];
+  setCursorStep(next);
+}
+
+function enterInputAtCursor() {
+  const g = state.groove;
+  const es = state.editSel;
+  if (!es) return;
+  const tick = Math.min(es.a, es.b);
+  let cur = es.cursor;
+  if (!cur) {
+    const st = cursorStepForSelection();
+    const item = st == null ? null : STAFF_DRUM_STEPS.find((x) => x.step === st);
+    if (!item) return;
+    cur = { step: item.step, inst: item.inst, value: item.value, label: item.label };
+  }
+  const res = M.inputDrumAtTick(g, tick, { inst: cur.inst, value: cur.value, label: cur.label });
+  const keep = { a: tick, b: tick, inst: cur.inst, drumLabel: cur.inst === "hh" ? cur.label : null, voice: g.split ? (cur.inst === "kick" ? "feet" : "hands") : null, cursor: cur };
+  if (res.changed) {
+    state.editSel = keep;
+    commit(res.groove);
+    preview(cur.inst, cur.value);
+    toast("已輸入：" + cur.label + "（" + editPosLabel(res.groove, tick) + "）", 1600);
+    return;
+  }
+  // 已經有這個鼓點：切換關閉
+  const del = cur.inst === "kick" ? M.deleteKickPartAtTick(g, tick, cur.value) : M.deleteDrumInSpan(g, tick, 1, cur.inst);
+  state.editSel = keep;
+  if (del.changed) {
+    commit(del.groove);
+    toast("已關閉：" + cur.label + "（" + editPosLabel(del.groove, tick) + "）", 1600);
+  } else {
+    paintGrid();
+    paintLoopRangeHighlights();
   }
 }
 
@@ -6356,6 +6459,20 @@ function bindEditClipboardKeys() {
       if (ae && (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable)) return;
       e.preventDefault();
       moveEditCursor(e.key === "ArrowRight" ? 1 : -1, e.shiftKey);
+      return;
+    }
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey && !e.ctrlKey && !e.metaKey && state.staffMode !== "loop") {
+      const ae = document.activeElement;
+      if (ae && (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable)) return;
+      e.preventDefault();
+      moveCursorVertical(e.key === "ArrowUp" ? 1 : -1);
+      return;
+    }
+    if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey && state.staffMode !== "loop" && state.editSel) {
+      const ae = document.activeElement;
+      if (ae && (/INPUT|TEXTAREA|SELECT|BUTTON|A/.test(ae.tagName) || ae.isContentEditable)) return;
+      e.preventDefault();
+      enterInputAtCursor();
       return;
     }
     if (e.altKey || !state.editSel) return;

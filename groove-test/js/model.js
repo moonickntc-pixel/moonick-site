@@ -3999,6 +3999,25 @@ export function changeNoteDurationGP(g, tick, op, inst = null) {
 }
 
 /** 休止：只清掉該聲部（Split 時） */
+// 20261221R12：Enter 切換關閉時，大鼓與左腳踩鈸分開處理（both 只拿掉其中一個）。
+export function deleteKickPartAtTick(g, tick, value) {
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const t = clampInt(tick, 0, total - 1, 0);
+  const { map } = tickView(g);
+  const idx = map[t];
+  if (idx < 0) return { groove: g, changed: false };
+  const cur = g.kick[idx];
+  if (cur == null) return { groove: g, changed: false };
+  let nv = null;
+  if (value === "splash") nv = cur === "both" ? "normal" : cur === "splash" ? null : cur;
+  else nv = cur === "both" ? "splash" : cur === "normal" ? null : cur;
+  if (nv === cur) return { groove: g, changed: false };
+  const next = cloneGroove(g);
+  next.kick[idx] = nv;
+  return { groove: next, changed: true };
+}
+
 export function restNoteGP(g, startTick, lenTicks, inst = null) {
   if (!g.split || !inst) return restSpan(g, startTick, lenTicks);
   const voice = voiceOfInst(inst);

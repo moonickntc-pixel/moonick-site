@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261221R3";
+import * as M from "./model.js?v=20261221R11";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261220Q1";
 
 const kit = createKit();
@@ -787,6 +787,7 @@ function renderNotation() {
   document.querySelectorAll("#sheet svg").forEach((svg) => placeWrappedBarLabels(svg));
   alignStickingsBelow(); // 2026-12-19：手法 R／L 回到同一排並對齊音符正下方
   decorateLoopBars(); // 2026-12-20Q1：譜面小節框選重複互動層與高亮
+  paintMeasureDurationWarnings();
   separateStaffChrome(); // 2026-12-21R6：小節標籤、拍子計數與小節按鈕互不重疊
   arrangeBarLabels(); // 2026-12-21R7：小節標籤固定在自己小節開頭上方、高於所有記號
   separateStaffChrome(); // 標籤定位後再檢查一次按鈕與拍子計數
@@ -996,7 +997,8 @@ function alignStickingsBelow() {
         if (!tb.w && !tb.h) continue;
         const cy = tb.y + tb.h / 2;
         if (staffMid !== null ? cy < staffMid : false) continue; // 譜上方的歌詞不處理
-        const heads = [...owner.querySelectorAll(".abcjs-notehead")];
+        let heads = [...owner.querySelectorAll(".abcjs-notehead")];
+        if (!heads.length) heads = [...owner.querySelectorAll(".abcjs-rest")]; // 2026-12-21R11：休止符上的拍子計數也要對齊
         if (!heads.length) continue;
         let l = Infinity, r = -Infinity;
         for (const h of heads) {
@@ -1663,7 +1665,16 @@ function pcClear() {
 function pcDur(el) {
   const m = /(?:^|\s)abcjs-d(\d+(?:-\d+)?)(?:\s|$)/.exec(el.getAttribute("class") || "");
   if (!m) return null;
-  return Number(m[1].replace("-", "."));
+  const v = Number(m[1].replace("-", "."));
+  // 2026-12-21R11：abcjs 的時值標記只寫到小數三位（十六分＝0.063），直接累加會讓後面的格子對錯位置
+  const std = [1, 0.75, 0.5, 0.375, 0.25, 0.1875, 0.125, 0.09375, 0.0625, 0.046875, 0.03125, 0.333333, 0.166667, 0.083333, 0.041667];
+  let best = v;
+  let bd = 0.0015;
+  for (const s of std) {
+    const d = Math.abs(s - v);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
 }
 function pcBox(svg, el) {
   // 元素在 svg 座標裡的範圍（含自己與上層的位移、縮放）
@@ -2749,6 +2760,8 @@ function handleAction(el, event) {
     applyDurationChange(+1);
   } else if (action === "sel-wider") {
     applyDurationChange(-1);
+  } else if (action === "sel-dot") {
+    applyDotToggle();
   } else if (action === "sel-rest") {
     applyRestSelection();
   } else if (action === "cell-mode") {
@@ -4414,11 +4427,18 @@ function paintLoopRangeBar() {
   if (isEdit) {
     if (sel) {
       const instTag = state.editSel && state.editSel.inst ? "・" + (state.editSel.drumLabel || drumInstLabel(state.editSel.inst)) : "";
-      parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + "</span>");
+      let durTag = "";
+      if (sel.a === sel.b) {
+        const dInst = state.editSel ? state.editSel.inst || null : null;
+        const dd = M.currentNoteDuration(g, sel.start, dInst);
+        if (M.soundingAtTick ? M.soundingAtTick(g, sel.start, dInst) : true) durTag = "・" + M.durationName(dd);
+      }
+      parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + durTag + "</span>");
       parts.push(
         '<span class="staff-gp-tools" role="group" aria-label="五線譜音符編輯">'
         + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-finer" title="音符時值變細（鍵盤 +）" aria-label="時值變細（加號）">＋</button>'
         + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-wider" title="音符時值變寬（鍵盤 -）" aria-label="時值變寬（減號）">－</button>'
+        + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-dot" title="加上或取消附點（鍵盤 .）" aria-label="附點">附點</button>'
         + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-rest" title="變成休止符（鍵盤 R）" aria-label="休止符">休止</button>'
         + '<button type="button" class="staff-act-btn" data-action="clip-copy" title="複製（Ctrl+C）">複製</button>'
         + '<button type="button" class="staff-act-btn" data-action="clip-cut" title="剪下（Ctrl+X）">剪下</button>'
@@ -4617,6 +4637,68 @@ function buildMeasureCellsOnStaff(svg, wrap, g, m, x1, x2) {
   }));
 }
 
+
+// 2026-12-21R11：讀出每個小節 abcjs 實際畫的音符／休止符與其 tick、位置與聲部
+function collectMeasureEvents(svg, wrap, g, m) {
+  const barTicks = g.top * EDIT_TPB;
+  const mStart = m * barTicks;
+  const barWhole = g.top / g.bottom;
+  const els = [...wrap.querySelectorAll("g.abcjs-note, g.abcjs-rest")].filter((e) => {
+    if (e.classList.contains("abcjs-grace")) return false;
+    const mm = /abcjs-mm(\d+)/.exec(e.getAttribute("class") || "");
+    return mm && Number(mm[1]) === m;
+  });
+  const voices = new Map();
+  for (const e of els) {
+    const v = ((e.getAttribute("class") || "").match(/abcjs-v(\d+)/) || [0, "0"])[1];
+    if (!voices.has(v)) voices.set(v, []);
+    voices.get(v).push(e);
+  }
+  const out = [];
+  for (const [v, list] of voices) {
+    let sumD = 0;
+    for (const e of list) { const d = pcDur(e); if (d != null) sumD += d; }
+    let t = 0;
+    for (const e of list) {
+      const d = pcDur(e);
+      if (d == null) continue;
+      const isRest = e.classList.contains("abcjs-rest");
+      const wholeRest = isRest && d >= barWhole - 1e-6;
+      const heads = isRest ? [e.querySelector(".abcjs-rest") || e] : [...e.querySelectorAll(".abcjs-notehead")];
+      let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
+      for (const h of heads) {
+        let b;
+        try { b = svgBoxOf(svg, h); } catch (err) { b = null; }
+        if (!b || b.w <= 0) continue;
+        x1 = Math.min(x1, b.x); x2 = Math.max(x2, b.x + b.w);
+        y1 = Math.min(y1, b.y); y2 = Math.max(y2, b.y + b.h);
+      }
+      if (Number.isFinite(x1)) {
+        const tick = mStart + Math.round((t / barWhole) * barTicks);
+        out.push({ tick, voice: g.split ? (v === "1" ? "feet" : "hands") : "all", rest: isRest, wholeRest, x1, x2, y1, y2, cx: (x1 + x2) / 2 });
+      }
+      t += d;
+    }
+  }
+  return out;
+}
+
+function rowMeasureEvents(row, g, m) {
+  if (!row.eventsCache) row.eventsCache = new Map();
+  if (!row.eventsCache.has(m)) {
+    const wrap = row.wrap;
+    row.eventsCache.set(m, wrap ? collectMeasureEvents(row.svg, wrap, g, m) : []);
+  }
+  return row.eventsCache.get(m);
+}
+
+function clientXOfSvg(svg, x) {
+  const ctm = svg.getScreenCTM();
+  const p = svg.createSVGPoint();
+  p.x = x; p.y = 0;
+  return p.matrixTransform(ctm).x;
+}
+
 function paintStaffEditSelection(previewSel = null) {
   document.querySelectorAll("#sheet svg .staff-sel-hl-layer").forEach((el) => el.remove());
   const g = state.groove;
@@ -4638,8 +4720,50 @@ function paintStaffEditSelection(previewSel = null) {
     if (!row.svg || !row.svg.isConnected) continue;
     const picked = row.cells.filter((c) => c.endTick > sel.start && c.tick < sel.end);
     if (!picked.length) continue;
-    const x1 = picked[0].x1;
-    const x2 = Math.max(x1 + 4, picked[picked.length - 1].x2);
+    let x1 = picked[0].x1;
+    let x2 = Math.max(x1 + 4, picked[picked.length - 1].x2);
+    let yTop = row.y;
+    let yBot = row.y + row.h;
+    const single = sel.a === sel.b && !previewSel;
+    const voice = single && g.split && state.editSel ? state.editSel.voice || null : null;
+    if (single) {
+      const m = picked[0].m;
+      const evs = rowMeasureEvents(row, g, m).filter((e) => !e.wholeRest);
+      const tick = picked[0].tick;
+      let here = evs.filter((e) => e.tick === tick && (!voice || e.voice === voice || e.voice === "all"));
+      const notesHere = here.filter((e) => !e.rest);
+      if (notesHere.length) here = notesHere;
+      if (here.length) {
+        x1 = Math.min(...here.map((e) => e.x1)) - 3;
+        x2 = Math.max(...here.map((e) => e.x2)) + 3;
+        if (voice) {
+          yTop = Math.min(...here.map((e) => e.y1)) - 5;
+          yBot = Math.max(...here.map((e) => e.y2)) + 5;
+        }
+      } else {
+        // 沒有音符／休止符的空格：在前後兩個實際事件的中心之間內插
+        const pool = evs.filter((e) => !voice || e.voice === voice || e.voice === "all");
+        const before = pool.filter((e) => e.tick < tick).sort((a, b) => b.tick - a.tick)[0];
+        const after = pool.filter((e) => e.tick > tick).sort((a, b) => a.tick - b.tick)[0];
+        const mRect = (row.measures || []).find((r) => r.m === m);
+        let cx;
+        if (before && after) cx = before.cx + ((tick - before.tick) / (after.tick - before.tick)) * (after.cx - before.cx);
+        else if (before && mRect) cx = before.cx + ((tick - before.tick) / Math.max(1, (m + 1) * g.top * EDIT_TPB - before.tick)) * (mRect.x2 - before.cx);
+        else if (after && mRect) cx = mRect.x1 + ((tick - m * g.top * EDIT_TPB) / Math.max(1, after.tick - m * g.top * EDIT_TPB)) * (after.cx - mRect.x1);
+        if (cx != null) {
+          const w = Math.max(6, picked[0].x2 - picked[0].x1);
+          x1 = cx - w / 2;
+          x2 = cx + w / 2;
+        }
+      }
+    } else {
+      // 範圍選取：兩端若有音符／休止符，改用實際位置
+      const mA = picked[0].m, mB = picked[picked.length - 1].m;
+      const evA = rowMeasureEvents(row, g, mA).filter((e) => !e.wholeRest && e.tick === picked[0].tick && !e.rest);
+      const evB = rowMeasureEvents(row, g, mB).filter((e) => !e.wholeRest && e.tick === picked[picked.length - 1].tick && !e.rest);
+      if (evA.length) x1 = Math.min(...evA.map((e) => e.x1)) - 3;
+      if (evB.length) x2 = Math.max(x1 + 4, Math.max(...evB.map((e) => e.x2)) + 3);
+    }
 
     const layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
     layer.setAttribute("class", "staff-sel-hl-layer");
@@ -4647,9 +4771,10 @@ function paintStaffEditSelection(previewSel = null) {
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     rect.setAttribute("class", "staff-sel-highlight");
     rect.setAttribute("x", x1.toFixed(2));
-    rect.setAttribute("y", row.y.toFixed(2));
+    rect.setAttribute("y", yTop.toFixed(2));
     rect.setAttribute("width", (x2 - x1).toFixed(2));
-    rect.setAttribute("height", row.h.toFixed(2));
+    rect.setAttribute("height", (yBot - yTop).toFixed(2));
+    if (voice) rect.classList.add(voice === "feet" ? "voice-lower" : "voice-upper");
     rect.setAttribute("rx", "2");
     layer.appendChild(rect);
 
@@ -4761,13 +4886,13 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
     voices.get(v).push(e);
   }
   const heads = [];
-  for (const l of voices.values()) {
+  for (const [v, l] of voices.entries()) {
     let sumD = 0;
     for (const e of l) {
       const d = pcDur(e);
       if (d != null) sumD += d;
     }
-    const denom = sumD > 0 && Math.abs(sumD - barWhole) > 0.01 ? sumD : barWhole;
+    const denom = barWhole;
     let t = 0;
     for (const e of l) {
       const d = pcDur(e);
@@ -4791,6 +4916,7 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
             cy: b.y + b.h / 2,
             dataName,
             inst: instFromAbcPitch(dataName),
+            voice: g.split ? (v === "1" ? "feet" : "hands") : null,
           });
         }
       }
@@ -5323,6 +5449,33 @@ function evenCountSpacing() {
   }
 }
 
+// 2026-12-21R11：小節拍數超過或不足拍號時，比照 Guitar Pro 用紅色標示（不擋輸入）
+function paintMeasureDurationWarnings() {
+  const g = state.groove;
+  if (!g) return;
+  const st = M.measureDurationStatus(g);
+  for (const svg of document.querySelectorAll("#sheet svg")) {
+    svg.querySelectorAll(".bar-label-bg").forEach((bg) => {
+      const m = Number(bg.dataset.labelM);
+      const s = st[m];
+      const bad = !!(s && s.bad);
+      bg.classList.toggle("dur-bad", bad);
+      const text = bg.nextElementSibling && bg.nextElementSibling.matches("text.abcjs-bar-number") ? bg.nextElementSibling : null;
+      if (text) {
+        text.classList.toggle("dur-bad", bad);
+        const base = text.dataset.baseLabel || text.textContent.replace(/（.*）$/, "");
+        text.dataset.baseLabel = base;
+        const want = bad ? base + (s.over ? "（超拍）" : "（不足拍）") : base;
+        if (text.textContent !== want) text.textContent = want;
+      }
+    });
+    svg.querySelectorAll(".loop-bar-highlight").forEach((rect) => {
+      const m = Number(rect.dataset.loopM);
+      rect.classList.toggle("dur-bad", !!(st[m] && st[m].bad));
+    });
+  }
+}
+
 function decorateLoopBars() {
   staffRows = [];
   const g = state.groove;
@@ -5430,6 +5583,7 @@ function decorateLoopBars() {
       rowCells.sort((a, b) => a.tick - b.tick);
       staffRows.push({
         svg,
+        wrap,
         y: top - 6,
         h: bot - top + 12,
         top,
@@ -5692,14 +5846,14 @@ function bindSheetLoopSelect() {
         return;
       }
       if (d.hitNote) {
-        state.editSel = { a: d.hitNote.tick, b: d.hitNote.tick, inst: d.hitNote.inst || null, drumLabel: cymbalLabelFromPitch(d.hitNote.dataName) };
+        state.editSel = { a: d.hitNote.tick, b: d.hitNote.tick, inst: d.hitNote.inst || null, drumLabel: cymbalLabelFromPitch(d.hitNote.dataName), voice: d.hitNote.voice || null };
         paintGrid();
         paintLoopRangeHighlights();
         return;
       }
       if (d.drumTarget && !d.moved) {
         const res = M.inputDrumAtTick(state.groove, d.startTick, d.drumTarget);
-        state.editSel = { a: d.startTick, b: d.startTick, inst: d.drumTarget.inst, drumLabel: d.drumTarget.inst === "hh" ? d.drumTarget.label : null };
+        state.editSel = { a: d.startTick, b: d.startTick, inst: d.drumTarget.inst, drumLabel: d.drumTarget.inst === "hh" ? d.drumTarget.label : null, voice: state.groove.split ? (d.drumTarget.inst === "kick" ? "feet" : "hands") : null };
         if (res.changed) {
           commit(res.groove);
           toast("已輸入：" + d.drumTarget.label + "（" + editPosLabel(res.groove, d.startTick) + "）", 1600);
@@ -6016,6 +6170,19 @@ function insertBlankMeasureAt(atIndex) {
   toast("已在" + where + "插入 1 個空白小節（目前共 " + res.groove.measures + " 小節）");
 }
 
+function selVoiceInst() {
+  return state.editSel && state.editSel.a === state.editSel.b ? state.editSel.inst || null : null;
+}
+
+function durationToastSuffix(g, tick) {
+  const m = Math.floor(tick / (g.top * EDIT_TPB));
+  const st = M.measureDurationStatus(g)[m];
+  if (st && st.over) return "；第 " + (m + 1) + " 小節拍數超過拍號，已用紅色標示";
+  if (st && st.under) return "；第 " + (m + 1) + " 小節拍數不足拍號，已用紅色標示";
+  return "";
+}
+
+// 2026-12-21R11：比照 Guitar Pro，只改選到那顆音的時值，不會多出一顆音。
 function applyDurationChange(dir) {
   const g = state.groove;
   const sel = activeEditSel(g);
@@ -6023,21 +6190,67 @@ function applyDurationChange(dir) {
     toast("請先在五線譜點選音符或框選範圍");
     return;
   }
-  const inst = state.editSel && state.editSel.a === state.editSel.b ? state.editSel.inst || null : null;
-  const res = M.changeSelectionDuration(g, sel.start, sel.end - sel.start, dir, { inst });
-  if (!res.changed) {
-    toast(dir > 0 ? "已經是最細的時值（32 分或 6 連音）" : "已經是這一拍最寬的時值（四分音符）", 1800);
+  const inst = selVoiceInst();
+  if (sel.a !== sel.b) {
+    // 範圍選取：對範圍內每一顆音各自改變時值（不會新增音符）
+    let next = g;
+    let any = false;
+    for (const c of editCells(g)) {
+      if (c.tick < sel.start || c.tick >= sel.end) continue;
+      const r = M.changeNoteDurationGP(next, c.tick, dir > 0 ? "finer" : "wider", null);
+      if (r.changed) { next = r.groove; any = true; }
+    }
+    if (!any) {
+      const r0 = M.changeSelectionDuration(g, sel.start, sel.end - sel.start, dir, { inst: null });
+      if (r0.changed && r0.gridOnlyChanged) { commit(r0.groove); return; }
+      toast(dir > 0 ? "選取範圍內沒有可以再變細的音符" : "選取範圍內沒有可以再變寬的音符", 1800);
+      return;
+    }
+    commit(next);
+    toast(dir > 0 ? "選取範圍內的音符時值已變細（可按復原還原）" : "選取範圍內的音符時值已變寬（可按復原還原）", 1600);
     return;
   }
-  if (sel.a === sel.b) {
-    const newCell = editCellAt(sel.start, res.groove);
-    state.editSel = { a: newCell.tick, b: newCell.tick, inst };
-  } else {
-    const lastCell = editCellAt(Math.max(sel.start, sel.end - 1), res.groove);
-    state.editSel = { a: sel.start, b: lastCell.tick, inst: null };
+  const res = M.changeNoteDurationGP(g, sel.start, dir > 0 ? "finer" : "wider", inst);
+  if (!res.changed) {
+    if (res.reason === "rest") {
+      // 選到休止符／空白格：沿用原本調整這一拍分格細度的做法
+      const r0 = M.changeSelectionDuration(g, sel.start, sel.end - sel.start, dir, { inst });
+      if (r0.changed) { commit(r0.groove); return; }
+      toast(dir > 0 ? "這一格是休止符，這一拍的格子已經最細" : "這一格是休止符，這一拍的格子已經最寬", 1800);
+      return;
+    }
+    const curName = M.durationName(res.cur);
+    toast(dir > 0 ? "這個音符目前是" + curName + "，已經是最細的時值" : "這個音符目前是" + curName + "，已經是最寬的時值", 2000);
+    return;
   }
+  state.editSel = { a: sel.start, b: sel.start, inst, drumLabel: state.editSel ? state.editSel.drumLabel : null, voice: state.editSel ? state.editSel.voice : null };
   commit(res.groove);
-  toast(dir > 0 ? "音符時值已變細（可按復原還原）" : "音符時值已變寬（可按復原還原）", 1600);
+  toast("已把" + M.durationName(res.cur) + (dir > 0 ? "變細成" : "變寬成") + M.durationName(res.want) + durationToastSuffix(res.groove, sel.start) + "（可按復原還原）", 2200);
+}
+
+function applyDotToggle() {
+  const g = state.groove;
+  const sel = activeEditSel(g);
+  if (!sel) {
+    toast("請先在五線譜點選音符");
+    return;
+  }
+  const inst = selVoiceInst();
+  let next = g;
+  let any = false;
+  let last = null;
+  for (const c of editCells(g)) {
+    if (c.tick < sel.start || c.tick >= sel.end) continue;
+    const r = M.changeNoteDurationGP(next, c.tick, "dot", sel.a === sel.b ? inst : null);
+    if (r.changed) { next = r.groove; any = true; last = r; }
+  }
+  if (!any) {
+    toast("選取位置沒有可以加附點的音符", 1600);
+    return;
+  }
+  commit(next);
+  const added = last.want > last.cur;
+  toast((added ? "已加上附點：" : "已取消附點：") + M.durationName(last.cur) + " → " + M.durationName(last.want) + durationToastSuffix(next, sel.start) + "（可按復原還原）", 2200);
 }
 
 function applyRestSelection() {
@@ -6047,7 +6260,8 @@ function applyRestSelection() {
     toast("請先在五線譜點選音符或框選範圍");
     return;
   }
-  const res = M.restSpan(g, sel.start, sel.end - sel.start);
+  const rinst = selVoiceInst();
+  const res = g.split && rinst ? M.restNoteGP(g, sel.start, sel.end - sel.start, rinst) : M.restSpan(g, sel.start, sel.end - sel.start);
   if (!res.changed) {
     toast("選取位置已經是休止符", 1400);
     return;
@@ -6151,6 +6365,9 @@ function bindEditClipboardKeys() {
     } else if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") {
       e.preventDefault();
       applyDurationChange(-1);
+    } else if (e.key === "." || e.code === "NumpadDecimal" || e.key === "Decimal") {
+      e.preventDefault();
+      applyDotToggle();
     } else if (e.key === "r" || e.key === "R") {
       e.preventDefault();
       applyRestSelection();

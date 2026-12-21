@@ -1832,3 +1832,7 @@ html[data-school] .menu .chip-row button.on {
 #sheet svg .staff-hover-line { stroke: #1d4ed8; stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
 #sheet svg [data-label-m] { cursor: pointer; pointer-events: all; }
 @media print { #sheet svg .staff-hover-layer { display: none !important; } }
+/* 2026-12-21R11：小節拍數超過或不足拍號時的紅色標示（比照 Guitar Pro） */
+#sheet svg .bar-label-bg.dur-bad { fill: #dc2626 !important; stroke: #991b1b !important; }
+#sheet svg text.abcjs-bar-number.dur-bad { fill: #ffffff !important; font-weight: 700; }
+#sheet svg .loop-bar-highlight.dur-bad { stroke: #dc2626 !important; stroke-width: 2.5px !important; fill: rgba(220, 38, 38, 0.06) !important; }

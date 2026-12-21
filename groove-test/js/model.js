@@ -308,6 +308,7 @@ export function cloneGroove(g) {
     tom3: (g.tom3 || g.tom4 || fill(stepCount(g), null)).slice(),
     sticking: g.sticking.slice(),
     lyrics: (g.lyrics || fill(stepCount(g), "")).slice(),
+    noteDur: g.noteDur ? JSON.parse(JSON.stringify(g.noteDur)) : null,
     mute: {
       hh: g.mute.hh.slice(),
       snare: g.mute.snare.slice(),
@@ -744,12 +745,18 @@ export function addMeasure(g) {
     next.beatDivs.push(...g.beatDivs.slice(bs, bs + g.top));
   }
   next.measures += 1;
+  if (g.noteDur) {
+    const mt = g.top * TICKS_PER_BEAT;
+    const dup = noteDurSlice(g, (g.measures - 1) * mt, mt);
+    for (const k of Object.keys(dup)) for (const t of Object.keys(dup[k])) setExplicitDur(next, k, Number(t) + g.measures * mt, dup[k][t]);
+  }
   return next;
 }
 
 export function removeMeasure(g, index) {
   if (g.measures <= 1) return g;
   const next = cloneGroove(g);
+  noteDurShiftMeasures(next, index, -1);
   const npm = notesPerMeasureOf(g);
   for (const key of INSTRUMENTS) next[key].splice(index * npm, npm);
   for (const key of Object.keys(next.mute)) next.mute[key].splice(index, 1);
@@ -766,6 +773,7 @@ export function clearNotes(g) {
   const next = cloneGroove(g);
   const npm = notesPerMeasureOf(g);
   next.measures = 1;
+  next.noteDur = null;
   for (const key of INSTRUMENTS) next[key] = fill(npm, key === "lyrics" ? "" : null);
   for (const key of Object.keys(next.mute)) next.mute[key] = [false];
   if (Array.isArray(next.beatDivs)) {
@@ -1318,6 +1326,8 @@ export function toQuery(g, { viewMode } = {}) {
   }
   const lyrics = lyricsToParam(g.lyrics);
   if (lyrics) parts.push(`Ly=${lyrics}`);
+  const nd = noteDurToParam(g);
+  if (nd) parts.push(`Nd=${nd}`);
   return parts.join("&");
 }
 
@@ -1581,6 +1591,7 @@ function fromQueryBase(query) {
     g.sticking = decodeLine(sticks, CHAR_TO_STICK, expected);
   }
   if (lyricParam) g.lyrics = lyricsFromParam(lyricParam, expected);
+  noteDurFromParam(g, param(query, "Nd", null));
   if (hasSub && g.hh.length !== expected) {
     // Old-length strings with a new Sub param: treat as the global grid and expand.
     const short = notesPerMeasure(division, top, bottom) * measures;
@@ -1940,6 +1951,7 @@ function restCells32(n) {
 }
 
 function sustainBar32(g, m, npm, ctx, voice = "all") {
+  if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, 32, voice, ctx).text;
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
   const whole = wholeBarRest(tokens);
@@ -2057,6 +2069,7 @@ function wholeBarRest(tokens) {
 }
 
 function layoutUniformBar(g, m, npm, group, voice, ctx) {
+  if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, abcUnitFor(g), voice, ctx).text;
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
   const whole = wholeBarRest(tokens);
@@ -2069,6 +2082,7 @@ function layoutUniformBar(g, m, npm, group, voice, ctx) {
 
 /** One bar with per-beat subdivisions: tuplet brackets for 3/6, 32nds for 8, existing beaming otherwise. */
 function layoutMixedBar(g, m, unit, voice, ctx) {
+  if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, unit, voice, ctx).text;
   const beats = [];
   const all = [];
   for (let b = 0; b < g.top; b++) {
@@ -2109,9 +2123,11 @@ function restRuns(tokens, from, to) {
   const runs = [];
   for (let i = from; i < to; i++) {
     const kind = isHiddenRestToken(tokens[i]) ? "x" : "z";
+    // 2026-12-21R11：休止符上的拍子計數／手法／歌詞標記要保留；後面格子若有標記就從那裡切開
+    const prefix = tokenPrefix(tokens[i]);
     const last = runs[runs.length - 1];
-    if (last && last.token === kind) last.span += 1;
-    else runs.push({ token: kind, start: i, span: 1 });
+    if (last && last.kind === kind && !prefix) last.span += 1;
+    else runs.push({ token: prefix + kind, kind, start: i, span: 1 });
   }
   return runs;
 }
@@ -3036,6 +3052,7 @@ export function insertBlankMeasure(g, atIndex) {
   if (g.measures >= MAX_MEASURES) return { error: `已達 ${MAX_MEASURES} 小節上限，無法再新增小節` };
   const idx = clampInt(atIndex, 0, g.measures, g.measures);
   const next = cloneGroove(g);
+  noteDurShiftMeasures(next, idx, 1);
   const npm = notesPerMeasureOf(g);
   for (const key of INSTRUMENTS) {
     next[key].splice(idx * npm, 0, ...fill(npm, key === "lyrics" ? "" : null));
@@ -3202,7 +3219,7 @@ export function copySpan(g, startTick, lenTicks) {
   for (let gb = firstGb; gb <= lastGb; gb++) {
     beats.push({ cells: cellsPerBeatAt(g, gb), offset: gb * tpb - a });
   }
-  return { kind: "span", top: g.top, len, phase: a % tpb, data, beats, startTick: a };
+  return { kind: "span", top: g.top, len, phase: a % tpb, data, beats, startTick: a, noteDur: noteDurSlice(g, a, len) };
 }
 
 /** 舊格式（整拍）剪貼簿轉成片段格式。 */
@@ -3232,6 +3249,7 @@ export function clearSpan(g, startTick, lenTicks) {
   const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
   const { map, stored } = tickView(g);
   const next = cloneGroove(g);
+  noteDurDropSpan(next, a, a + len);
   for (let t = a; t < a + len; t++) {
     const idx = map[t];
     if (idx < 0) continue;
@@ -3325,6 +3343,13 @@ export function pasteSpan(g, destTick, clipInput) {
     plans.push({ gb, cells: chosen, force: false });
   }
 
+  noteDurDropSpan(next, d, Math.min(endTick, totalTicks));
+  if (clip.noteDur) {
+    for (const k of Object.keys(clip.noteDur)) for (const t of Object.keys(clip.noteDur[k])) {
+      const at = d + Number(t);
+      if (at < totalTicks) setExplicitDur(next, k, at, clip.noteDur[k][t]);
+    }
+  }
   let hasSticking = false;
   let maxTom = next.showToms || 0;
   for (let t = d; t < Math.min(endTick, totalTicks); t++) {
@@ -3418,6 +3443,7 @@ export function restSpan(g, startTick, lenTicks) {
   const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
   const { map } = tickView(g);
   const next = cloneGroove(g);
+  noteDurDropSpan(next, a, a + len);
   let changed = false;
   for (let t = a; t < a + len; t++) {
     const idx = map[t];
@@ -3441,6 +3467,7 @@ export function deleteDrumInSpan(g, startTick, lenTicks, inst = null) {
   const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
   const { map } = tickView(g);
   const next = cloneGroove(g);
+  noteDurDropSpan(next, a, a + len, [inst]);
   let changed = false;
   for (let t = a; t < a + len; t++) {
     const idx = map[t];
@@ -3616,4 +3643,389 @@ export function changeSelectionDuration(g, startTick, lenTicks, dir, { inst = nu
   if (!changed) return { groove: g, changed: false };
   const finalGroove = hasBeatDivs(next) ? next : collapseGrooveIfUniform(next);
   return { groove: finalGroove, changed: true, noteChanged, gridOnlyChanged };
+}
+
+// ---- 2026-12-21R11：比照 Guitar Pro 的明確音符時值 ----
+
+// 20261221R11：小節增刪、複製貼上、清空時，明確時值 noteDur 要跟著音符移動或一起清掉。
+function noteDurShiftMeasures(g, atIdx, delta) {
+  if (!g.noteDur || !delta) return;
+  const mt = g.top * TICKS_PER_BEAT;
+  const cut = atIdx * mt;
+  for (const k of Object.keys(g.noteDur)) {
+    const m = g.noteDur[k] || {};
+    const out = {};
+    for (const t of Object.keys(m).map(Number)) {
+      if (delta < 0 && t >= cut && t < cut - delta * mt) continue;
+      const nt = (delta > 0 ? t >= cut : t >= cut - delta * mt) ? t + delta * mt : t;
+      out[nt] = m[t];
+    }
+    g.noteDur[k] = out;
+  }
+}
+function noteDurDropSpan(g, a, b, keys) {
+  if (!g.noteDur) return;
+  for (const k of (keys || Object.keys(g.noteDur))) {
+    const m = g.noteDur[k];
+    if (!m) continue;
+    for (const t of Object.keys(m).map(Number)) if (t >= a && t < b) delete m[t];
+  }
+}
+function noteDurSlice(g, a, len) {
+  const out = {};
+  if (!g.noteDur) return out;
+  for (const k of Object.keys(g.noteDur)) {
+    const m = g.noteDur[k] || {};
+    for (const t of Object.keys(m).map(Number)) if (t >= a && t < a + len) {
+      if (!out[k]) out[k] = {};
+      out[k][t - a] = m[t];
+    }
+  }
+  return out;
+}
+
+// g.noteDur[鼓件][tick] = 這顆音的明確時值（單位：1/96 全音符；四分＝24）。沒設定時照原本規則自動延長。
+// tick 一律用 24 格／拍的位置：tick = 小節 × 每小節拍數 × 24 + 拍內位置。
+export const DUR_UNIT_WHOLE = 96;
+const DUR_DRUMS = ["hh", "snare", "kick", "tom1", "tom2", "tom3"];
+
+function durScale(g) {
+  return TICKS_PER_BEAT / storedTicksPerBeat(g);
+}
+
+export function hasExplicitDurations(g) {
+  if (!g || !g.noteDur) return false;
+  return DUR_DRUMS.some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).length > 0);
+}
+
+function explicitDurAt(g, key, tick) {
+  const d = g.noteDur && g.noteDur[key] && g.noteDur[key][tick];
+  return d > 0 ? d : null;
+}
+
+function noteDurToParam(g) {
+  if (!hasExplicitDurations(g)) return "";
+  const bits = [];
+  for (const k of DUR_DRUMS) {
+    const m = g.noteDur[k];
+    if (!m) continue;
+    for (const t of Object.keys(m).map(Number).sort((a, b) => a - b)) bits.push(k + "." + t + "." + m[t]);
+  }
+  return bits.join("_");
+}
+
+function noteDurFromParam(g, text) {
+  if (!text) return;
+  const out = {};
+  for (const bit of String(text).split("_")) {
+    const [k, t, d] = bit.split(".");
+    if (!DUR_DRUMS.includes(k)) continue;
+    const tick = Number(t), dur = Number(d);
+    if (!Number.isFinite(tick) || !(dur > 0)) continue;
+    if (!out[k]) out[k] = {};
+    out[k][tick] = dur;
+  }
+  if (Object.keys(out).length) g.noteDur = out;
+}
+
+function setExplicitDur(g, key, tick, dur) {
+  if (!g.noteDur) g.noteDur = {};
+  if (!g.noteDur[key]) g.noteDur[key] = {};
+  if (dur > 0) g.noteDur[key][tick] = dur;
+  else delete g.noteDur[key][tick];
+}
+
+function voiceKeysFor(voice) {
+  if (voice === "hands") return ["hh", "snare", "tom1", "tom2", "tom3"];
+  if (voice === "feet") return ["kick"];
+  return DUR_DRUMS;
+}
+
+function voiceExplicitDur(g, tick, voice) {
+  let best = null;
+  for (const k of voiceKeysFor(voice)) {
+    const d = explicitDurAt(g, k, tick);
+    if (d && (!best || d > best)) best = d;
+  }
+  return best;
+}
+
+function measureHasExplicit(g, m, voice) {
+  if (!hasExplicitDurations(g)) return false;
+  const a = m * g.top * TICKS_PER_BEAT;
+  const b = a + g.top * TICKS_PER_BEAT;
+  return voiceKeysFor(voice).some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).some((t) => Number(t) >= a && Number(t) < b));
+}
+
+export function durationName(units) {
+  const map = { 3: "三十二分音符", 4.5: "附點三十二分音符", 6: "十六分音符", 9: "附點十六分音符", 12: "八分音符", 18: "附點八分音符", 24: "四分音符", 36: "附點四分音符", 48: "二分音符", 72: "附點二分音符", 96: "全音符", 4: "三連音十六分音符", 8: "三連音八分音符", 16: "三連音四分音符" };
+  return map[units] || (units + "/24 拍");
+}
+
+function abcLenSuffix(units, unit) {
+  const mult = units / (DUR_UNIT_WHOLE / unit);
+  const near = (v) => Math.abs(mult - v) < 1e-9;
+  if (near(1)) return "";
+  if (near(0.5)) return "/2";
+  if (near(0.25)) return "/4";
+  if (Math.abs(mult - Math.round(mult)) < 1e-9) return String(Math.round(mult));
+  for (const den of [2, 4, 8]) {
+    const num = mult * den;
+    if (Math.abs(num - Math.round(num)) < 1e-9) return Math.round(num) + "/" + den;
+  }
+  return "";
+}
+
+function tokenPrefix(token) {
+  const m = /^((?:"[^"]*"|![^!]*!|\{[^}]*\})*)/.exec(String(token || ""));
+  return m ? m[1] : "";
+}
+
+function restPiecesForUnits(units) {
+  const table = [96, 72, 48, 36, 24, 18, 12, 9, 6, 4.5, 3, 1.5];
+  const out = [];
+  let left = units;
+  let guard = 0;
+  while (left > 1e-6 && guard++ < 64) {
+    const take = table.find((v) => v <= left + 1e-6) || left;
+    out.push(take);
+    left -= take;
+  }
+  return out;
+}
+
+export function layoutExplicitBar(g, m, unit, voice, ctx) {
+  const scale = durScale(g);
+  const npm = notesPerMeasureOf(g);
+  const mStartIdx = m * npm;
+  const tickOf = (i) => Math.round((i - mStartIdx) * scale);
+  const barUnits = g.top * (4 / g.bottom) * 24;
+  const tokens = [];
+  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, mStartIdx + i, voice, ctx));
+  const idxAtTick = new Map();
+  for (let i = 0; i < npm; i++) idxAtTick.set(tickOf(mStartIdx + i), i);
+  const onsets = [];
+  for (let i = 0; i < npm; i++) if (!isRestToken(tokens[i])) onsets.push(i);
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const events = [];
+  for (let k = 0; k < onsets.length; k++) {
+    const i = onsets[k];
+    const t = tickOf(mStartIdx + i);
+    const explicit = voiceExplicitDur(g, m * barTicks + t, voice);
+    let dur;
+    if (explicit) dur = explicit;
+    else {
+      const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
+      let next = beatEnd;
+      if (k + 1 < onsets.length) {
+        const nt = tickOf(mStartIdx + onsets[k + 1]);
+        if (nt < beatEnd) next = nt;
+      }
+      dur = next - t;
+    }
+    events.push({ i, t, dur, token: tokens[i] });
+  }
+  let out = "";
+  let pos = 0;
+  let written = 0;
+  const emitRests = (fromTick, toTick) => {
+    if (toTick <= fromTick) return;
+    const cuts = [fromTick];
+    for (let t = fromTick + 1; t < toTick; t++) {
+      const i = idxAtTick.get(t);
+      if (i != null && tokenPrefix(tokens[i])) cuts.push(t);
+    }
+    cuts.push(toTick);
+    for (let c = 0; c < cuts.length - 1; c++) {
+      const a = cuts[c], b = cuts[c + 1];
+      const i = idxAtTick.get(a);
+      const src = i != null ? tokens[i] : "z";
+      const kind = isHiddenRestToken(src) ? "x" : "z";
+      const prefix = tokenPrefix(src);
+      for (const piece of restPiecesForUnits(b - a)) {
+        out += prefix + kind + abcLenSuffix(piece, unit);
+        written += piece;
+      }
+    }
+  };
+  for (const ev of events) {
+    if (ev.t > pos) {
+      emitRests(pos, ev.t);
+      pos = ev.t;
+    }
+    out += ev.token + abcLenSuffix(ev.dur, unit);
+    written += ev.dur;
+    pos = pos + ev.dur;
+  }
+  if (pos < barTicks) emitRests(pos, barTicks);
+  if (!out) {
+    out = "z" + abcLenSuffix(barUnits, unit);
+    written = barUnits;
+  }
+  return { text: out, units: written };
+}
+
+export function measureDurationStatus(g) {
+  const res = [];
+  if (!g) return res;
+  const barUnits = g.top * (4 / g.bottom) * 24;
+  const unit = abcUnitFor(g);
+  const split = !!g.split;
+  for (let m = 0; m < g.measures; m++) {
+    let over = false, under = false;
+    if (hasExplicitDurations(g) && (measureHasExplicit(g, m, "all") || measureHasExplicit(g, m, "hands") || measureHasExplicit(g, m, "feet"))) {
+      const voices = split ? ["hands", "feet"] : ["all"];
+      for (const v of voices) {
+        const ctx = { hasHands: true, hasFeet: true, split };
+        const r = layoutExplicitBar(g, m, unit, v, ctx);
+        if (r.units > barUnits + 1e-6) over = true;
+        else if (r.units < barUnits - 1e-6) under = true;
+      }
+    }
+    res.push({ m, over, under, bad: over || under });
+  }
+  return res;
+}
+
+function voiceOfInst(inst) {
+  if (inst === "kick") return "feet";
+  if (inst) return "hands";
+  return null;
+}
+
+/** 選取位置上這個聲部（或全部）有音的鼓件 */
+function soundingDrumsAt(g, tick, voice) {
+  const { expanded } = tickView(g);
+  return voiceKeysFor(voice || "all").filter((k) => expanded[k] && expanded[k][tick] != null);
+}
+
+function voiceOnsetsInMeasure(g, m, voice) {
+  const { expanded } = tickView(g);
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const out = [];
+  for (let t = 0; t < barTicks; t++) {
+    const tick = m * barTicks + t;
+    const idx = tick; // expanded 已是 24 格
+    const hit = voiceKeysFor(voice || "all").some((k) => expanded[k] && expanded[k][idx] != null);
+    if (hit) out.push(t);
+  }
+  return out;
+}
+
+/** 目前寫出來的時值（24 格單位） */
+export function currentNoteDuration(g, tick, inst = null) {
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const m = Math.floor(tick / barTicks);
+  const t = tick - m * barTicks;
+  const voice = g.split ? voiceOfInst(inst) || "hands" : "all";
+  const keys = inst && DRUM_KEYS.includes(inst) ? [inst] : voiceKeysFor(voice);
+  for (const k of keys) {
+    const d = explicitDurAt(g, k, tick);
+    if (d) return d;
+  }
+  const onsets = voiceOnsetsInMeasure(g, m, voice);
+  const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
+  let next = beatEnd;
+  for (const o of onsets) if (o > t && o < next) next = o;
+  return next - t;
+}
+
+function tripletBeatAt(g, tick) {
+  const gb = Math.floor(tick / TICKS_PER_BEAT);
+  const c = cellsPerBeatAt(g, gb);
+  return c === 3 || c === 6 || c === 12;
+}
+
+function durationLadder(g, tick, cur) {
+  const trip = tripletBeatAt(g, tick);
+  const base = trip ? [4, 8, 16, 24, 48, 96] : [3, 6, 12, 24, 48, 96];
+  const set = new Set(base);
+  if (!trip) for (const b of base) if (b * 1.5 <= 144 && b !== 96) set.add(b * 1.5);
+  if (cur) set.add(cur);
+  return [...set].sort((a, b) => a - b);
+}
+
+/**
+ * 比照 GP：只改選到那顆音（該聲部）的時值，不新增音符。
+ * op: "finer"（+）、"wider"（-）、"dot"（.）
+ */
+export function changeNoteDurationGP(g, tick, op, inst = null) {
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const total = g.measures * barTicks;
+  if (!(tick >= 0 && tick < total)) return { groove: g, changed: false, reason: "none" };
+  const voice = g.split ? voiceOfInst(inst) || null : null;
+  let drums = soundingDrumsAt(g, tick, voice);
+  if (!drums.length && inst) drums = soundingDrumsAt(g, tick, null);
+  if (!drums.length) return { groove: g, changed: false, reason: "rest" };
+  const useInst = drums.includes(inst) ? inst : drums[0];
+  const cur = currentNoteDuration(g, tick, useInst);
+  const trip = tripletBeatAt(g, tick);
+  const plain = trip ? [4, 8, 16, 24, 48, 96] : [3, 6, 12, 24, 48, 96];
+  const dotted = [4.5, 9, 18, 36, 72].some((v) => Math.abs(v - cur) < 1e-6);
+  let want = null;
+  if (op === "dot") {
+    if (trip) return { groove: g, changed: false, reason: "triplet", cur };
+    want = dotted ? cur / 1.5 : cur * 1.5;
+    if (want > 144) return { groove: g, changed: false, reason: "widest", cur };
+  } else if (op === "finer") {
+    if (dotted) want = cur / 1.5;
+    else {
+      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
+      if (i <= 0) return { groove: g, changed: false, reason: "finest", cur };
+      want = plain[i - 1];
+    }
+  } else {
+    if (dotted) {
+      const nx = plain.find((v) => v > cur + 1e-6);
+      if (!nx) return { groove: g, changed: false, reason: "widest", cur };
+      want = nx;
+    } else {
+      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
+      if (i < 0) {
+        const nx = plain.find((v) => v > cur + 1e-6);
+        if (!nx) return { groove: g, changed: false, reason: "widest", cur };
+        want = nx;
+      } else {
+        if (i >= plain.length - 1) return { groove: g, changed: false, reason: "widest", cur };
+        want = plain[i + 1];
+      }
+    }
+  }
+  const next = cloneGroove(g);
+  // 目標鼓件：該聲部在這個位置的所有鼓件一起改（同一個符桿的和弦）
+  for (const k of drums) setExplicitDur(next, k, tick, want);
+  // 需要更細的格子才能放下這顆音的起點：確保該拍分格包含此位置（起點本來就在格子上，不必改）
+  return { groove: next, changed: true, cur, want, drums };
+}
+
+/** 休止：只清掉該聲部（Split 時） */
+export function restNoteGP(g, startTick, lenTicks, inst = null) {
+  if (!g.split || !inst) return restSpan(g, startTick, lenTicks);
+  const voice = voiceOfInst(inst);
+  const tpb = TICKS_PER_BEAT;
+  const total = g.measures * g.top * tpb;
+  const a = clampInt(startTick, 0, total - 1, 0);
+  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
+  const { map } = tickView(g);
+  const next = cloneGroove(g);
+  let changed = false;
+  for (let t = a; t < a + len; t++) {
+    const idx = map[t];
+    if (idx < 0) continue;
+    for (const key of voiceKeysFor(voice)) {
+      if (next[key][idx] != null) {
+        next[key][idx] = null;
+        changed = true;
+      }
+      if (next.noteDur && next.noteDur[key]) delete next.noteDur[key][t];
+    }
+  }
+  return { groove: changed ? next : g, changed };
+}
+
+export function soundingAtTick(g, tick, inst = null) {
+  const voice = g.split ? voiceOfInst(inst) : null;
+  let drums = soundingDrumsAt(g, tick, voice);
+  if (!drums.length && inst) drums = soundingDrumsAt(g, tick, null);
+  return drums.length > 0;
 }

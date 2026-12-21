@@ -10,6 +10,7 @@
 
   var BLACK = { 1: 1, 3: 1, 6: 1, 8: 1, 10: 1 };
   var SPAN = 25;               // 預設從主音往上 25 個半音（兩個八度再多一點）
+  var FIXED_SPAN = 41;         // 2026-12-22：琴鍵固定從 C 開始，到高三個八度的 F（預設 C4–F7），任何調、和弦、轉位都不移位
   var SOLFA = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si"];
   var IV_LABEL = { 0: "1", 1: "b2", 2: "2", 3: "b3", 4: "3", 5: "4", 6: "b5", 7: "5", 8: "#5", 9: "6", 10: "b7", 11: "7", 14: "9" };
   var NOTE_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
@@ -84,19 +85,11 @@
     }
   }
 
-  // 預設從主音（或 C）起；若轉位後的音超出範圍，先盡量平移視窗，不夠再稍微加長。
-  function fitWindow(midis, preferStart) {
-    var start = preferStart, span = SPAN;
-    if (midis && midis.length) {
-      var loN = Math.min.apply(null, midis), hiN = Math.max.apply(null, midis);
-      if (loN < start) start = loN;
-      if (hiN > start + span) {
-        if (hiN - loN <= SPAN) start = hiN - SPAN;
-        else { start = loN; span = hiN - loN; }
-        if (start > loN) start = loN;
-      }
-    }
-    return { start: start, span: span };
+  // 2026-12-22 老師確認：圓圈下方的鋼琴琴鍵固定從 C 開始，不跟著調性、和弦或轉位移位。
+  // 範圍固定為所選八度的 C 到高三個八度的 F（八度 3：C3–F6、八度 4：C4–F7、八度 5：C5–F8），
+  // 這樣 B 大調的兩個八度音階，以及選調後高把位的和弦轉位，都能完整顯示。只有按 − ＋ 換八度時整排跟著移八度，仍從 C 開始。
+  function fixedWindow() {
+    return { start: 12 * (st().octave + 1), span: FIXED_SPAN };
   }
 
   // 2026-12-17 第18條：鍵盤上不再寫和弦的「第幾音」（1、3、5），改寫這個音在所選調裡的首調級數（阿拉伯數字）。
@@ -168,9 +161,8 @@
 
   function update() {
     var s = st();
-    var prefer = dispMidi(s.key >= 0 ? tonicPc() : 0);
     var mm = computeModel();
-    var win = fitWindow(mm.midis, prefer);
+    var win = fixedWindow();
     if (layout.start !== win.start || layout.span !== win.span || !Object.keys(keyEls).length) build(win.start, win.span);
     // 視窗改了之後，選調的 model 要依新範圍重算
     if (mm.kind === "key") mm = computeModel();

@@ -1,3 +1,4 @@
+let lastSelLoopKey = "";
 import * as M from "./model.js?v=20261222R15";
 import { createKit, createTransport, rememberedKit, setVocalSoundGetter } from "./audio.js?v=20261222R15";
 setVocalSoundGetter(() => vocalState.sound);
@@ -2709,10 +2710,30 @@ function handleAction(el, event) {
     toast("已切換 Hi-hat 靜音");
   }
   else if (action === "loop") {
-    transport.looping = !transport.looping;
+    transport.looping = true;
     paintChrome();
   } else if (action === "loop-range-clear") {
-    setLoopRange(null);
+    loopFollowsSel = false;
+    loopPickAnchor = null;
+    setLoopRange(null, { silent: true });
+  } else if (action === "loop-apply-sel") {
+    const r = loopRangeFromEditSel();
+    if (r) { loopFollowsSel = true; transport.looping = true; setLoopRange(r, { silent: true }); }
+  } else if (action === "loop-pick-measure") {
+    const m = Number(el.dataset.m);
+    const cur = activeLoopRange();
+    loopFollowsSel = false;
+    transport.looping = true;
+    if (loopPickAnchor != null && cur && (event.shiftKey || loopPickAnchor !== m)) {
+      setLoopRange({ from: loopPickAnchor, to: m }, { silent: true });
+      loopPickAnchor = null;
+    } else if (cur && cur.from === m && cur.to === m) {
+      setLoopRange(null, { silent: true });
+      loopPickAnchor = null;
+    } else {
+      setLoopRange({ from: m, to: m }, { silent: true });
+      loopPickAnchor = m;
+    }
   } else if (action === "metro-options") openMetroOptions(event);
   else if (action === "permutations") {
     state.permOpen = !state.permOpen;
@@ -4471,12 +4492,21 @@ function loadLinkedMp3(link, { offset = 0, tempo = 0, auto = false } = {}) {
 
 
 // ---- 2026-12-20Q1：框選小節重複播放（點或拖選譜面小節，連動音樂、速度與 Auto Speed Up）----
+// 20261222R16：播放一律循環。有框選一段（拖曳框選多格，或點「第N小節」標籤整小節選取）就循環該段涵蓋的小節；
+// 沒框選、取消框選、或只單點一顆音符／休止符（游標）就循環整首。
+function selectionLoopRange(g = state.groove) {
+  if (!state.editSel || !g || !g.measures) return null;
+  const sel = activeEditSel(g);
+  if (!sel) return null;
+  if (sel.a === sel.b) return null;
+  const barTicks = g.top * EDIT_TPB;
+  const from = Math.max(0, Math.floor(sel.start / barTicks));
+  const to = Math.min(g.measures - 1, Math.floor(Math.max(sel.start, sel.end - 1) / barTicks));
+  return { from, to: Math.max(from, to) };
+}
+
 function activeLoopRange(g = state.groove) {
-  const r = state.loopRange;
-  if (!r || !g || !g.measures) return null;
-  const from = Math.max(0, Math.min(g.measures - 1, Math.min(r.from, r.to)));
-  const to = Math.max(0, Math.min(g.measures - 1, Math.max(r.from, r.to)));
-  return { from, to };
+  return selectionLoopRange(g);
 }
 
 function clampLoopRange() {
@@ -4499,6 +4529,29 @@ function formatPlayMeta(g, tempo = g.tempo) {
   return `${g.measures} bar${g.measures > 1 ? "s" : ""} · ${seconds.toFixed(1)}s`;
 }
 
+// 20261222R16：目前框選（editSel）涵蓋的小節範圍
+function loopRangeFromEditSel() {
+  const g = state.groove;
+  const sel = activeEditSel(g);
+  if (!sel || !g) return null;
+  const barTicks = g.top * EDIT_TPB;
+  const from = Math.floor(sel.start / barTicks);
+  const to = Math.floor(Math.max(sel.start, sel.end - 1) / barTicks);
+  return { from: Math.max(0, from), to: Math.min(g.measures - 1, Math.max(from, to)) };
+}
+
+// 20261222R16：若循環區間原本就是跟著框選走，框選改變時循環區間也跟著改
+let loopFollowsSel = false;
+let loopPickAnchor = null;
+function syncLoopWithEditSel() {
+  if (!loopFollowsSel || !transport.looping) return;
+  const selRange = loopRangeFromEditSel();
+  if (!selRange) return;
+  const cur = activeLoopRange();
+  if (cur && cur.from === selRange.from && cur.to === selRange.to) return;
+  setLoopRange(selRange, { silent: true });
+}
+
 function paintLoopRangeBar() {
   const bar = $("loopRangeBar");
   if (!bar) return;
@@ -4506,63 +4559,53 @@ function paintLoopRangeBar() {
   const range = activeLoopRange(g);
   const sel = activeEditSel(g);
   const clip = state.clipboard;
-  const isEdit = state.staffMode !== "loop";
-  const toggleHtml =
-    '<span class="staff-mode-toggle" role="group" aria-label="五線譜互動模式">'
-    + '<button type="button" class="staff-mode-btn' + (isEdit ? " on" : "") + '" data-action="staff-mode" data-mode="edit" aria-pressed="' + (isEdit ? "true" : "false") + '">五線譜編輯</button>'
-    + '<button type="button" class="staff-mode-btn' + (!isEdit ? " on" : "") + '" data-action="staff-mode" data-mode="loop" aria-pressed="' + (!isEdit ? "true" : "false") + '">選小節重複</button>'
-    + "</span>";
-  let parts = [toggleHtml];
-  if (isEdit) {
-    if (sel) {
-      const instTag = state.editSel && state.editSel.inst ? "・" + (state.editSel.drumLabel || drumInstLabel(state.editSel.inst)) : "";
-      let durTag = "";
-      if (sel.a === sel.b) {
-        const dInst = state.editSel ? state.editSel.inst || null : null;
-        const dd = M.currentNoteDuration(g, sel.start, dInst);
-        if (M.soundingAtTick ? M.soundingAtTick(g, sel.start, dInst) : true) durTag = "・" + M.durationName(dd);
-      }
-      const cur = sel.a === sel.b && state.editSel ? state.editSel.cursor : null;
-      if (sel.a === sel.b && state.editSel && state.editSel.rest) {
-        const rs = M.restSegmentAt(g, sel.start, state.editSel.restVoice || null);
-        parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + "・休止符・" + (rs ? M.durationName(rs.dur) : "") + (cur ? "（按 Enter 輸入" + cur.label + "）" : "") + "</span>");
-      }
-      else if (cur) parts.push('<span class="staff-sel-pill">游標：' + formatEditSelLabel(g, sel) + "・" + cur.label + "（按 Enter 輸入）</span>");
-      else parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + durTag + "</span>");
-      parts.push(
-        '<span class="staff-gp-tools" role="group" aria-label="五線譜音符編輯">'
-        + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-finer" title="音符時值變細（鍵盤 +）" aria-label="時值變細（加號）">＋</button>'
-        + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-wider" title="音符時值變寬（鍵盤 -）" aria-label="時值變寬（減號）">－</button>'
-        + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-dot" title="加上或取消附點（鍵盤 .）" aria-label="附點">附點</button>'
-        + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-rest" title="變成休止符（鍵盤 R）" aria-label="休止符">休止</button>'
-        + '<button type="button" class="staff-act-btn" data-action="clip-copy" title="複製（Ctrl+C）">複製</button>'
-        + '<button type="button" class="staff-act-btn" data-action="clip-cut" title="剪下（Ctrl+X）">剪下</button>'
-        + '<button type="button" class="staff-act-btn' + (clip ? " primary" : "") + '" data-action="clip-paste"' + (clip ? "" : " disabled") + ' title="從所選起點覆蓋貼上（Ctrl+V）">貼上</button>'
-        + '<button type="button" class="staff-act-btn ghost" data-action="clip-clear" title="取消選取（Esc）">取消</button>'
-        + "</span>"
-      );
-    } else if (clip) {
-      parts.push('<span class="loop-range-hint">已複製 ' + clipLenLabel(clip) + "，點音符或拖曳選位置即可貼上</span>");
-    } else {
-      parts.push('<span class="loop-range-hint">點空位輸入鼓點、點音符選取（+ 變細 / - 變寬 / R 休止）、拖曳框選</span>');
-    }
-    if (range) {
-      const label = range.from === range.to ? `第 ${range.from + 1} 小節` : `第 ${range.from + 1}–${range.to + 1} 小節`;
-      parts.push(`<span class="loop-range-pill">重複：${label}</span><button type="button" class="loop-range-clear" data-action="loop-range-clear" title="取消重複播放選取">取消重複</button>`);
-    }
-  } else {
-    if (!range) {
-      parts.push('<span class="loop-range-hint">點五線譜小節可框選重複播放</span>');
-    } else {
-      const label = range.from === range.to ? `第 ${range.from + 1} 小節` : `第 ${range.from + 1}–${range.to + 1} 小節`;
-      parts.push(`<span class="loop-range-pill">重複播放：${label}</span><button type="button" class="loop-range-clear" data-action="loop-range-clear">取消選取</button>`);
-    }
+  const isEdit = true;
+  let parts = [];
+  if (sel) {
+    const instTag = state.editSel && state.editSel.inst ? "・" + (state.editSel.drumLabel || drumInstLabel(state.editSel.inst)) : "";
+    const cur = sel.a === sel.b && state.editSel ? state.editSel.cursor : null;
+    if (sel.a === sel.b && state.editSel && state.editSel.rest) {
+      parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + "・休止符" + (cur ? "（按 Enter 輸入" + cur.label + "）" : "") + "</span>");
+    } else if (cur) parts.push('<span class="staff-sel-pill">游標：' + formatEditSelLabel(g, sel) + "・" + cur.label + "（按 Enter 輸入）</span>");
+    else parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + "</span>");
+    parts.push(
+      '<span class="staff-gp-tools" role="group" aria-label="五線譜音符編輯">'
+      + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-finer" title="音符時值變細（鍵盤 +）" aria-label="時值變細（加號）">＋</button>'
+      + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-wider" title="音符時值變寬（鍵盤 -）" aria-label="時值變寬（減號）">－</button>'
+      + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-dot" title="加上或取消附點（鍵盤 .）" aria-label="附點">附點</button>'
+      + '<button type="button" class="staff-act-btn gp-btn" data-action="sel-rest" title="變成休止符（鍵盤 R）" aria-label="休止符">休止</button>'
+      + '<button type="button" class="staff-act-btn" data-action="clip-copy" title="複製（Ctrl+C）">複製</button>'
+      + '<button type="button" class="staff-act-btn" data-action="clip-cut" title="剪下（Ctrl+X）">剪下</button>'
+      + '<button type="button" class="staff-act-btn' + (clip ? " primary" : "") + '" data-action="clip-paste"' + (clip ? "" : " disabled") + ' title="從所選起點覆蓋貼上（Ctrl+V）">貼上</button>'
+      + '<button type="button" class="staff-act-btn ghost" data-action="clip-clear" title="取消選取（Esc）">取消</button>'
+      + "</span>"
+    );
+  } else if (clip) {
+    parts.push('<span class="loop-range-hint">已複製 ' + clipLenLabel(clip) + "，點音符或拖曳選位置即可貼上</span>");
   }
   bar.innerHTML = parts.join("");
 }
 
 function paintLoopRangeHighlights(previewRange = null) {
   const active = activeLoopRange();
+  const key = active ? active.from + "-" + active.to : "";
+  if (key !== lastSelLoopKey) {
+    lastSelLoopKey = key;
+    if (transport.playing) {
+      setTimeout(() => {
+        if (!transport.playing) return;
+        transport.retime({ restart: true });
+        if (typeof mp3Ready === "function" && mp3Ready()) {
+          mp3.lastSlot = -1;
+          mp3LoopT0 = performance.now() + 30;
+          mp3LoopCountIn = 0;
+          mp3ScheduleFrom(mp3LoopT0);
+        }
+        const pm = $("playMeta");
+        if (pm) pm.textContent = formatPlayMeta(state.groove);
+      }, 0);
+    }
+  }
   const prev = previewRange
     ? { from: Math.min(previewRange.from, previewRange.to), to: Math.max(previewRange.from, previewRange.to) }
     : null;
@@ -4607,14 +4650,24 @@ function setLoopRange(range, { silent = false } = {}) {
       mp3ScheduleFrom(mp3LoopT0);
     }
   }
-  if (!silent) {
-    const r = activeLoopRange();
-    if (!r) toast("已取消選取，回到整份譜重複");
-    else if (r.from === r.to) toast(`已框選第 ${r.from + 1} 小節重複播放（再點另一小節可選連續範圍）`);
-    else toast(`已框選第 ${r.from + 1}–${r.to + 1} 小節重複播放`);
-  }
+  // 20261222R16：依使用者要求不再跳出文字提醒，循環區間靠譜面上的框選標示
+  void silent;
 }
 
+
+
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t || !t.dataset || !t.dataset.loopSel) return;
+  const bar = $("loopRangeBar");
+  const f = bar && bar.querySelector('select[data-loop-sel="from"]');
+  const to = bar && bar.querySelector('select[data-loop-sel="to"]');
+  if (!f || !to) return;
+  loopFollowsSel = false;
+  loopPickAnchor = null;
+  transport.looping = true;
+  setLoopRange({ from: Number(f.value), to: Number(to.value) }, { silent: true });
+});
 
 function buildMeasureCellsOnStaff(svg, wrap, g, m, x1, x2) {
   const barTicks = g.top * EDIT_TPB;
@@ -5246,6 +5299,8 @@ function renderStaffMeasureTools() {
   if (!g || !staffRows.length) return;
   const sheetRect = sheet.getBoundingClientRect();
   if (!sheetRect.width) return;
+  // 20261222R16：瀏覽器縮放不是 100% 時，螢幕像素與版面像素不同；換算成版面像素再定位按鈕
+  const toolZoom = sheet.offsetWidth ? sheetRect.width / sheet.offsetWidth || 1 : 1;
 
   const layer = document.createElement("div");
   layer.className = "staff-bar-tools-layer noprint";
@@ -5265,9 +5320,9 @@ function renderStaffMeasureTools() {
     for (const r of row.measures) {
       const pL = toClient(r.x1, anchorY);
       const pR = toClient(r.x2, anchorY);
-      const left = Math.max(0, pL.x - sheetRect.left);
-      const width = Math.max(80, pR.x - pL.x);
-      const top = Math.max(0, pL.y - sheetRect.top + 2);
+      const left = Math.max(0, (pL.x - sheetRect.left) / toolZoom);
+      const width = Math.max(80, (pR.x - pL.x) / toolZoom);
+      const top = Math.max(0, (pL.y - sheetRect.top) / toolZoom + 2);
       const compact = width < 195;
 
       const box = document.createElement("div");
@@ -5380,7 +5435,8 @@ function separateStaffChrome() {
       }
     }
     if (shift <= 0.5) continue;
-    for (const t of row.items) t.style.top = (parseFloat(t.style.top) + shift).toFixed(1) + "px";
+    const zA = sheet.getBoundingClientRect().width / (sheet.offsetWidth || sheet.getBoundingClientRect().width) || 1;
+    for (const t of row.items) t.style.top = (parseFloat(t.style.top) + shift / zA).toFixed(1) + "px";
   }
   // 20261221R13：窄螢幕時上一行的小節按鈕會壓到下一行的「第N小節」標籤，或按鈕彼此相疊；把下一行整段往下移、把重疊的按鈕往右推。
   for (let pass = 0; pass < 3; pass++) {
@@ -5435,14 +5491,17 @@ function separateStaffChrome() {
       if (Math.abs(a.top - b.top) > 6) continue;
       if (b.left <= a.left) continue;
       if (a.right + 3 > b.left && a.left < b.right && a.top < b.bottom && b.top < a.bottom) {
-        tl2[j].style.left = (parseFloat(tl2[j].style.left) + (a.right + 3 - b.left)).toFixed(1) + "px";
+        const zB = sheet.getBoundingClientRect().width / (sheet.offsetWidth || sheet.getBoundingClientRect().width) || 1;
+        tl2[j].style.left = (parseFloat(tl2[j].style.left) + (a.right + 3 - b.left) / zB).toFixed(1) + "px";
       }
     }
     if (!moved) break;
   }
   // 按鈕若超出 #sheet 底部，撐高 #sheet，避免被下面的內容蓋住。
   let maxBottom = 0;
-  for (const t of tools) maxBottom = Math.max(maxBottom, t.getBoundingClientRect().bottom - sheetRect.top);
+  // 20261222R16：瀏覽器縮放不是 100% 時 getBoundingClientRect 會被縮放倍率放大，換算回版面像素再比較
+  const zoomFix1 = sheet.offsetHeight ? sheetRect.height / sheet.offsetHeight || 1 : 1;
+  for (const t of tools) maxBottom = Math.max(maxBottom, (t.getBoundingClientRect().bottom - sheetRect.top) / zoomFix1);
   if (maxBottom > sheet.clientHeight) sheet.style.minHeight = Math.ceil(maxBottom + 6) + "px";
   else sheet.style.minHeight = "";
 }
@@ -5655,7 +5714,8 @@ function settleStaffToolsAndRows() {
         const want = r.below + 5;
         for (const t of rowTools[ri]) {
           const b = t.getBoundingClientRect();
-          if (b.top < want - 0.5) t.style.top = (parseFloat(t.style.top) + (want - b.top)).toFixed(1) + "px";
+          const zC = sheet.getBoundingClientRect().width / (sheet.offsetWidth || sheet.getBoundingClientRect().width) || 1;
+          if (b.top < want - 0.5) t.style.top = (parseFloat(t.style.top) + (want - b.top) / zC).toFixed(1) + "px";
         }
       });
       // 2) 下一行標籤要在上一行按鈕下方
@@ -5697,8 +5757,10 @@ function settleStaffToolsAndRows() {
   // 按鈕若超出 #sheet 底部，撐高 #sheet
   const sheetRect = sheet.getBoundingClientRect();
   let maxBottom = 0;
-  for (const t of sheet.querySelectorAll(".staff-m-tools")) maxBottom = Math.max(maxBottom, t.getBoundingClientRect().bottom - sheetRect.top);
-  for (const svg of sheet.querySelectorAll("svg")) maxBottom = Math.max(maxBottom, svg.getBoundingClientRect().bottom - sheetRect.top);
+  // 20261222R16：縮放不是 100% 時，把螢幕像素換算回版面像素，避免 #sheet 被撐出大片空白
+  const zoomFix2 = sheet.offsetHeight ? sheetRect.height / sheet.offsetHeight || 1 : 1;
+  for (const t of sheet.querySelectorAll(".staff-m-tools")) maxBottom = Math.max(maxBottom, (t.getBoundingClientRect().bottom - sheetRect.top) / zoomFix2);
+  for (const svg of sheet.querySelectorAll("svg")) maxBottom = Math.max(maxBottom, (svg.getBoundingClientRect().bottom - sheetRect.top) / zoomFix2);
   if (maxBottom > sheet.clientHeight) sheet.style.minHeight = Math.ceil(maxBottom + 8) + "px";
 }
 
@@ -5909,7 +5971,7 @@ function handleSingleMeasureTap(m) {
     setLoopRange({ from: m, to: m });
   } else if (m >= cur.from && m <= cur.to) {
     // 2026-12-21R2：點目前選取範圍內的任一小節，就取消重複播放選取
-    setLoopRange(null);
+    setLoopRange(null, { silent: true });
   } else if (cur.from === cur.to) {
     setLoopRange({ from: cur.from, to: m });
   } else {
@@ -6023,12 +6085,21 @@ function bindSheetLoopSelect() {
     if (labelM != null) {
       e.preventDefault();
       hideStaffHoverHint();
-      if (state.staffMode === "loop") handleSingleMeasureTap(labelM);
-      else selectWholeMeasureFromLabel(labelM);
+      if (false) handleSingleMeasureTap(labelM);
+      else {
+        selectWholeMeasureFromLabel(labelM);
+        // 20261222R16：循環開啟時，點「第N小節」標籤直接把該小節設為循環區間
+        if (transport.looping) {
+          const cur = activeLoopRange();
+          loopFollowsSel = true;
+          if (e.shiftKey && cur) setLoopRange({ from: cur.from, to: labelM }, { silent: true });
+          else setLoopRange({ from: labelM, to: labelM }, { silent: true });
+        }
+      }
       return;
     }
 
-    if (state.staffMode !== "loop") {
+    if (true) {
       const hit = staffHitAtPoint(e.clientX, e.clientY, { strict: true, pointerType: e.pointerType || "mouse" });
       if (!hit || !hit.cell) {
         if (state.editSel) {
@@ -6144,6 +6215,7 @@ function bindSheetLoopSelect() {
         state.editSel = { a: Math.min(d.startTick, d.curTick), b: Math.max(d.startTick, d.curTick), inst: null };
         paintGrid();
         paintLoopRangeHighlights();
+        syncLoopWithEditSel();
         return;
       }
       if (d.hitNote && d.hitNote.rest) {
@@ -6176,8 +6248,9 @@ function bindSheetLoopSelect() {
       paintLoopRangeHighlights();
       return;
     }
+    loopFollowsSel = false;
     if (d.pointerType === "mouse" && d.curM !== d.startM) {
-      setLoopRange({ from: d.startM, to: d.curM });
+      setLoopRange({ from: d.startM, to: d.curM }, { silent: true });
     } else {
       handleSingleMeasureTap(d.startM);
     }

@@ -1869,3 +1869,15 @@ body.vocal-mode [data-action="stickings-menu"] { display: none !important; }
   .vocal-m-tools { left: 0; top: 32px; flex-wrap: wrap; white-space: normal; }
   #grid.vocal-grid .measure { padding-top: 64px; }
 }
+
+/* 20261222R16：框選範圍更明顯，一眼看出播放會重複這一段 */
+#sheet svg .staff-sel-highlight {
+  fill: rgba(37, 99, 235, 0.24);
+  stroke: #2563eb;
+  stroke-width: 2.2;
+}
+#sheet svg .staff-sel-edge {
+  stroke: #1d4ed8;
+  stroke-width: 3;
+}
+#loopBtn[hidden] { display: none !important; }

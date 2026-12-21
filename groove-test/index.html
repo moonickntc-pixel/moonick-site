@@ -22,7 +22,7 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove-test/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261222R15" />
+    <link rel="stylesheet" href="css/app.css?v=20261222R16" />
     <link rel="stylesheet" href="css/theme.css?v=20261216h" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -175,7 +175,7 @@ html,body{overflow-x:hidden}
         <button type="button" id="playBtn" data-action="play" aria-label="Play">
           <svg id="playIcon" viewBox="0 0 24 24" width="22" height="22"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
         </button>
-        <button type="button" id="loopBtn" data-action="loop" aria-label="Loop" class="on" title="Loop">
+        <button type="button" id="loopBtn" data-action="loop" aria-label="Loop" class="on" title="Loop" hidden>
           <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
         </button>
         <p id="sampleStatus" class="sample-status">載入音色中</p>
@@ -339,6 +339,6 @@ html,body{overflow-x:hidden}
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
     <script src="js/import.js?v=20261218O2"></script>
-    <script type="module" src="js/app.js?v=20261222R15"></script>
+    <script type="module" src="js/app.js?v=20261222R16"></script>
   </body>
 </html>

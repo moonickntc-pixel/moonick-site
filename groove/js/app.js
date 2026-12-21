@@ -5346,6 +5346,23 @@ function renderStaffMeasureTools() {
   sheet.appendChild(layer);
 }
 
+// 20261222R17：瀏覽器放大／縮小時，譜面寬度會變、整張譜等比縮放，但不會重畫；
+// 不會依新寬度重排，小節下方的按鈕也停在舊位置而錯位。譜面寬度一變就照新寬度重畫一次。
+if (typeof ResizeObserver !== "undefined" && $("sheet")) {
+  let lastToolsW = 0;
+  let toolsResizeFrame = 0;
+  new ResizeObserver((entries) => {
+    const w = entries[0] && entries[0].contentRect ? entries[0].contentRect.width : 0;
+    if (!w || Math.abs(w - lastToolsW) < 0.5) return;
+    const first = !lastToolsW;
+    lastToolsW = w;
+    if (first) return;
+    cancelAnimationFrame(toolsResizeFrame);
+    toolsResizeFrame = requestAnimationFrame(() => scheduleNotation());
+  }).observe($("sheet"));
+}
+
+
 
 // 2026-12-21R6：畫面不能有重疊。
 // 1) 「第N小節」標籤若壓到符槓、符桿、重音、連音數字或上方歌詞，整行標籤一起往上移到這些東西上方，並在上方補空間。

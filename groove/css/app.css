@@ -210,6 +210,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 #sheetWrap { padding: 6px 8px 0; overflow-x: auto; overflow-y: visible; max-width: 100%; min-width: 0; }
 #sheet { min-height: 0; overflow-x: auto; overflow-y: visible; max-width: 100%; padding-top: 0; }
 #sheet svg { width: 100%; max-width: 100%; height: auto; display: block; overflow: visible; }
+/* 20261222R17：程式會把譜面高度寫死成 px；瀏覽器放大後容器變窄，寫死的高度不跟著縮，譜被縮在上方、下方留大片空白。高度一律交給 aspect-ratio 依實際寬度計算。 */
+#sheet svg { height: auto !important; }
 #legend {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));

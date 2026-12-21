@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261221R12";
+import * as M from "./model.js?v=20261221R13";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261220Q1";
 
 const kit = createKit();
@@ -791,6 +791,7 @@ function renderNotation() {
   separateStaffChrome(); // 2026-12-21R6：小節標籤、拍子計數與小節按鈕互不重疊
   arrangeBarLabels(); // 2026-12-21R7：小節標籤固定在自己小節開頭上方、高於所有記號
   separateStaffChrome(); // 標籤定位後再檢查一次按鈕與拍子計數
+  ensureTopLabelRoom(); // 20261221R13：第一行小節標籤頂端不被切掉
   settleStaffToolsAndRows(); // 2026-12-21R7b：按鈕在譜與計數下方，下一行標籤在上一行按鈕下方
   evenCountSpacing(); // 2026-12-21R7b：各行拍子計數字距一致
   pcUpdate(); // 2026-12-18M 第21條：重畫譜面後游標也要重畫
@@ -1448,7 +1449,7 @@ function shrinkShortLastLine() {
       for (const ch of [...g.children]) {
         const c = ch.getAttribute('class') || '';
         const tag = ch.tagName.toLowerCase();
-        // 20261221R12：符桿、符尾（旗子）、休止符圖形只跟著音符平移，不再橫向縮放，
+        // 20261221R13：符桿、符尾（旗子）、休止符圖形只跟著音符平移，不再橫向縮放，
         // 否則最後一行不滿一行時符桿被壓成細線、休止符被壓扁、符尾和符桿脫離。
         const dn = ch.getAttribute('data-name') || '';
         const inRest = g.classList && g.classList.contains('abcjs-rest');
@@ -1461,6 +1462,36 @@ function shrinkShortLastLine() {
     report.push({ bars: last.bars, refBars: ref.bars, s });
   }
   return report;
+}
+
+
+// 20261221R13：標籤在 viewBox 決定之後才定位，若超出 viewBox 頂端會被切掉；最後再把 viewBox 往上擴。
+function ensureTopLabelRoom() {
+  document.querySelectorAll("#sheet svg").forEach((svg) => {
+    const vb = svg.viewBox && svg.viewBox.baseVal;
+    if (!vb || !vb.width) return;
+    const sr = svg.getBoundingClientRect();
+    const ctm = svg.getScreenCTM();
+    if (!ctm || !sr.height) return;
+    let minTop = Infinity;
+    svg.querySelectorAll(".bar-label-bg, text").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      minTop = Math.min(minTop, r.top);
+    });
+    if (!Number.isFinite(minTop)) return;
+    const scale = sr.height / vb.height;
+    const topUnits = vb.y + (minTop - sr.top) / scale;
+    const want = topUnits - 6;
+    if (want < vb.y - 0.01) {
+      const grow = vb.y - want;
+      const nh = vb.height + grow;
+      svg.setAttribute("viewBox", vb.x + " " + want + " " + vb.width + " " + nh);
+      const w = sr.width;
+      if (w > 0) svg.style.height = (w * nh / vb.width).toFixed(2) + "px";
+      svg.style.aspectRatio = vb.width + " / " + nh;
+    }
+  });
 }
 
 function revealStaffTop(svg) {
@@ -4438,7 +4469,11 @@ function paintLoopRangeBar() {
         if (M.soundingAtTick ? M.soundingAtTick(g, sel.start, dInst) : true) durTag = "・" + M.durationName(dd);
       }
       const cur = sel.a === sel.b && state.editSel ? state.editSel.cursor : null;
-      if (cur) parts.push('<span class="staff-sel-pill">游標：' + formatEditSelLabel(g, sel) + "・" + cur.label + "（按 Enter 輸入）</span>");
+      if (sel.a === sel.b && state.editSel && state.editSel.rest) {
+        const rs = M.restSegmentAt(g, sel.start, state.editSel.restVoice || null);
+        parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + "・休止符・" + (rs ? M.durationName(rs.dur) : "") + (cur ? "（按 Enter 輸入" + cur.label + "）" : "") + "</span>");
+      }
+      else if (cur) parts.push('<span class="staff-sel-pill">游標：' + formatEditSelLabel(g, sel) + "・" + cur.label + "（按 Enter 輸入）</span>");
       else parts.push('<span class="staff-sel-pill">已選：' + formatEditSelLabel(g, sel) + instTag + durTag + "</span>");
       parts.push(
         '<span class="staff-gp-tools" role="group" aria-label="五線譜音符編輯">'
@@ -4738,7 +4773,10 @@ function paintStaffEditSelection(previewSel = null) {
       const tick = picked[0].tick;
       let here = evs.filter((e) => e.tick === tick && (!voice || e.voice === voice || e.voice === "all"));
       const notesHere = here.filter((e) => !e.rest);
-      if (notesHere.length) here = notesHere;
+      if (state.editSel && state.editSel.rest) {
+        const restsHere = here.filter((e) => e.rest);
+        if (restsHere.length) here = restsHere;
+      } else if (notesHere.length) here = notesHere;
       if (here.length) {
         x1 = Math.min(...here.map((e) => e.x1)) - 3;
         x2 = Math.max(...here.map((e) => e.x2)) + 3;
@@ -4926,6 +4964,16 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
     for (const e of l) {
       const d = pcDur(e);
       if (d == null) continue;
+      if (e.classList.contains("abcjs-rest")) {
+        // 20261221R13：休止符也可以點選
+        const tick = Math.max(mStart, Math.min(mEnd - 1, mStart + Math.round((t / denom) * barTicks)));
+        const cell = editCellAt(tick, g);
+        const h = e.querySelector("path") || e;
+        const b = svgBoxOf(svg, h);
+        if (b && b.w > 0) {
+          heads.push({ m, tick: cell.tick, step: cell.step, x1: b.x, y1: b.y, x2: b.x + b.w, y2: b.y + b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2, dataName: "rest", inst: null, rest: true, voice: g.split ? (v === "1" ? "feet" : "hands") : null });
+        }
+      }
       if (e.classList.contains("abcjs-note")) {
         const tick = Math.max(mStart, Math.min(mEnd - 1, mStart + Math.round((t / denom) * barTicks)));
         const cell = editCellAt(tick, g);
@@ -5169,6 +5217,64 @@ function separateStaffChrome() {
     }
     if (shift <= 0.5) continue;
     for (const t of row.items) t.style.top = (parseFloat(t.style.top) + shift).toFixed(1) + "px";
+  }
+  // 20261221R13：窄螢幕時上一行的小節按鈕會壓到下一行的「第N小節」標籤，或按鈕彼此相疊；把下一行整段往下移、把重疊的按鈕往右推。
+  for (let pass = 0; pass < 3; pass++) {
+    const tl = [...sheet.querySelectorAll(".staff-m-tools")];
+    let moved = false;
+    for (const svg of sheet.querySelectorAll("svg")) {
+      const ctm = svg.getScreenCTM();
+      if (!ctm || !ctm.d) continue;
+      const wrappers = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
+      for (let wi = 1; wi < wrappers.length; wi++) {
+        const w = wrappers[wi];
+        const labs = [...w.querySelectorAll(".bar-label-bg")].map((e) => ({ e, r: e.getBoundingClientRect() }));
+        if (!labs.length) continue;
+        const rowTop = Math.min(...labs.map((l) => l.r.top));
+        let need = 0;
+        for (const l of labs) for (const t of tl) {
+          const tr = t.getBoundingClientRect();
+          if (!xOverlap(l.r, tr, 2)) continue;
+          if (tr.bottom <= l.r.top + 0.5 || tr.top >= l.r.bottom - 0.5) continue;
+          need = Math.max(need, tr.bottom + 4 - l.r.top);
+        }
+        for (const t of tl) {
+          const tr = t.getBoundingClientRect();
+          if (tr.top < rowTop - 60 || tr.bottom > rowTop + 4) continue;
+          if (tr.bottom + 4 > rowTop && tr.top < rowTop) need = Math.max(need, tr.bottom + 4 - rowTop);
+        }
+        if (need <= 0.5) continue;
+        const dy = need / ctm.d;
+        for (let k = wi; k < wrappers.length; k++) {
+          const prev = wrappers[k].getAttribute("transform") || "";
+          wrappers[k].setAttribute("transform", ("translate(0 " + dy.toFixed(2) + ") " + prev).trim());
+        }
+        const vb = svg.viewBox && svg.viewBox.baseVal;
+        if (vb && vb.height) {
+          const add = dy;
+          svg.setAttribute("viewBox", vb.x + " " + vb.y + " " + vb.width + " " + (vb.height + add));
+          const hpx = parseFloat(svg.getAttribute("height")) || svg.getBoundingClientRect().height;
+          const nh = hpx * (vb.height + add) / vb.height;
+          svg.setAttribute("height", String(nh));
+          svg.style.height = nh + "px";
+          svg.style.aspectRatio = vb.width + " / " + (vb.height + add);
+        }
+        moved = true;
+      }
+    }
+    if (moved) renderStaffMeasureTools();
+    // 同一行的按鈕左右相疊：右邊那個往右推
+    const tl2 = [...sheet.querySelectorAll(".staff-m-tools")];
+    for (let i = 0; i < tl2.length; i++) for (let j = 0; j < tl2.length; j++) {
+      if (i === j) continue;
+      const a = tl2[i].getBoundingClientRect(), b = tl2[j].getBoundingClientRect();
+      if (Math.abs(a.top - b.top) > 6) continue;
+      if (b.left <= a.left) continue;
+      if (a.right + 3 > b.left && a.left < b.right && a.top < b.bottom && b.top < a.bottom) {
+        tl2[j].style.left = (parseFloat(tl2[j].style.left) + (a.right + 3 - b.left)).toFixed(1) + "px";
+      }
+    }
+    if (!moved) break;
   }
   // 按鈕若超出 #sheet 底部，撐高 #sheet，避免被下面的內容蓋住。
   let maxBottom = 0;
@@ -5770,7 +5876,7 @@ function bindSheetLoopSelect() {
       // 2026-12-21R8：與藍色停留標示一致——只有音符本身在滑鼠所指的線／間上才算點到音符；
       // 在第五線上（即使上方是 Hi-hat 叉號的符桿）點擊，視為在第五線輸入 Ride。
       let clickNote = hit.note;
-      if (clickNote && hit.drumTarget && hit.row.lines) {
+      if (clickNote && !clickNote.rest && hit.drumTarget && hit.row.lines) {
         const tCy = staffPitchY(hit.row.lines, hit.drumTarget.step);
         if (Math.abs(clickNote.cy - tCy) >= hit.row.lines.halfStep * 0.5) clickNote = null;
       }
@@ -5874,13 +5980,20 @@ function bindSheetLoopSelect() {
         paintLoopRangeHighlights();
         return;
       }
+      if (d.hitNote && d.hitNote.rest) {
+        const rv = d.hitNote.voice || null;
+        state.editSel = { a: d.hitNote.tick, b: d.hitNote.tick, inst: null, voice: rv, rest: true, restVoice: rv || (state.groove.split ? "hands" : "all"), cursor: d.drumTarget ? { step: d.drumTarget.step, inst: d.drumTarget.inst, value: d.drumTarget.value, label: d.drumTarget.label } : null };
+        paintGrid();
+        paintLoopRangeHighlights();
+        return;
+      }
       if (d.hitNote) {
         state.editSel = { a: d.hitNote.tick, b: d.hitNote.tick, inst: d.hitNote.inst || null, drumLabel: cymbalLabelFromPitch(d.hitNote.dataName), voice: d.hitNote.voice || null };
         paintGrid();
         paintLoopRangeHighlights();
         return;
       }
-      // 20261221R12：比照 Guitar Pro，點五線譜空白處只移動游標、記住線／間，按 Enter 才輸入
+      // 20261221R13：比照 Guitar Pro，點五線譜空白處只移動游標、記住線／間，按 Enter 才輸入
       if (d.drumTarget && !d.moved) {
         const dt = d.drumTarget;
         state.editSel = { a: d.startTick, b: d.startTick, inst: dt.inst, drumLabel: dt.inst === "hh" ? dt.label : null, voice: state.groove.split ? (dt.inst === "kick" ? "feet" : "hands") : null, cursor: { step: dt.step, inst: dt.inst, value: dt.value, label: dt.label } };
@@ -6235,6 +6348,17 @@ function applyDurationChange(dir) {
     toast(dir > 0 ? "選取範圍內的音符時值已變細（可按復原還原）" : "選取範圍內的音符時值已變寬（可按復原還原）", 1600);
     return;
   }
+  if (state.editSel && state.editSel.rest) {
+    const rr = M.changeRestDurationGP(g, sel.start, dir > 0 ? "finer" : "wider", state.editSel.restVoice || null);
+    if (!rr.changed) {
+      toast("這個休止符目前是" + M.durationName(rr.cur) + (dir > 0 ? "，已經是最細的時值" : "，已經是最寬的時值"), 2000);
+      return;
+    }
+    state.editSel = { ...state.editSel, a: rr.start, b: rr.start };
+    commit(rr.groove);
+    toast("已把休止符從" + M.durationName(rr.cur) + (dir > 0 ? "變細成" : "變寬成") + M.durationName(rr.want) + durationToastSuffix(rr.groove, rr.start) + "（可按復原還原）", 2200);
+    return;
+  }
   const res = M.changeNoteDurationGP(g, sel.start, dir > 0 ? "finer" : "wider", inst);
   if (!res.changed) {
     if (res.reason === "rest") {
@@ -6258,6 +6382,14 @@ function applyDotToggle() {
   const sel = activeEditSel(g);
   if (!sel) {
     toast("請先在五線譜點選音符");
+    return;
+  }
+  if (sel.a === sel.b && state.editSel && state.editSel.rest) {
+    const rr = M.changeRestDurationGP(g, sel.start, "dot", state.editSel.restVoice || null);
+    if (!rr.changed) { toast("這個休止符目前是" + M.durationName(rr.cur) + "，不能切換附點", 2000); return; }
+    state.editSel = { ...state.editSel, a: rr.start, b: rr.start };
+    commit(rr.groove);
+    toast((rr.want > rr.cur ? "已加上附點：休止符 " : "已取消附點：休止符 ") + M.durationName(rr.cur) + " → " + M.durationName(rr.want) + durationToastSuffix(rr.groove, rr.start) + "（可按復原還原）", 2200);
     return;
   }
   const inst = selVoiceInst();
@@ -6353,7 +6485,7 @@ function moveEditCursor(dir, extend) {
   }
 }
 
-// 20261221R12：Enter 在游標位置輸入／切換鼓點；上下方向鍵在線／間之間移動游標
+// 20261221R13：Enter 在游標位置輸入／切換鼓點；上下方向鍵在線／間之間移動游標
 function cursorStepForSelection() {
   const es = state.editSel;
   if (!es) return null;

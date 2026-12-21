@@ -1917,6 +1917,17 @@ function toAbcSplit(g, lines, npm, unit, group, systems) {
   lines.push("%%score (1 2)");
   for (const v of voices) lines.push(`V:${v.id} perc stem=${v.stem}`);
   const bars = voices.map(barsOf);
+  // 20261221R13：上下分行時整個小節都空白，只在上聲部畫一個全休止符，下聲部用隱藏休止符。
+  for (let m = 0; m < g.measures; m++) {
+    const up = String(bars[0][m] || "").trim();
+    const dn = String(bars[1][m] || "").trim();
+    // 只要腳的聲部整小節都是休止符、而手的聲部至少有一個休止符，就把腳的休止符藏起來，避免上下疊出重複休止符。
+    const onlyRests = (t) => t.length > 0 && /z/.test(t) && !/[a-gA-G]/.test(t);
+    const allHidden = (t) => t.length > 0 && !/[a-gA-GzZ]/.test(t);
+    if (onlyRests(dn)) {
+      bars[1][m] = dn.replace(/z/g, "x");
+    }
+  }
   const plan = systems || [g.measures];
   let at = 0;
   for (const count of plan) {
@@ -1954,7 +1965,7 @@ function sustainBar32(g, m, npm, ctx, voice = "all") {
   if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, 32, voice, ctx).text;
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
-  const whole = wholeBarRest(tokens);
+  const whole = wholeBarRest(tokens, g);
   if (whole) return whole;
   const onsets = [];
   tokens.forEach((t, i) => { if (!/z$/.test(t)) onsets.push(i); });
@@ -2061,10 +2072,14 @@ export function abcUnitFor(g) {
 
 /** 整小節所有格子都沒有音：畫一個全休止符 (Z)；這個聲部沒音但別的聲部有音就用隱形的 (X)。
  *  格子上有歌詞或手法標記時不合併，免得標記消失。 */
-function wholeBarRest(tokens) {
+function wholeBarRest(tokens, g = null) {
   if (!tokens.length) return null;
-  if (tokens.every((t) => t === "z")) return "Z";
-  if (tokens.every((t) => t === "x")) return "X";
+  // 20261221R13：整小節空白改畫標準全休止符（小寫 z 加長度），不用會印出數字「1」的多小節休止符 Z。
+  const units = g ? g.top * (4 / g.bottom) * 24 : 0;
+  const unit = g ? abcUnitFor(g) : 0;
+  const suffix = g ? abcLenSuffix(units, unit) : "";
+  if (tokens.every((t) => t === "z")) return g ? "z" + suffix : "z";
+  if (tokens.every((t) => t === "x")) return g ? "x" + suffix : "x";
   return null;
 }
 
@@ -2072,7 +2087,7 @@ function layoutUniformBar(g, m, npm, group, voice, ctx) {
   if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, abcUnitFor(g), voice, ctx).text;
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
-  const whole = wholeBarRest(tokens);
+  const whole = wholeBarRest(tokens, g);
   if (whole) return whole;
   // group / (division/4) is 1 in x/4 (a quarter-note beat) and 1.5 in 6/8, 9/8,
   // 12/8 (a dotted-quarter group of straight 8ths — not a triplet).
@@ -2092,7 +2107,7 @@ function layoutMixedBar(g, m, unit, voice, ctx) {
     all.push(...tokens);
     beats.push(layoutCustomBeat(tokens, cells, unit));
   }
-  const whole = wholeBarRest(all);
+  const whole = wholeBarRest(all, g);
   if (whole) return whole;
   return beats.join(" ");
 }
@@ -3688,6 +3703,8 @@ function noteDurSlice(g, a, len) {
 // tick 一律用 24 格／拍的位置：tick = 小節 × 每小節拍數 × 24 + 拍內位置。
 export const DUR_UNIT_WHOLE = 96;
 const DUR_DRUMS = ["hh", "snare", "kick", "tom1", "tom2", "tom3"];
+// 20261221R13：休止符的明確時值存在 noteDur.rest（上聲部／不分聲部）與 noteDur.restfeet（下聲部）
+const REST_DUR_KEYS = ["rest", "restfeet"];
 
 function durScale(g) {
   return TICKS_PER_BEAT / storedTicksPerBeat(g);
@@ -3695,7 +3712,7 @@ function durScale(g) {
 
 export function hasExplicitDurations(g) {
   if (!g || !g.noteDur) return false;
-  return DUR_DRUMS.some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).length > 0);
+  return DUR_DRUMS.concat(REST_DUR_KEYS).some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).length > 0);
 }
 
 function explicitDurAt(g, key, tick) {
@@ -3706,7 +3723,7 @@ function explicitDurAt(g, key, tick) {
 function noteDurToParam(g) {
   if (!hasExplicitDurations(g)) return "";
   const bits = [];
-  for (const k of DUR_DRUMS) {
+  for (const k of DUR_DRUMS.concat(REST_DUR_KEYS)) {
     const m = g.noteDur[k];
     if (!m) continue;
     for (const t of Object.keys(m).map(Number).sort((a, b) => a - b)) bits.push(k + "." + t + "." + m[t]);
@@ -3719,7 +3736,7 @@ function noteDurFromParam(g, text) {
   const out = {};
   for (const bit of String(text).split("_")) {
     const [k, t, d] = bit.split(".");
-    if (!DUR_DRUMS.includes(k)) continue;
+    if (!DUR_DRUMS.includes(k) && !REST_DUR_KEYS.includes(k)) continue;
     const tick = Number(t), dur = Number(d);
     if (!Number.isFinite(tick) || !(dur > 0)) continue;
     if (!out[k]) out[k] = {};
@@ -3754,7 +3771,8 @@ function measureHasExplicit(g, m, voice) {
   if (!hasExplicitDurations(g)) return false;
   const a = m * g.top * TICKS_PER_BEAT;
   const b = a + g.top * TICKS_PER_BEAT;
-  return voiceKeysFor(voice).some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).some((t) => Number(t) >= a && Number(t) < b));
+  const rk = voice === "feet" ? "restfeet" : "rest";
+  return voiceKeysFor(voice).concat([rk]).some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).some((t) => Number(t) >= a && Number(t) < b));
 }
 
 export function durationName(units) {
@@ -3828,24 +3846,41 @@ export function layoutExplicitBar(g, m, unit, voice, ctx) {
   let out = "";
   let pos = 0;
   let written = 0;
-  const emitRests = (fromTick, toTick) => {
+  const restKey = voice === "feet" ? "restfeet" : "rest";
+  const restDurAt = (t) => explicitDurAt(g, restKey, m * barTicks + t);
+  const emitRests = (fromTick, toTick, allowOverflow = false) => {
     if (toTick <= fromTick) return;
-    const cuts = [fromTick];
-    for (let t = fromTick + 1; t < toTick; t++) {
-      const i = idxAtTick.get(t);
-      if (i != null && tokenPrefix(tokens[i])) cuts.push(t);
-    }
-    cuts.push(toTick);
-    for (let c = 0; c < cuts.length - 1; c++) {
-      const a = cuts[c], b = cuts[c + 1];
-      const i = idxAtTick.get(a);
-      const src = i != null ? tokens[i] : "z";
-      const kind = isHiddenRestToken(src) ? "x" : "z";
-      const prefix = tokenPrefix(src);
-      for (const piece of restPiecesForUnits(b - a)) {
-        out += prefix + kind + abcLenSuffix(piece, unit);
+    // 明確休止符時值：從該休止符起點寫出指定長度
+    let cur = fromTick;
+    let guard = 0;
+    while (cur < toTick && guard++ < 200) {
+      const i0 = idxAtTick.get(cur);
+      const src0 = i0 != null ? tokens[i0] : "z";
+      const kind0 = isHiddenRestToken(src0) ? "x" : "z";
+      const ex = restDurAt(cur);
+      if (ex) {
+        const prefix0 = tokenPrefix(src0);
+        out += prefix0 + kind0 + abcLenSuffix(ex, unit);
+        written += ex;
+        cur += ex;
+        continue;
+      }
+      // 下一個切點：下一個明確休止符起點、有標記的位置、或區段結尾
+      let nxt = toTick;
+      for (let t = cur + 1; t < toTick; t++) {
+        const i = idxAtTick.get(t);
+        if (restDurAt(t) || (i != null && tokenPrefix(tokens[i]))) { nxt = t; break; }
+      }
+      const prefix = tokenPrefix(src0);
+      for (const piece of restPiecesForUnits(nxt - cur)) {
+        out += prefix + kind0 + abcLenSuffix(piece, unit);
         written += piece;
       }
+      cur = nxt;
+    }
+    // 休止符被加寬超過後面的音符／小節結尾：照樣畫出超出的部分（超拍由紅字提示）
+    if (allowOverflow && cur > toTick) {
+      // 已在上面寫出
     }
   };
   for (const ev of events) {
@@ -3858,6 +3893,12 @@ export function layoutExplicitBar(g, m, unit, voice, ctx) {
     pos = pos + ev.dur;
   }
   if (pos < barTicks) emitRests(pos, barTicks);
+  if (!out && !events.length) {
+    // 整小節空白：從第 0 格開始的休止符（可能被改過時值）
+    const hidden = tokens.length && tokens.every((t) => isHiddenRestToken(t));
+    emitRests(0, barTicks);
+    if (hidden) out = out.replace(/z/g, "x");
+  }
   if (!out) {
     out = "z" + abcLenSuffix(barUnits, unit);
     written = barUnits;
@@ -4047,4 +4088,141 @@ export function soundingAtTick(g, tick, inst = null) {
   let drums = soundingDrumsAt(g, tick, voice);
   if (!drums.length && inst) drums = soundingDrumsAt(g, tick, null);
   return drums.length > 0;
+}
+
+
+// ---- 20261221R13：休止符也能選取並用 +／-／. 調整時值（比照 Guitar Pro） ----
+function restKeyForVoice(voice) {
+  return voice === "feet" ? "restfeet" : "rest";
+}
+
+function voiceTokenHidden(g, m, voice) {
+  // 這個聲部在此小節是否整小節都是隱形休止符
+  return false;
+}
+
+/** 列出某小節某聲部畫出來的事件（音符與休止符），tick 為小節內 24 格位置 */
+export function voiceEventsInMeasure(g, m, voice) {
+  const unit = abcUnitFor(g);
+  const lay = layoutExplicitBar(g, m, unit, voice, { hasHands: true, hasFeet: true, split: !!g.split });
+  return lay;
+}
+
+function restSegmentsInMeasure(g, m, voice) {
+  // 依 layoutExplicitBar 同樣規則，算出休止符片段：[{ t, dur, onset }]
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const barUnits = g.top * (4 / g.bottom) * 24;
+  const scale = durScale(g);
+  const npm = notesPerMeasureOf(g);
+  const mStartIdx = m * npm;
+  const tickOf = (i) => Math.round((i - mStartIdx) * scale);
+  const tokens = [];
+  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, mStartIdx + i, voice, { hasHands: true, hasFeet: true, split: !!g.split }));
+  const idxAtTick = new Map();
+  for (let i = 0; i < npm; i++) idxAtTick.set(tickOf(mStartIdx + i), i);
+  const onsets = [];
+  for (let i = 0; i < npm; i++) if (!isRestToken(tokens[i])) onsets.push(i);
+  const restKey = restKeyForVoice(voice);
+  const restDurAt = (t) => explicitDurAt(g, restKey, m * barTicks + t);
+  const events = [];
+  const explicitLayout = measureHasExplicit(g, m, voice);
+  for (let k = 0; k < onsets.length; k++) {
+    const i = onsets[k];
+    const t = tickOf(mStartIdx + i);
+    let dur;
+    const explicit = voiceExplicitDur(g, m * barTicks + t, voice);
+    if (explicitLayout && explicit) dur = explicit;
+    else {
+      const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
+      let next = beatEnd;
+      if (k + 1 < onsets.length) {
+        const nt = tickOf(mStartIdx + onsets[k + 1]);
+        if (nt < beatEnd) next = nt;
+      }
+      dur = next - t;
+    }
+    events.push({ t, dur });
+  }
+  const segs = [];
+  const gap = (from, to) => {
+    let cur = from;
+    let guard = 0;
+    while (cur < to && guard++ < 200) {
+      const ex = restDurAt(cur);
+      if (ex) { segs.push({ t: cur, dur: ex }); cur += ex; continue; }
+      let nxt = to;
+      for (let t = cur + 1; t < to; t++) {
+        const i = idxAtTick.get(t);
+        if (restDurAt(t) || (explicitLayout && i != null && tokenPrefix(tokens[i]))) { nxt = t; break; }
+      }
+      if (!explicitLayout) {
+        // 非明確排版：整段依 restPiecesForUnits 或原本規則切；近似用 restPiecesForUnits
+        for (const piece of restPiecesForUnits(nxt - cur)) { segs.push({ t: cur, dur: piece }); cur += piece; }
+      } else {
+        for (const piece of restPiecesForUnits(nxt - cur)) { segs.push({ t: cur, dur: piece }); cur += piece; }
+      }
+    }
+  };
+  let pos = 0;
+  for (const ev of events) {
+    if (ev.t > pos) gap(pos, ev.t);
+    pos = Math.max(pos, ev.t + ev.dur);
+  }
+  if (pos < barUnits) gap(pos, barUnits);
+  return segs;
+}
+
+/** 找出 tick 所在（或起點）的休止符片段；回傳 { start, dur, voice } 或 null */
+export function restSegmentAt(g, tick, voice = null) {
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const m = Math.floor(tick / barTicks);
+  const t = tick - m * barTicks;
+  const voices = voice ? [voice] : g.split ? ["hands", "feet"] : ["all"];
+  for (const v of voices) {
+    const segs = restSegmentsInMeasure(g, m, v);
+    let hit = segs.find((s) => Math.abs(s.t - t) < 1e-6) || segs.find((s) => t > s.t && t < s.t + s.dur);
+    if (hit) return { start: m * barTicks + hit.t, dur: hit.dur, voice: v };
+  }
+  return null;
+}
+
+export function changeRestDurationGP(g, tick, op, voice = null) {
+  const seg = restSegmentAt(g, tick, voice);
+  if (!seg) return { groove: g, changed: false, reason: "none" };
+  const cur = seg.dur;
+  const trip = tripletBeatAt(g, seg.start);
+  const plain = trip ? [4, 8, 16, 24, 48, 96] : [3, 6, 12, 24, 48, 96];
+  const dotted = [4.5, 9, 18, 36, 72].some((v) => Math.abs(v - cur) < 1e-6);
+  let want = null;
+  if (op === "dot") {
+    if (trip) return { groove: g, changed: false, reason: "triplet", cur };
+    want = dotted ? cur / 1.5 : cur * 1.5;
+  } else if (op === "finer") {
+    if (dotted) want = cur / 1.5;
+    else {
+      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
+      if (i < 0) { const pv = [...plain].reverse().find((v) => v < cur - 1e-6); if (!pv) return { groove: g, changed: false, reason: "finest", cur }; want = pv; }
+      else { if (i <= 0) return { groove: g, changed: false, reason: "finest", cur }; want = plain[i - 1]; }
+    }
+  } else {
+    if (dotted) {
+      const nx = plain.find((v) => v > cur + 1e-6);
+      if (!nx) return { groove: g, changed: false, reason: "widest", cur };
+      want = nx;
+    } else {
+      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
+      if (i < 0) { const nx = plain.find((v) => v > cur + 1e-6); if (!nx) return { groove: g, changed: false, reason: "widest", cur }; want = nx; }
+      else { if (i >= plain.length - 1) return { groove: g, changed: false, reason: "widest", cur }; want = plain[i + 1]; }
+    }
+  }
+  const next = cloneGroove(g);
+  const key = restKeyForVoice(seg.voice);
+  // 這個休止符原本涵蓋的範圍內，其他明確休止符起點清掉，避免殘留
+  const m0 = seg.start;
+  if (next.noteDur && next.noteDur[key]) {
+    for (const t of Object.keys(next.noteDur[key]).map(Number)) if (t > m0 && t < m0 + Math.max(cur, want)) delete next.noteDur[key][t];
+  }
+  setExplicitDur(next, key, seg.start, want);
+  // 縮短後空出的位置若剛好落在原本範圍內，保持自動休止符；若縮短後的位置不在格子上，也允許（tick 以 24 格計）
+  return { groove: next, changed: true, cur, want, start: seg.start, voice: seg.voice };
 }

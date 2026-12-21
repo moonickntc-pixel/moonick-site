@@ -1840,3 +1840,32 @@ html[data-school] .menu .chip-row button.on {
 /* 20261221R12：五線譜游標停在哪一條線／間的標記（按 Enter 才輸入） */
 #sheet svg .staff-cursor-mark { fill: rgba(37, 99, 235, 0.28); stroke: #1d4ed8; stroke-width: 1.8; pointer-events: none; }
 #sheet svg .staff-cursor-line { stroke: #1d4ed8; stroke-width: 2.4; stroke-linecap: round; pointer-events: none; }
+
+/* 20261222R15：人聲對拍模式 */
+.vocal-bar { margin: 10px 0 0; padding: 10px 14px; }
+.vocal-bar-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.vocal-bar-title { font-weight: 800; font-size: 16px; }
+.vocal-switch { display: inline-flex; border: 2px solid #2f6fb5; border-radius: 999px; overflow: hidden; }
+.vocal-switch button { border: 0; background: #fff; color: #2f6fb5; font-size: 17px; font-weight: 800; padding: 8px 16px; cursor: pointer; }
+.vocal-switch button.on { background: #2f6fb5; color: #fff; }
+.vocal-sound-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 16px; }
+.vocal-sound-label select { font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 2px solid #2f6fb5; }
+.vocal-bar-hint { color: #555; font-size: 14px; }
+body.vocal-mode #sheetWrap,
+body.vocal-mode #splitter,
+body.vocal-mode #legend,
+body.vocal-mode #warnings,
+body.vocal-mode #tomsBtn,
+body.vocal-mode #splitBtn,
+body.vocal-mode [data-action="stickings-menu"] { display: none !important; }
+#grid .vocal-label { font-weight: 800; display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; }
+#grid .cell.vocal.on .head { background: #e8743b; border-color: #e8743b; }
+#grid.vocal-grid .measure { padding-top: 68px; }
+.vocal-m-tools { position: absolute; left: 0; top: 34px; display: inline-flex; gap: 6px; z-index: 2; white-space: nowrap; }
+.vocal-m-tools .staff-m-btn { font-size: 13px; padding: 3px 8px; border-radius: 6px; border: 1px solid #999; background: #fff; cursor: pointer; }
+.vocal-m-tools .staff-m-btn.on { background: #2f6fb5; color: #fff; border-color: #2f6fb5; }
+@media (max-width: 600px) {
+  .vocal-switch button { font-size: 15px; padding: 8px 10px; }
+  .vocal-m-tools { left: 0; top: 32px; flex-wrap: wrap; white-space: normal; }
+  #grid.vocal-grid .measure { padding-top: 64px; }
+}

@@ -1,10 +1,29 @@
-import * as M from "./model.js?v=20261221R14";
-import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261220Q1";
+import * as M from "./model.js?v=20261222R15";
+import { createKit, createTransport, rememberedKit, setVocalSoundGetter } from "./audio.js?v=20261222R15";
+setVocalSoundGetter(() => vocalState.sound);
 
 const kit = createKit();
 const transport = createTransport(kit);
 
 const DRAFT_KEY = "drumgrid-draft";
+
+// ---- 20261222R15：人聲對拍模式（純對拍）----
+const VOCAL_MODE_KEY = "groove-vocal-mode";
+const VOCAL_SOUND_KEY = "groove-vocal-sound";
+const VOCAL_SOUNDS = [["wood", "木魚／響板"], ["clap", "拍手"], ["piano", "鋼琴單音"], ["mute", "靜音"]];
+function readVocalFlag(key, fallback) {
+  try { const v = localStorage.getItem(key); return v == null ? fallback : v; } catch { return fallback; }
+}
+function writeVocalFlag(key, v) {
+  try { localStorage.setItem(key, v); } catch {}
+}
+const vocalState = {
+  on: readVocalFlag(VOCAL_MODE_KEY, "0") === "1",
+  sound: VOCAL_SOUNDS.some(([id]) => id === readVocalFlag(VOCAL_SOUND_KEY, "wood")) ? readVocalFlag(VOCAL_SOUND_KEY, "wood") : "wood",
+};
+function vocalModeOn() {
+  return !!vocalState.on && !document.body.classList.contains("viewing");
+}
 
 function readDraft() {
   try {
@@ -73,6 +92,7 @@ const popover = $("popover");
 const modal = $("modal");
 let lastLyricMeasure = 0;
 let lastLyricAlign = "kick";
+let lastLyricAlignVocal = "vocal";
 
 function toast(text, ms = 2400) {
   const el = $("toast");
@@ -159,6 +179,8 @@ function clearSplitStyles() {
 function paint() {
   clampLoopRange();
   document.body.classList.toggle("viewing", state.groove.viewMode);
+  document.body.classList.toggle("vocal-mode", vocalModeOn());
+  paintVocalBar();
   // 只看樂譜：拿掉編輯時固定的譜面高度，整頁滿版往下排，不會出現譜面旁的捲軸。
   if (state.groove.viewMode) clearSplitStyles();
   paintChrome();
@@ -282,6 +304,8 @@ function paintGrid() {
   $("grid").classList.toggle("has-beat-divs", M.hasBeatDivs(g));
   $("grid").classList.remove("cell-sel-mode");
   $("grid").classList.remove("lyrics-only");
+  const vocal = vocalModeOn();
+  $("grid").classList.toggle("vocal-grid", vocal);
   const mixNote =
     M.hasBeatDivs(g) ? ""
     : defaultCells === 12
@@ -297,8 +321,10 @@ function paintGrid() {
   html += '<div class="editor-row"><div class="measures">';
   for (let m = 0; m < g.measures; m++) {
     const labels = [`<div class="lyric-spacer">歌詞<button type="button" class="lyric-paste-btn" data-action="paste-lyrics" data-m="${m}" title="從第 ${m + 1} 小節貼上整句歌詞">貼整句</button></div>`, `<div class="beat-spacer"></div>`];
-    if (showStick) labels.push(`<button type="button" class="stick-label" data-label="sticking" data-m="${m}">Stickings</button>`);
+    if (vocal) labels.push(`<div class="vocal-label">拍點</div>`);
+    if (showStick && !vocal) labels.push(`<button type="button" class="stick-label" data-label="sticking" data-m="${m}">Stickings</button>`);
     for (const [inst, name, shown] of rows) {
+      if (vocal) break;
       const muted = g.mute[inst][m] ? " muted" : "";
       const hidden = shown ? "" : " slot-hidden";
       if (inst === "hh") {
@@ -329,8 +355,13 @@ function paintGrid() {
         } else {
           cells += `<div class="beat-no"></div>`;
         }
-        if (showStick) cells += cellHtml("sticking", i, g.sticking[i], true);
+        if (vocal) {
+          const on = g.vocalBeats && g.vocalBeats[i] ? "on normal" : "off";
+          cells += `<button type="button" class="cell vocal ${on}" data-inst="vocalBeats" data-i="${i}" aria-label="第 ${m + 1} 小節拍點 ${g.vocalBeats && g.vocalBeats[i] ? "有" : "無"}"><span class="head"></span><span class="mark"></span></button>`;
+        }
+        if (showStick && !vocal) cells += cellHtml("sticking", i, g.sticking[i], true);
         for (const [inst, , shown] of rows) {
+          if (vocal) break;
           cells += cellHtml(inst, i, g[inst][i], shown);
         }
         beatCols += `<div class="col ${pip}" data-col="${i}">${cells}</div>`;
@@ -339,13 +370,14 @@ function paintGrid() {
       cols += `<div class="beat-group ${parity}" data-m="${m}" data-b="${b}" data-gb="${m * g.top + b}" style="--n:${beatCells}">${beatCols}</div>`;
       if (b !== g.top - 1) cols += '<div class="group-gap" aria-hidden="true"></div>';
     }
-    const lineTop = 48 + 28 + (showStick ? 40 : 0);
+    const lineTop = 48 + 28 + (showStick && !vocal ? 40 : 0);
     const cellH = densest >= 24 ? 40 : densest >= 12 ? 48 : 58;
-    const tracks = rows
+    const tracks = vocal ? "" : rows
       .map((_, index) => `<i class="track" style="top:${lineTop + index * cellH + cellH / 2}px"></i>`)
       .join("");
     html += `<section class="measure">
       <span class="measure-no">${m + 1}</span>
+      ${vocal ? vocalMeasureToolsHtml(g, m) : ""}
       ${g.measures > 1 ? `<button type="button" class="close-measure" data-action="close-measure" data-m="${m}" aria-label="Remove measure ${m + 1}">×</button>` : ""}
 
       <div class="staff-row">
@@ -359,7 +391,7 @@ function paintGrid() {
   }
   html += `</div>`;
   // 2026-12-21R6：下方的新增小節「＋」拿掉，新增小節改用五線譜小節旁的「後面插空白」。
-  html += `</div><p class="hint">點下方格子可以快速寫鼓點，也會同步到上方五線譜；五線譜上也可以直接編輯：點空白的線或間輸入鼓，點音符選取後可加減時值或按 R 變休止，左右方向鍵可左右移動選取（Shift 加左右可延伸選取）。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12 是整首共用的密格子；左邊「Double shuffle」一鍵填 1、3、4、6 點。</p>`;
+  html += `</div><p class="hint">` + (vocal ? "人聲對拍模式：點「拍點」那一排的圓圈，點一下打開、再點一下關閉。上面的空格可以打歌詞，也可以按「貼整句」把整句歌詞對到拍點。播放時只會發出拍點音色與節拍器，不會出現鼓聲。原本的鼓譜都保留著，切回「鼓譜模式」就會看到。" : "點下方格子可以快速寫鼓點，也會同步到上方五線譜；五線譜上也可以直接編輯：點空白的線或間輸入鼓，點音符選取後可加減時值或按 R 變休止，左右方向鍵可左右移動選取（Shift 加左右可延伸選取）。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12 是整首共用的密格子；左邊「Double shuffle」一鍵填 1、3、4、6 點。") + "</p>";
   $("grid").innerHTML = html;
   requestAnimationFrame(fitWritingArea);
 }
@@ -1596,7 +1628,7 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
     offset = state.rotate;
   } else state.rotate = "1";
   const solo = g.metronomeSolo;
-  let hits = M.hitsForGroove(g, { solo });
+  let hits = vocalModeOn() ? M.vocalHitsForGroove(g) : M.hitsForGroove(g, { solo });
   const rate = g.metronome || (solo ? 4 : 0);
   if (rate) hits = hits.concat(M.metronomeHits(g, { offset, rate, voice: metroVoiceOn() }));
   hits.sort((a, b) => a.time - b.time);
@@ -1897,6 +1929,15 @@ async function preview(inst, value) {
 }
 
 function setCell(inst, index, mode) {
+  if (inst === "vocalBeats") {
+    const g = state.groove;
+    const next = M.cloneGroove(g);
+    const cur = next.vocalBeats[index];
+    next.vocalBeats[index] = mode === "off" ? null : mode === "on" ? "normal" : cur ? null : "normal";
+    commit(next);
+    if (next.vocalBeats[index]) playVocalPreview();
+    return;
+  }
   const g = state.groove;
   let value = g[inst][index];
   if (mode === "off") value = null;
@@ -2495,6 +2536,7 @@ async function downloadPng() {
 function lyricAlignLabel(align) {
   if (align === "snare") return "小鼓";
   if (align === "all") return "格子";
+  if (align === "vocal") return "拍點";
   return "大鼓";
 }
 
@@ -2513,7 +2555,7 @@ function openLyricPaste(el) {
     const selected = i === start ? " selected" : "";
     return `<option value="${i}"${selected}>第 ${i + 1} 小節</option>`;
   }).join("");
-  const align = lastLyricAlign === "snare" || lastLyricAlign === "all" ? lastLyricAlign : "kick";
+  const align = vocalModeOn() ? (lastLyricAlignVocal || "vocal") : lastLyricAlign === "snare" || lastLyricAlign === "all" ? lastLyricAlign : "kick";
   openModal(`
     <h2>貼整句歌詞</h2>
     <p>把整句或整段貼進來，會依序對到拍點。空格和標點會自動略過；一個中文字對一下，英文單字算一個，跨小節會自動往下填。</p>
@@ -2524,6 +2566,7 @@ function openLyricPaste(el) {
           <option value="kick"${align === "kick" ? " selected" : ""}>大鼓（Kick 有打的格子）</option>
           <option value="snare"${align === "snare" ? " selected" : ""}>小鼓（Snare 有打的格子）</option>
           <option value="all"${align === "all" ? " selected" : ""}>每個格子</option>
+          ${vocalModeOn() ? `<option value="vocal"${align === "vocal" ? " selected" : ""}>拍點（拍點圓圈有點亮的格子）</option>` : ""}
         </select>
       </label>
       <label>從哪一小節開始
@@ -2579,7 +2622,8 @@ function updateLyricPastePreview() {
 
 function applyLyricPaste() {
   const { align, startMeasure, text } = lyricPasteSettings();
-  lastLyricAlign = align === "snare" || align === "all" ? align : "kick";
+  if (vocalModeOn()) lastLyricAlignVocal = ["snare", "all", "vocal", "kick"].includes(align) ? align : "vocal";
+  else lastLyricAlign = align === "snare" || align === "all" ? align : "kick";
   lastLyricMeasure = startMeasure;
   if (!M.tokenizeLyrics(text).length) {
     toast("請先貼上歌詞");
@@ -2820,6 +2864,16 @@ function handleAction(el, event) {
     next.split = !next.split;
     commit(next);
     toast(next.split ? "上下分行：手朝上、腳朝下" : "沒按上下分行：符桿全部朝上", 1800);
+  } else if (action === "vocal-clear-measure") {
+    const m = Number(el.dataset.m);
+    const next = M.cloneGroove(state.groove);
+    const npm = M.notesPerMeasureOf(next);
+    let any = false;
+    for (let i = m * npm; i < (m + 1) * npm && i < next.vocalBeats.length; i++) {
+      if (next.vocalBeats[i]) { next.vocalBeats[i] = null; any = true; }
+    }
+    if (any) { commit(next); toast("已清除第 " + (m + 1) + " 小節的拍點（可按復原還原）", 1800); }
+    else toast("第 " + (m + 1) + " 小節沒有拍點", 1500);
   } else if (action === "toggle-break") {
     const at = Number(el.dataset.m);
     const turnedOn = !M.hasBreakAfter(state.groove, at);
@@ -4680,7 +4734,7 @@ function buildMeasureCellsOnStaff(svg, wrap, g, m, x1, x2) {
 
 
 // 2026-12-21R11：讀出每個小節 abcjs 實際畫的音符／休止符與其 tick、位置與聲部
-// 20261221R14：把某小節某聲部畫出來的元素，依順序對應回模型裡的真實起點 tick。
+// 20261222R15：把某小節某聲部畫出來的元素，依順序對應回模型裡的真實起點 tick。
 // 前面的音符／休止符加長超出時，ABC 累計時間會往右推，不能用它算 tick。
 function modelTicksForVoice(wrap, g, m, v, list) {
   const voice = g.split ? (v === "1" ? "feet" : "hands") : "all";
@@ -4785,7 +4839,7 @@ function paintStaffEditSelection(previewSel = null) {
     if (single) {
       const m = picked[0].m;
       const evs = rowMeasureEvents(row, g, m).filter((e) => !e.wholeRest);
-      // 20261221R14：休止符起點可能不在格子上，直接用選取的實際 tick
+      // 20261222R15：休止符起點可能不在格子上，直接用選取的實際 tick
       const tick = state.editSel && state.editSel.rest ? sel.start : picked[0].tick;
       let here = evs.filter((e) => e.tick === tick && (!voice || e.voice === voice || e.voice === "all"));
       const notesHere = here.filter((e) => !e.rest);
@@ -4793,7 +4847,7 @@ function paintStaffEditSelection(previewSel = null) {
         const restsHere = here.filter((e) => e.rest);
         if (restsHere.length) here = restsHere;
         else {
-          // 20261221R14：空白小節置中的全休止符也要讓藍框對準休止符本身，不能落在小節左邊的第一格
+          // 20261222R15：空白小節置中的全休止符也要讓藍框對準休止符本身，不能落在小節左邊的第一格
           const wholeHere = rowMeasureEvents(row, g, m).filter((e) => e.wholeRest && (!voice || e.voice === voice || e.voice === "all"));
           if (wholeHere.length) here = wholeHere;
         }
@@ -4991,7 +5045,7 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
       if (e.classList.contains("abcjs-rest")) {
         // 20261221R13：休止符也可以點選
         const tick = Math.max(mStart, Math.min(mEnd - 1, (mt != null ? mt : mStart + Math.round((t / denom) * barTicks))));
-        // 20261221R14：休止符保留實際起點 tick（可能落在細分格之間），不吸附到格子
+        // 20261222R15：休止符保留實際起點 tick（可能落在細分格之間），不吸附到格子
         const cell = { ...editCellAt(tick, g), tick };
         const h = e.querySelector("path") || e;
         const b = svgBoxOf(svg, h);
@@ -5028,7 +5082,7 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
   return heads;
 }
 
-// 20261221R14：用畫面上即時的休止符圖形位置判斷點擊（含上下左右 ±10px 容差）
+// 20261222R15：用畫面上即時的休止符圖形位置判斷點擊（含上下左右 ±10px 容差）
 function liveRestHitAtPoint(clientX, clientY, pointerType) {
   const g = state.groove;
   if (!g) return null;
@@ -5037,7 +5091,7 @@ function liveRestHitAtPoint(clientX, clientY, pointerType) {
   for (const row of staffRows) {
     if (!row.svg || !row.svg.isConnected || !row.wrap) continue;
     for (const r of row.measures || []) {
-      // 20261221R14：音符符頭也用畫面上即時位置判斷（最後一行排版後快取位置會偏移）
+      // 20261222R15：音符符頭也用畫面上即時位置判斷（最後一行排版後快取位置會偏移）
       for (const e of row.wrap.querySelectorAll("g.abcjs-note")) {
         const mm = /abcjs-mm(\d+)/.exec(e.getAttribute("class") || "");
         if (!mm || Number(mm[1]) !== r.m || e.classList.contains("abcjs-grace")) continue;
@@ -5126,7 +5180,7 @@ function staffHitAtPoint(clientX, clientY, { strict = true, pointerType = "mouse
     }
   }
   if (!bestRow || !bestPt) {
-    // 20261221R14：點擊落在小節點擊區外，但仍在某個看得到的休止符圖形上（含 ±10px），仍選中該休止符。
+    // 20261222R15：點擊落在小節點擊區外，但仍在某個看得到的休止符圖形上（含 ±10px），仍選中該休止符。
     const live = liveRestHitAtPoint(clientX, clientY, pointerType);
     if (live) return live;
     return null;
@@ -5147,7 +5201,7 @@ function staffHitAtPoint(clientX, clientY, { strict = true, pointerType = "mouse
   }
 
   const pad = pointerType === "touch" ? 5.5 : 3.5;
-  // 20261221R14：扁平的全休止符／二分休止符（含自動補出來的）給 ±10px 的點擊容差
+  // 20261222R15：扁平的全休止符／二分休止符（含自動補出來的）給 ±10px 的點擊容差
   const restPadPx = pointerType === "touch" ? 14 : 10;
   const rowScale = bestRow.svg && bestRow.svg.getScreenCTM() ? (bestRow.svg.getScreenCTM().a || 1) : 1;
   const restPad = restPadPx / rowScale;
@@ -5165,7 +5219,7 @@ function staffHitAtPoint(clientX, clientY, { strict = true, pointerType = "mouse
   }
 
   const drumTarget = drumTargetAtStaffY(bestRow.lines, sy);
-  // 20261221R14：沒點到任何音符時，再用畫面上即時的休止符位置（含 ±10px）找一次，避免後續排版移動造成快取位置偏差。
+  // 20261222R15：沒點到任何音符時，再用畫面上即時的休止符位置（含 ±10px）找一次，避免後續排版移動造成快取位置偏差。
   {
     const live = liveRestHitAtPoint(clientX, clientY, pointerType);
     if (live && live.note && (!hitNote || !live.note.rest)) return live;
@@ -5755,7 +5809,7 @@ function decorateLoopBars() {
 
       const barXs = [];
       for (const bar of wrap.querySelectorAll(".abcjs-bar")) {
-        // 20261221R14：小節線群組裡可能裝著「第N小節」標籤，群組外框會被標籤撐大；只量小節線本身的線條。
+        // 20261222R15：小節線群組裡可能裝著「第N小節」標籤，群組外框會被標籤撐大；只量小節線本身的線條。
         const lineEl = [...bar.children].find((c) => /^(path|rect|line)$/.test(c.tagName.toLowerCase()) && !c.classList.contains("bar-label-bg")) || bar;
         const b = svgBoxOf(svg, lineEl);
         if (b && b.h > 8) barXs.push(b.x + b.w / 2);
@@ -6189,7 +6243,7 @@ function activeEditSel(g = state.groove) {
   if (a >= total) return null;
   b = Math.min(b, total - 1);
   const last = editCellAt(b, g);
-  // 20261221R14：選中的休止符用實際起點，不吸附到格子
+  // 20261222R15：選中的休止符用實際起點，不吸附到格子
   const keepRest = state.editSel && state.editSel.rest && state.editSel.a === state.editSel.b;
   a = keepRest ? a : editCellAt(a, g).tick;
   b = keepRest ? b : last.tick;
@@ -6240,7 +6294,7 @@ function editLenLabel(len) {
   return q + " 拍長";
 }
 
-// 20261221R14：休止符位置標籤，起點不在格子上時顯示到十六分／三十二分
+// 20261222R15：休止符位置標籤，起點不在格子上時顯示到十六分／三十二分
 function restPosLabel(g, tick) {
   const barTicks = g.top * EDIT_TPB;
   const m = Math.floor(tick / barTicks);
@@ -6436,6 +6490,13 @@ function insertBlankMeasureAt(atIndex) {
   toast("已在" + where + "插入 1 個空白小節（目前共 " + res.groove.measures + " 小節）");
 }
 
+// 20261222R15：記住「最近使用的輸入時值」（四分＝24）。剛打開頁面時是四分音符；
+// 使用者用 ＋／－／附點改過時值、或輸入過音符之後，下一次按 Enter 輸入就沿用這個時值。
+const inputDurMemory = { units: 24, touched: false };
+function rememberInputDur(units) {
+  if (units > 0) { inputDurMemory.units = units; inputDurMemory.touched = true; }
+}
+
 function selVoiceInst() {
   return state.editSel && state.editSel.a === state.editSel.b ? state.editSel.inst || null : null;
 }
@@ -6484,6 +6545,7 @@ function applyDurationChange(dir) {
       return;
     }
     state.editSel = { ...state.editSel, a: rr.start, b: rr.start };
+    rememberInputDur(rr.want);
     commit(rr.groove);
     toast("已把休止符從" + M.durationName(rr.cur) + (dir > 0 ? "變細成" : "變寬成") + M.durationName(rr.want) + durationToastSuffix(rr.groove, rr.start) + "（可按復原還原）", 2200);
     return;
@@ -6501,7 +6563,9 @@ function applyDurationChange(dir) {
     toast(dir > 0 ? "這個音符目前是" + curName + "，已經是最細的時值" : "這個音符目前是" + curName + "，已經是最寬的時值", 2000);
     return;
   }
-  state.editSel = { a: sel.start, b: sel.start, inst, drumLabel: state.editSel ? state.editSel.drumLabel : null, voice: state.editSel ? state.editSel.voice : null };
+  // 20261222R15：改時值後保留游標記住的鼓件，移到下一格按 Enter 才能繼續輸入同一個鼓
+  state.editSel = { a: sel.start, b: sel.start, inst, drumLabel: state.editSel ? state.editSel.drumLabel : null, voice: state.editSel ? state.editSel.voice : null, ...(state.editSel && state.editSel.cursor ? { cursor: state.editSel.cursor } : {}) };
+  rememberInputDur(res.want);
   commit(res.groove);
   toast("已把" + M.durationName(res.cur) + (dir > 0 ? "變細成" : "變寬成") + M.durationName(res.want) + durationToastSuffix(res.groove, sel.start) + "（可按復原還原）", 2200);
 }
@@ -6518,6 +6582,7 @@ function applyDotToggle() {
     const rr = M.changeRestDurationGP(g, sel.start, "dot", state.editSel.restVoice || null);
     if (!rr.changed) { toast("這個休止符目前是" + M.durationName(rr.cur) + "，不能切換附點", 2000); return; }
     state.editSel = { ...state.editSel, a: rr.start, b: rr.start };
+    rememberInputDur(rr.want);
     commit(rr.groove);
     toast((rr.want > rr.cur ? "已加上附點：休止符 " : "已取消附點：休止符 ") + M.durationName(rr.cur) + " → " + M.durationName(rr.want) + durationToastSuffix(rr.groove, rr.start) + "（可按復原還原）", 2200);
     return;
@@ -6535,6 +6600,7 @@ function applyDotToggle() {
     toast("選取位置沒有可以加附點的音符", 1600);
     return;
   }
+  rememberInputDur(last.want);
   commit(next);
   const added = last.want > last.cur;
   toast((added ? "已加上附點：" : "已取消附點：") + M.durationName(last.cur) + " → " + M.durationName(last.want) + durationToastSuffix(next, sel.start) + "（可按復原還原）", 2200);
@@ -6573,7 +6639,7 @@ function applyDeleteSelection() {
 // - 單格：往左／右移一格，跨小節接續；到頭尾則停住
 // - 範圍選取：左鍵收斂到範圍最左格，右鍵收斂到範圍最右格
 // - Shift＋左右：固定錨點，往左／右延伸或縮回範圍
-// 20261221R14：目前譜面上看得到的音符與休止符（依時間、聲部排序）
+// 20261222R15：目前譜面上看得到的音符與休止符（依時間、聲部排序）
 function visibleStaffEvents(g) {
   const out = [];
   staffRows.forEach((row, ri) => {
@@ -6582,7 +6648,7 @@ function visibleStaffEvents(g) {
       for (const e of rowMeasureEvents(row, g, r.m)) out.push({ ...e, m: r.m, rowIdx: ri });
     }
   });
-  // 20261221R14：依譜面上實際左右位置排序（前面的音加長把後面的音往右推、甚至推過下一條小節線時，
+  // 20261222R15：依譜面上實際左右位置排序（前面的音加長把後面的音往右推、甚至推過下一條小節線時，
   // 模型起點的順序會和畫面上看到的左右順序不同），左右鍵才能照畫面由左到右移動
   out.sort((a, b) => a.rowIdx - b.rowIdx || a.cx - b.cx || a.tick - b.tick || (a.voice === "feet" ? 1 : 0) - (b.voice === "feet" ? 1 : 0));
   return out;
@@ -6618,10 +6684,10 @@ function selectVisibleEvent(ev, extra = {}) {
 function moveEditCursor(dir, extend) {
   const g = state.groove;
   if (!g) return;
-  // 20261221R14：左右鍵只在譜上看得到的音符與休止符之間移動，不踩進看不見的細分空格
+  // 20261222R15：左右鍵只在譜上看得到的音符與休止符之間移動，不踩進看不見的細分空格
   const selVoice = state.editSel && g.split ? state.editSel.voice || null : null;
   let evs = visibleStaffEvents(g);
-  // 20261221R14：左右鍵走所有聲部看得到的事件（同一時間點的上下聲部算一步），不因目前選的聲部跳過只在另一聲部出現的事件
+  // 20261222R15：左右鍵走所有聲部看得到的事件（同一時間點的上下聲部算一步），不因目前選的聲部跳過只在另一聲部出現的事件
   // 同一時間點多個聲部只算一步
   const steps = [];
   // 同一行、畫面上左右位置幾乎相同（同一個時間點的上下聲部）只算一步
@@ -6634,7 +6700,7 @@ function moveEditCursor(dir, extend) {
     const sel0 = state.editSel;
     const curTick = sel0 ? Math.min(sel0.a, sel0.b) : null;
     const endTick = sel0 ? Math.max(sel0.a, sel0.b) : null;
-    // 20261221R14：找出目前選取在畫面上是第幾步。同一模型起點可能同時出現在兩個畫面位置
+    // 20261222R15：找出目前選取在畫面上是第幾步。同一模型起點可能同時出現在兩個畫面位置
     // （例如被推到右邊的上聲部音符，與原位置的下聲部休止符），所以優先用聲部、休止符種類與游標所在小節分辨。
     const selVoiceNow = sel0 ? (sel0.voice || (sel0.rest ? sel0.restVoice : null) || null) : null;
     const cursorM = sel0 && sel0.cursor && Number.isFinite(sel0.cursor.m) ? sel0.cursor.m : null;
@@ -6783,13 +6849,27 @@ function enterInputAtCursor() {
     if (!item) return;
     cur = { step: item.step, inst: item.inst, value: item.value, label: item.label };
   }
+  const hadNoteBefore = M.voiceSoundingAtTick(g, tick, cur.inst);
   const res = M.inputDrumAtTick(g, tick, { inst: cur.inst, value: cur.value, label: cur.label });
   const keep = { a: tick, b: tick, inst: cur.inst, drumLabel: cur.inst === "hh" ? cur.label : null, voice: g.split ? (cur.inst === "kick" ? "feet" : "hands") : null, cursor: cur };
   if (res.changed) {
+    // 20261222R15：新輸入的音符沿用最近使用的時值，並把游標移到這顆音結束的位置，
+    // 老師可以一直按 Enter（或方向鍵＋Enter）連續輸入同樣時值的音符。
+    let groove = res.groove;
+    let durText = "";
+    if (!hadNoteBefore) {
+      const ap = M.applyInputDuration(groove, tick, cur.inst, inputDurMemory.units, { hadNoteBefore });
+      if (ap.changed) {
+        groove = ap.groove;
+        durText = "・" + M.durationName(ap.want);
+        rememberInputDur(inputDurMemory.units);
+      }
+    }
+    // 游標留在剛輸入的音符上，方便接著用 ＋／－／附點調整時值（調整後會記成最近使用時值）
     state.editSel = keep;
-    commit(res.groove);
+    commit(groove);
     preview(cur.inst, cur.value);
-    toast("已輸入：" + cur.label + "（" + editPosLabel(res.groove, tick) + "）", 1600);
+    toast("已輸入：" + cur.label + durText + "（" + editPosLabel(groove, tick) + "）", 1600);
     return;
   }
   // 已經有這個鼓點：切換關閉
@@ -6899,4 +6979,72 @@ function bindEditClipboardKeys() {
       grid.addEventListener(type, swallow, { capture: true, passive: false });
     }
   }
+}
+
+
+// ---- 20261222R15：人聲對拍模式的切換列 ----
+function playVocalPreview() {
+  try {
+    kit.ensure();
+    kit.playVocalBeat(vocalState.sound, kit.ensure().currentTime + 0.01);
+  } catch {}
+}
+
+function paintVocalBar() {
+  let bar = document.getElementById("vocalBar");
+  if (!bar) {
+    const grid = $("grid");
+    if (!grid || !grid.parentNode) return;
+    bar = document.createElement("div");
+    bar.id = "vocalBar";
+    bar.className = "paper noprint edit-only vocal-bar";
+    grid.parentNode.insertBefore(bar, grid);
+    bar.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-vocal-mode]");
+      if (!b) return;
+      const want = b.dataset.vocalMode === "vocal";
+      if (want === vocalState.on) return;
+      vocalState.on = want;
+      writeVocalFlag(VOCAL_MODE_KEY, want ? "1" : "0");
+      state.editSel = null;
+      if (transport.playing) transport.retime();
+      paint();
+    });
+    bar.addEventListener("change", (e) => {
+      if (e.target && e.target.id === "vocalSound") {
+        vocalState.sound = e.target.value;
+        writeVocalFlag(VOCAL_SOUND_KEY, vocalState.sound);
+        playVocalPreview();
+        if (transport.playing) transport.retime();
+      }
+    });
+  }
+  const on = vocalModeOn();
+  const html = `<div class="vocal-bar-inner" role="group" aria-label="鼓譜模式與人聲對拍模式切換">
+      <span class="vocal-bar-title">模式</span>
+      <span class="vocal-switch">
+        <button type="button" data-vocal-mode="drum" class="${on ? "" : "on"}" aria-pressed="${on ? "false" : "true"}">🥁 鼓譜模式</button>
+        <button type="button" data-vocal-mode="vocal" class="${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}">🎤 人聲對拍模式</button>
+      </span>
+      ${on ? `<label class="vocal-sound-label">拍點音色
+        <select id="vocalSound">${VOCAL_SOUNDS.map(([id, label]) => `<option value="${id}"${id === vocalState.sound ? " selected" : ""}>${label}</option>`).join("")}</select>
+      </label>
+      <span class="vocal-bar-hint">只顯示歌詞、拍號與拍點圓圈；播放時只播拍點音色與節拍器。</span>` : ""}
+    </div>`;
+  if (bar.dataset.html !== html) {
+    bar.innerHTML = html;
+    bar.dataset.html = html;
+  }
+  bar.hidden = document.body.classList.contains("viewing");
+}
+
+function vocalMeasureToolsHtml(g, m) {
+  let h = '<span class="vocal-m-tools noprint">';
+  h += '<button type="button" class="staff-m-btn" data-action="insert-measure" data-at="' + (m + 1) + '" title="在第 ' + (m + 1) + ' 小節後面插入空白小節">後面插空白</button>';
+  if (m < g.measures - 1) {
+    const on = M.hasBreakAfter(g, m);
+    h += '<button type="button" class="staff-m-btn br' + (on ? " on" : "") + '" data-action="toggle-break" data-m="' + m + '" aria-pressed="' + (on ? "true" : "false") + '" title="在第 ' + (m + 1) + ' 小節後換行">↵在這小節後換行</button>';
+  }
+  h += '<button type="button" class="staff-m-btn" data-action="vocal-clear-measure" data-m="' + m + '" title="清除第 ' + (m + 1) + ' 小節的拍點">清除這小節拍點</button>';
+  return h + "</span>";
 }

@@ -112,7 +112,7 @@ export const PERM_SECTIONS = [
   { id: 15, group: "Quads", label: "Quads" },
 ];
 
-const INSTRUMENTS = ["hh", "snare", "kick", "tom1", "tom2", "tom3", "sticking", "lyrics"];
+const INSTRUMENTS = ["hh", "snare", "kick", "tom1", "tom2", "tom3", "sticking", "lyrics", "vocalBeats"]; // 20261222R15：vocalBeats＝人聲對拍模式的拍點（與鼓點分開存）
 
 export function isTripletDivision(division) {
   return division % 12 === 0;
@@ -279,6 +279,7 @@ export function emptyGroove(partial = {}) {
     tom3: fill(n, null),
     sticking: fill(n, null),
     lyrics: fill(n, ""),
+    vocalBeats: fill(n, null),
     mute: {
       hh: fill(measures, false),
       snare: fill(measures, false),
@@ -308,6 +309,7 @@ export function cloneGroove(g) {
     tom3: (g.tom3 || g.tom4 || fill(stepCount(g), null)).slice(),
     sticking: g.sticking.slice(),
     lyrics: (g.lyrics || fill(stepCount(g), "")).slice(),
+    vocalBeats: (g.vocalBeats && g.vocalBeats.length === stepCount(g) ? g.vocalBeats : fill(stepCount(g), null)).slice(),
     noteDur: g.noteDur ? JSON.parse(JSON.stringify(g.noteDur)) : null,
     mute: {
       hh: g.mute.hh.slice(),
@@ -716,6 +718,7 @@ function defaultBeat(slots, beatIndex, division) {
     tom3: fill(slots, null),
     sticking: fill(slots, null),
     lyrics: fill(slots, ""),
+    vocalBeats: fill(slots, null),
   };
   if (beatIndex % 2 === 1) beat.snare[0] = "accent";
   if (beatIndex % 2 === 0) beat.kick[0] = "normal";
@@ -1328,8 +1331,25 @@ export function toQuery(g, { viewMode } = {}) {
   if (lyrics) parts.push(`Ly=${lyrics}`);
   const nd = noteDurToParam(g);
   if (nd) parts.push(`Nd=${nd}`);
+  const vb = vocalBeatsToParam(g);
+  if (vb) parts.push(`Vb=${vb}`);
   return parts.join("&");
 }
+
+// 20261222R15：人聲對拍拍點。存成「1」與「-」組成的字串（每個格子一碼），只在有拍點時輸出。
+function vocalBeatsToParam(g) {
+  const arr = g.vocalBeats || [];
+  if (!arr.some(Boolean)) return "";
+  return arr.map((v) => (v ? "1" : "-")).join("");
+}
+function vocalBeatsFromParam(text, length) {
+  const out = fill(length, null);
+  if (!text) return out;
+  const str = String(text);
+  for (let i = 0; i < Math.min(length, str.length); i++) if (str[i] === "1") out[i] = "normal";
+  return out;
+}
+
 
 export function lyricsToParam(lyrics = []) {
   const sparse = {};
@@ -1408,11 +1428,13 @@ export function lyricAlignSlots(g, { align = "kick", startMeasure = 0 } = {}) {
   const last = Math.max(0, (g.measures || 1) - 1);
   const start = Math.max(0, Math.min(last, Number(startMeasure) || 0));
   const slots = [];
-  const mode = align === "snare" || align === "all" ? align : "kick";
+  const mode = align === "snare" || align === "all" || align === "vocal" ? align : "kick";
   forEachVisible(g, (idx, m) => {
     if (m < start) return;
     if (mode === "all") slots.push(idx);
-    else if (mode === "snare") {
+    else if (mode === "vocal") {
+      if (g.vocalBeats && g.vocalBeats[idx]) slots.push(idx);
+    } else if (mode === "snare") {
       if (g.snare && g.snare[idx]) slots.push(idx);
     } else if (g.kick && g.kick[idx]) slots.push(idx);
   });
@@ -1505,6 +1527,12 @@ export function fromQuery(query) {
   if (query) {
     g.breaks = parseBreaks(param(query, "Br", ""), g.measures);
     g.split = param(query, "Split", "") === "1";
+  }
+  // 20261222R15：人聲對拍拍點
+  if (!Array.isArray(g.vocalBeats) || g.vocalBeats.length !== stepCount(g)) g.vocalBeats = fill(stepCount(g), null);
+  if (query) {
+    const vb = param(query, "Vb", null);
+    if (vb) g.vocalBeats = vocalBeatsFromParam(vb, stepCount(g));
   }
   return g;
 }
@@ -1605,6 +1633,7 @@ function fromQueryBase(query) {
       flat.tom3 = g.tom3.slice(0, short);
       flat.sticking = g.sticking.slice(0, short);
       flat.lyrics = g.lyrics.slice(0, short);
+      flat.vocalBeats = (g.vocalBeats || []).slice(0, short);
       const expanded = expandGrooveToTicks(flat);
       expanded.beatDivs = parsedSub;
       expanded.showToms = g.showToms;
@@ -1660,6 +1689,10 @@ export function toCompact(g) {
   const brk = breakList(g);
   if (brk.length) bits.push("BR", brk.map((b) => b + 1).join("."));
   if (g.split) bits.push("SP", 1);
+  {
+    const vb = vocalBeatsToParam(g);
+    if (vb) bits.push("VB", vb);
+  }
   return bits.join("~");
 }
 
@@ -1725,6 +1758,7 @@ export function fromCompact(compact) {
   if (fields.W) query.push(`Ly=${encodeURIComponent(b64ToUtf8(fields.W))}`);
   if (fields.BR) query.push(`Br=${fields.BR.replace(/\./g, ",")}`);
   if (fields.SP) query.push("Split=1");
+  if (fields.VB) query.push(`Vb=${fields.VB}`);
   return fromQuery(query.join("&"));
 }
 
@@ -4305,4 +4339,63 @@ export function changeRestDurationGP(g, tick, op, voice = null) {
   setExplicitDur(next, key, seg.start, want);
   // 縮短後空出的位置若剛好落在原本範圍內，保持自動休止符；若縮短後的位置不在格子上，也允許（tick 以 24 格計）
   return { groove: next, changed: true, cur, want, start: seg.start, voice: seg.voice };
+}
+
+// ---- 20261222R15：輸入音符時沿用「最近使用的時值」 ----
+/**
+ * 在 tick 位置剛輸入的鼓點，套用指定時值（units：四分＝24）。
+ * - 該聲部在這個位置原本已經有音（例如同一格再加另一個鼓件）時不改時值。
+ * - 時值不會超過下一個同聲部音符的起點，也不會超過小節結尾；會縮短時回傳 shortened。
+ * - 原本從這個位置開始的明確休止符時值會清掉，後面的空隙依原本規則補成休止符。
+ */
+export function applyInputDuration(g, tick, inst, units, { hadNoteBefore = false } = {}) {
+  if (!g || !(units > 0)) return { groove: g, changed: false };
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const total = g.measures * barTicks;
+  const t = clampInt(tick, 0, total - 1, 0);
+  if (hadNoteBefore) return { groove: g, changed: false, kept: true };
+  const voice = g.split ? voiceOfInst(inst) || "hands" : "all";
+  const m = Math.floor(t / barTicks);
+  const mEnd = (m + 1) * barTicks;
+  let limit = mEnd;
+  for (const o of voiceOnsetsInMeasure(g, m, voice)) {
+    const abs = m * barTicks + o;
+    if (abs > t && abs < limit) limit = abs;
+  }
+  let want = units;
+  let shortened = false;
+  if (t + want > limit + 1e-6) {
+    want = limit - t;
+    shortened = true;
+  }
+  if (!(want > 0)) return { groove: g, changed: false };
+  const next = cloneGroove(g);
+  const drums = soundingDrumsAt(next, t, voice);
+  const keys = drums.length ? drums : inst && DRUM_KEYS.includes(inst) ? [inst] : [];
+  if (!keys.length) return { groove: g, changed: false };
+  for (const k of keys) setExplicitDur(next, k, t, want);
+  const rk = voice === "feet" ? "restfeet" : "rest";
+  if (next.noteDur && next.noteDur[rk] && next.noteDur[rk][t] != null) delete next.noteDur[rk][t];
+  if (!g.split && next.noteDur && next.noteDur.restfeet && next.noteDur.restfeet[t] != null) delete next.noteDur.restfeet[t];
+  return { groove: next, changed: true, want, shortened, end: t + want };
+}
+
+/** 該聲部在 tick 位置是否已有音（輸入前判斷用） */
+export function voiceSoundingAtTick(g, tick, inst = null) {
+  const voice = g.split ? voiceOfInst(inst) || "hands" : "all";
+  return soundingDrumsAt(g, tick, voice).length > 0;
+}
+
+/** 20261222R15：人聲對拍模式的拍點。inst 以 "vocal:" 開頭，播放時改用合成音色。 */
+export function vocalHitsForGroove(g) {
+  const npm = notesPerMeasureOf(g);
+  const secondsPerQuarter = 60 / g.tempo;
+  const hits = [];
+  const arr = g.vocalBeats || [];
+  for (let i = 0; i < g.hh.length; i++) {
+    if (hasBeatDivs(g) && !isVisibleIndex(g, i)) continue;
+    if (!arr[i]) continue;
+    hits.push({ time: slotTimeQuarters(g, i) * secondsPerQuarter, inst: "vocal:beat", vel: 110, vocal: true });
+  }
+  return hits;
 }

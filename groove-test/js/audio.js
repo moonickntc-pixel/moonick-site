@@ -275,6 +275,97 @@ export function createKit() {
 
   let lastRecordedBuzzAt = null;
 
+  // 20261222R15：人聲對拍模式的拍點音色（Web Audio 合成，不用外部音檔）
+  function playVocalBeat(kind, when = 0) {
+    if (!kind || kind === "mute") return;
+    ensure();
+    unmute();
+    const at = Math.max(ctx.currentTime, when);
+    const out = ctx.createGain();
+    out.connect(master);
+    const track = (node, stopAt) => {
+      node.startAt = at;
+      active.add(node);
+      node.onended = () => active.delete(node);
+      node.start(at);
+      node.stop(stopAt);
+    };
+    if (kind === "wood") {
+      // 木魚／響板：短促清脆，兩個共振頻率
+      [[1180, 1, 0.075], [2350, 0.35, 0.04]].forEach(([f, amp, dur]) => {
+        const o = ctx.createOscillator();
+        o.type = "sine";
+        o.frequency.setValueAtTime(f * 1.08, at);
+        o.frequency.exponentialRampToValueAtTime(f, at + 0.012);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.85 * amp * OTHER_MIX * 1.4, at + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        o.connect(g);
+        g.connect(out);
+        track(o, at + dur + 0.02);
+      });
+      // 一點敲擊雜訊讓起音更清楚
+      const n = Math.floor(ctx.sampleRate * 0.012);
+      const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "bandpass";
+      hp.frequency.value = 2600;
+      const g = ctx.createGain();
+      g.gain.value = 0.25;
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(out);
+      track(src, at + 0.02);
+    } else if (kind === "clap") {
+      // 拍手：三段很短的雜訊＋一段稍長的尾巴，經過帶通
+      const len = Math.floor(ctx.sampleRate * 0.22);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 1400;
+      bp.Q.value = 0.9;
+      const g = ctx.createGain();
+      const bursts = [0, 0.011, 0.022];
+      g.gain.setValueAtTime(0.0001, at);
+      for (const b of bursts) {
+        g.gain.setValueAtTime(0.0001, at + b);
+        g.gain.exponentialRampToValueAtTime(0.9, at + b + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.08, at + b + 0.009);
+      }
+      g.gain.exponentialRampToValueAtTime(0.55, at + 0.034);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      track(src, at + 0.22);
+    } else {
+      // 鋼琴單音：柔和的 A4，幾個諧音，自然衰減
+      const f0 = 440;
+      const dur = 0.7;
+      [[1, 1], [2, 0.35], [3, 0.12], [4, 0.05]].forEach(([h, amp]) => {
+        const o = ctx.createOscillator();
+        o.type = "sine";
+        o.frequency.value = f0 * h;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.5 * amp, at + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur / Math.sqrt(h));
+        o.connect(g);
+        g.connect(out);
+        track(o, at + dur + 0.05);
+      });
+    }
+  }
+
   function play(inst, vel = 100, when = 0, metronome = false) {
     const map = buffers[current];
     if (!map) return;
@@ -343,6 +434,7 @@ export function createKit() {
   return {
     ensure,
     play,
+    playVocalBeat,
     setSound(next) {
       Object.assign(sound, next || {});
       if (wetGain) wetGain.gain.value = sound.enabled ? sound.reverb * 0.5 : 0;
@@ -376,6 +468,12 @@ export function rememberedKit() {
     /* ignore */
   }
   return "xjiang";
+}
+
+// 20261222R15：人聲對拍模式目前的拍點音色（由 app.js 設定）
+let vocalSoundGetter = () => "wood";
+export function setVocalSoundGetter(fn) {
+  if (typeof fn === "function") vocalSoundGetter = fn;
 }
 
 export function createTransport(kit) {
@@ -426,7 +524,10 @@ export function createTransport(kit) {
       loopDur = plan.duration;
       countIn = plan.countIn || 0;
       slotTimes = plan.slotTimes || [];
-      for (const hit of plan.hits) kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
+      for (const hit of plan.hits) {
+        if (hit.vocal) { if (vocalSoundGetter() !== "mute") kit.playVocalBeat(vocalSoundGetter(), scheduledUntil + hit.time); continue; }
+        kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
+      }
       scheduledUntil += Math.max(0.05, plan.duration);
     };
 
@@ -454,7 +555,10 @@ export function createTransport(kit) {
       slotTimes = plan.slotTimes || [];
       for (const hit of plan.hits) {
         const at = start + hit.time;
-        if (at >= cut && at >= start) kit.play(hit.inst, hit.vel, at, hit.metronome);
+        if (at >= cut && at >= start) {
+          if (hit.vocal) { if (vocalSoundGetter() !== "mute") kit.playVocalBeat(vocalSoundGetter(), at); }
+          else kit.play(hit.inst, hit.vel, at, hit.metronome);
+        }
       }
       scheduledUntil = start + Math.max(0.05, plan.duration);
     };

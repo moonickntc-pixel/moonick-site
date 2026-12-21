@@ -3735,7 +3735,9 @@ function noteDurFromParam(g, text) {
   if (!text) return;
   const out = {};
   for (const bit of String(text).split("_")) {
-    const [k, t, d] = bit.split(".");
+    // 20261221R14：附點時值會寫成小數（例如 4.5），不能直接用「.」切開三段
+    const parts = bit.split(".");
+    const k = parts[0], t = parts[1], d = parts.slice(2).join(".");
     if (!DUR_DRUMS.includes(k) && !REST_DUR_KEYS.includes(k)) continue;
     const tick = Number(t), dur = Number(d);
     if (!Number.isFinite(tick) || !(dur > 0)) continue;
@@ -3904,6 +3906,84 @@ export function layoutExplicitBar(g, m, unit, voice, ctx) {
     written = barUnits;
   }
   return { text: out, units: written };
+}
+
+// 20261221R14：列出某小節某聲部「畫出來的事件」及其真實起點（單位：四分＝24）。
+// 前面音符／休止符被加長而超出時，ABC 累計時間會把後面的事件往右推，但模型裡的起點不變；
+// 點選時要用這裡的真實起點對應，不能用 ABC 累計時間。回傳順序與 ABC 輸出順序相同。
+// 沒有明確時值的小節回傳 null（此時累計時間不會偏移）。
+export function measureEventTimeline(g, m, voice) {
+  const evs = [];
+  const scale = durScale(g);
+  const npm = notesPerMeasureOf(g);
+  const mStartIdx = m * npm;
+  const tickOf = (i) => Math.round((i - mStartIdx) * scale);
+  const barTicks = g.top * TICKS_PER_BEAT;
+  const tokens = [];
+  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, mStartIdx + i, voice, { hasHands: true, hasFeet: true, split: !!g.split }));
+  if (!measureHasExplicit(g, m, voice)) {
+    if (tokens.length && tokens.every((t) => t === "z" || t === "x")) {
+      evs.push({ t: 0, rest: true, hidden: tokens[0] === "x" });
+      return evs;
+    }
+    return null;
+  }
+  const idxAtTick = new Map();
+  for (let i = 0; i < npm; i++) idxAtTick.set(tickOf(mStartIdx + i), i);
+  const onsets = [];
+  for (let i = 0; i < npm; i++) if (!isRestToken(tokens[i])) onsets.push(i);
+  const notes = [];
+  for (let k = 0; k < onsets.length; k++) {
+    const i = onsets[k];
+    const t = tickOf(mStartIdx + i);
+    const explicit = voiceExplicitDur(g, m * barTicks + t, voice);
+    let dur;
+    if (explicit) dur = explicit;
+    else {
+      const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
+      let next = beatEnd;
+      if (k + 1 < onsets.length) {
+        const nt = tickOf(mStartIdx + onsets[k + 1]);
+        if (nt < beatEnd) next = nt;
+      }
+      dur = next - t;
+    }
+    notes.push({ t, dur });
+  }
+  const restKey = voice === "feet" ? "restfeet" : "rest";
+  const restDurAt = (t) => explicitDurAt(g, restKey, m * barTicks + t);
+  const emitRests = (fromTick, toTick) => {
+    if (toTick <= fromTick) return;
+    let cur = fromTick;
+    let guard = 0;
+    while (cur < toTick && guard++ < 200) {
+      const i0 = idxAtTick.get(cur);
+      const src0 = i0 != null ? tokens[i0] : "z";
+      const hidden = isHiddenRestToken(src0);
+      const ex = restDurAt(cur);
+      if (ex) { evs.push({ t: cur, rest: true, hidden }); cur += ex; continue; }
+      let nxt = toTick;
+      for (let t = cur + 1; t < toTick; t++) {
+        const i = idxAtTick.get(t);
+        if (restDurAt(t) || (i != null && tokenPrefix(tokens[i]))) { nxt = t; break; }
+      }
+      for (const piece of restPiecesForUnits(nxt - cur)) { evs.push({ t: cur, rest: true, hidden }); cur += piece; }
+    }
+  };
+  let pos = 0;
+  for (const ev of notes) {
+    if (ev.t > pos) { emitRests(pos, ev.t); pos = ev.t; }
+    evs.push({ t: ev.t, rest: false, hidden: false });
+    pos = pos + ev.dur;
+  }
+  if (pos < barTicks) emitRests(pos, barTicks);
+  if (!evs.length && !notes.length) {
+    const hidden = tokens.length && tokens.every((t) => isHiddenRestToken(t));
+    emitRests(0, barTicks);
+    if (hidden) for (const e of evs) e.hidden = true;
+  }
+  if (!evs.length) evs.push({ t: 0, rest: true, hidden: false });
+  return evs;
 }
 
 export function measureDurationStatus(g) {

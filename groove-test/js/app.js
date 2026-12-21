@@ -1,4 +1,4 @@
-import * as M from "./model.js?v=20261221R13";
+import * as M from "./model.js?v=20261221R14";
 import { createKit, createTransport, rememberedKit } from "./audio.js?v=20261220Q1";
 
 const kit = createKit();
@@ -4680,6 +4680,17 @@ function buildMeasureCellsOnStaff(svg, wrap, g, m, x1, x2) {
 
 
 // 2026-12-21R11：讀出每個小節 abcjs 實際畫的音符／休止符與其 tick、位置與聲部
+// 20261221R14：把某小節某聲部畫出來的元素，依順序對應回模型裡的真實起點 tick。
+// 前面的音符／休止符加長超出時，ABC 累計時間會往右推，不能用它算 tick。
+function modelTicksForVoice(wrap, g, m, v, list) {
+  const voice = g.split ? (v === "1" ? "feet" : "hands") : "all";
+  let tl = null;
+  try { tl = M.measureEventTimeline(g, m, voice); } catch (err) { tl = null; }
+  if (!tl || tl.length !== list.length) return null;
+  const mStart = m * g.top * EDIT_TPB;
+  return tl.map((e) => mStart + Math.round(e.t));
+}
+
 function collectMeasureEvents(svg, wrap, g, m) {
   const barTicks = g.top * EDIT_TPB;
   const mStart = m * barTicks;
@@ -4700,9 +4711,12 @@ function collectMeasureEvents(svg, wrap, g, m) {
     let sumD = 0;
     for (const e of list) { const d = pcDur(e); if (d != null) sumD += d; }
     let t = 0;
+    const modelTicks = modelTicksForVoice(wrap, g, m, v, list.filter((e) => pcDur(e) != null));
+    let mi = 0;
     for (const e of list) {
       const d = pcDur(e);
       if (d == null) continue;
+      const mt = modelTicks ? modelTicks[mi] : null; mi++;
       const isRest = e.classList.contains("abcjs-rest");
       const wholeRest = isRest && d >= barWhole - 1e-6;
       const heads = isRest ? [e.querySelector(".abcjs-rest") || e] : [...e.querySelectorAll(".abcjs-notehead")];
@@ -4715,8 +4729,9 @@ function collectMeasureEvents(svg, wrap, g, m) {
         y1 = Math.min(y1, b.y); y2 = Math.max(y2, b.y + b.h);
       }
       if (Number.isFinite(x1)) {
-        const tick = mStart + Math.round((t / barWhole) * barTicks);
-        out.push({ tick, voice: g.split ? (v === "1" ? "feet" : "hands") : "all", rest: isRest, wholeRest, x1, x2, y1, y2, cx: (x1 + x2) / 2 });
+        const tick = mt != null ? mt : mStart + Math.round((t / barWhole) * barTicks);
+        const dn0 = isRest ? "" : ((e.querySelector(".abcjs-notehead") || e).getAttribute("data-name") || "");
+        out.push({ tick, voice: g.split ? (v === "1" ? "feet" : "hands") : "all", rest: isRest, wholeRest, dataName: dn0, inst: dn0 ? instFromAbcPitch(dn0) : null, x1, x2, y1, y2, cx: (x1 + x2) / 2 });
       }
       t += d;
     }
@@ -4770,12 +4785,18 @@ function paintStaffEditSelection(previewSel = null) {
     if (single) {
       const m = picked[0].m;
       const evs = rowMeasureEvents(row, g, m).filter((e) => !e.wholeRest);
-      const tick = picked[0].tick;
+      // 20261221R14：休止符起點可能不在格子上，直接用選取的實際 tick
+      const tick = state.editSel && state.editSel.rest ? sel.start : picked[0].tick;
       let here = evs.filter((e) => e.tick === tick && (!voice || e.voice === voice || e.voice === "all"));
       const notesHere = here.filter((e) => !e.rest);
       if (state.editSel && state.editSel.rest) {
         const restsHere = here.filter((e) => e.rest);
         if (restsHere.length) here = restsHere;
+        else {
+          // 20261221R14：空白小節置中的全休止符也要讓藍框對準休止符本身，不能落在小節左邊的第一格
+          const wholeHere = rowMeasureEvents(row, g, m).filter((e) => e.wholeRest && (!voice || e.voice === voice || e.voice === "all"));
+          if (wholeHere.length) here = wholeHere;
+        }
       } else if (notesHere.length) here = notesHere;
       if (here.length) {
         x1 = Math.min(...here.map((e) => e.x1)) - 3;
@@ -4961,13 +4982,17 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
     }
     const denom = barWhole;
     let t = 0;
+    const modelTicks = modelTicksForVoice(wrap, g, m, v, l.filter((e) => pcDur(e) != null));
+    let mi = 0;
     for (const e of l) {
       const d = pcDur(e);
       if (d == null) continue;
+      const mt = modelTicks ? modelTicks[mi] : null; mi++;
       if (e.classList.contains("abcjs-rest")) {
         // 20261221R13：休止符也可以點選
-        const tick = Math.max(mStart, Math.min(mEnd - 1, mStart + Math.round((t / denom) * barTicks)));
-        const cell = editCellAt(tick, g);
+        const tick = Math.max(mStart, Math.min(mEnd - 1, (mt != null ? mt : mStart + Math.round((t / denom) * barTicks))));
+        // 20261221R14：休止符保留實際起點 tick（可能落在細分格之間），不吸附到格子
+        const cell = { ...editCellAt(tick, g), tick };
         const h = e.querySelector("path") || e;
         const b = svgBoxOf(svg, h);
         if (b && b.w > 0) {
@@ -4975,7 +5000,7 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
         }
       }
       if (e.classList.contains("abcjs-note")) {
-        const tick = Math.max(mStart, Math.min(mEnd - 1, mStart + Math.round((t / denom) * barTicks)));
+        const tick = Math.max(mStart, Math.min(mEnd - 1, (mt != null ? mt : mStart + Math.round((t / denom) * barTicks))));
         const cell = editCellAt(tick, g);
         for (const h of e.querySelectorAll(".abcjs-notehead")) {
           const b = svgBoxOf(svg, h);
@@ -5001,6 +5026,71 @@ function collectMeasureNoteheads(svg, wrap, g, m) {
     }
   }
   return heads;
+}
+
+// 20261221R14：用畫面上即時的休止符圖形位置判斷點擊（含上下左右 ±10px 容差）
+function liveRestHitAtPoint(clientX, clientY, pointerType) {
+  const g = state.groove;
+  if (!g) return null;
+  const padS = pointerType === "touch" ? 14 : 10;
+  let best = null, bestD = Infinity, bestRow = null, bestM = null;
+  for (const row of staffRows) {
+    if (!row.svg || !row.svg.isConnected || !row.wrap) continue;
+    for (const r of row.measures || []) {
+      // 20261221R14：音符符頭也用畫面上即時位置判斷（最後一行排版後快取位置會偏移）
+      for (const e of row.wrap.querySelectorAll("g.abcjs-note")) {
+        const mm = /abcjs-mm(\d+)/.exec(e.getAttribute("class") || "");
+        if (!mm || Number(mm[1]) !== r.m || e.classList.contains("abcjs-grace")) continue;
+        const v = ((e.getAttribute("class") || "").match(/abcjs-v(\d+)/) || [0, "0"])[1];
+        const grp = [...row.wrap.querySelectorAll("g.abcjs-note, g.abcjs-rest")].filter((x) => {
+          const m2 = /abcjs-mm(\d+)/.exec(x.getAttribute("class") || "");
+          return m2 && Number(m2[1]) === r.m && !x.classList.contains("abcjs-grace") && (((x.getAttribute("class") || "").match(/abcjs-v(\d+)/) || [0, "0"])[1] === v);
+        });
+        const evAll = collectMeasureEvents(row.svg, row.wrap, g, r.m).filter((x) => (x.voice === "all") || (x.voice === (v === "1" ? "feet" : "hands")));
+        const idx = grp.indexOf(e);
+        const ev = grp.length === evAll.length ? evAll[idx] : null;
+        if (!ev || ev.rest) continue;
+        for (const h of e.querySelectorAll(".abcjs-notehead")) {
+          const rc = h.getBoundingClientRect();
+          const pd = pointerType === "touch" ? 6 : 4;
+          if (!rc.width) continue;
+          if (clientX < rc.left - pd || clientX > rc.right + pd || clientY < rc.top - pd || clientY > rc.bottom + pd) continue;
+          const d = Math.hypot(clientX - (rc.left + rc.right) / 2, clientY - (rc.top + rc.bottom) / 2) - 1000;
+          if (d < bestD) { bestD = d; best = { ...ev, liveNote: true, dataName: h.getAttribute("data-name") || "" }; bestRow = row; bestM = r.m; }
+        }
+      }
+      const els = [...row.wrap.querySelectorAll("g.abcjs-rest")].filter((e) => {
+        const mm = /abcjs-mm(\d+)/.exec(e.getAttribute("class") || "");
+        return mm && Number(mm[1]) === r.m;
+      });
+      if (!els.length) continue;
+      const evs = collectMeasureEvents(row.svg, row.wrap, g, r.m).filter((e) => e.rest);
+      els.forEach((e, i) => {
+        const pth = e.querySelector("path") || e;
+        const rc = pth.getBoundingClientRect();
+        if (!rc.width && !rc.height) return;
+        if (getComputedStyle(e).visibility === "hidden" || getComputedStyle(pth).fill === "none") return;
+        if (clientX < rc.left - padS || clientX > rc.right + padS || clientY < rc.top - padS || clientY > rc.bottom + padS) return;
+        const d = Math.hypot(clientX - (rc.left + rc.right) / 2, clientY - (rc.top + rc.bottom) / 2);
+        if (d < bestD) { bestD = d; best = els.length === evs.length ? evs[i] : null; bestRow = row; bestM = r.m; }
+      });
+    }
+  }
+  if (!best || !bestRow) return null;
+  const cell = (bestRow.cells || []).find((c) => c.tick === best.tick) || (bestRow.cells || []).filter((c) => c.tick <= best.tick).pop() || null;
+  if (!cell) return null;
+  if (best.liveNote) {
+    return { row: bestRow, cell: { ...cell, tick: best.tick }, note: { tick: best.tick, rest: false, voice: best.voice === "all" ? null : best.voice, inst: best.inst || null, dataName: best.dataName || "", x1: best.x1, x2: best.x2, y1: best.y1, y2: best.y2, cx: best.cx, cy: (best.y1 + best.y2) / 2 }, drumTarget: null, sp: null };
+  }
+  const voice = best.voice === "all" ? null : best.voice;
+  let dt = null;
+  if (bestRow.lines && bestRow.svg.getScreenCTM()) {
+    const ctm = bestRow.svg.getScreenCTM();
+    const pt = bestRow.svg.createSVGPoint(); pt.x = clientX; pt.y = clientY;
+    dt = drumTargetAtStaffY(bestRow.lines, pt.matrixTransform(ctm.inverse()).y);
+  }
+  const snare = STAFF_DRUM_STEPS.find((x) => x.inst === "snare") || null;
+  return { row: bestRow, cell, note: { ...best, rest: true, voice, inst: null, dataName: "rest" }, drumTarget: dt || (snare ? { step: snare.step, inst: snare.inst, value: snare.value, label: snare.label } : null), sp: null };
 }
 
 function staffHitAtPoint(clientX, clientY, { strict = true, pointerType = "mouse" } = {}) {
@@ -5035,8 +5125,12 @@ function staffHitAtPoint(clientX, clientY, { strict = true, pointerType = "mouse
       bestPt = sp;
     }
   }
-  if (!bestRow || !bestPt) return null;
-
+  if (!bestRow || !bestPt) {
+    // 20261221R14：點擊落在小節點擊區外，但仍在某個看得到的休止符圖形上（含 ±10px），仍選中該休止符。
+    const live = liveRestHitAtPoint(clientX, clientY, pointerType);
+    if (live) return live;
+    return null;
+  }
   const sx = bestPt.x;
   const sy = bestPt.y;
   let cell = null;
@@ -5053,10 +5147,15 @@ function staffHitAtPoint(clientX, clientY, { strict = true, pointerType = "mouse
   }
 
   const pad = pointerType === "touch" ? 5.5 : 3.5;
+  // 20261221R14：扁平的全休止符／二分休止符（含自動補出來的）給 ±10px 的點擊容差
+  const restPadPx = pointerType === "touch" ? 14 : 10;
+  const rowScale = bestRow.svg && bestRow.svg.getScreenCTM() ? (bestRow.svg.getScreenCTM().a || 1) : 1;
+  const restPad = restPadPx / rowScale;
   let hitNote = null;
   let bestNoteDist = Infinity;
   for (const h of bestRow.noteheads || []) {
-    if (sx >= h.x1 - pad && sx <= h.x2 + pad && sy >= h.y1 - pad && sy <= h.y2 + pad) {
+    const pd = h.rest ? Math.max(pad, restPad) : pad;
+    if (sx >= h.x1 - pd && sx <= h.x2 + pd && sy >= h.y1 - pd && sy <= h.y2 + pd) {
       const d = Math.hypot(sx - h.cx, sy - h.cy);
       if (d < bestNoteDist) {
         bestNoteDist = d;
@@ -5066,7 +5165,18 @@ function staffHitAtPoint(clientX, clientY, { strict = true, pointerType = "mouse
   }
 
   const drumTarget = drumTargetAtStaffY(bestRow.lines, sy);
+  // 20261221R14：沒點到任何音符時，再用畫面上即時的休止符位置（含 ±10px）找一次，避免後續排版移動造成快取位置偏差。
+  {
+    const live = liveRestHitAtPoint(clientX, clientY, pointerType);
+    if (live && live.note && (!hitNote || !live.note.rest)) return live;
+  }
   return { row: bestRow, cell, note: hitNote, drumTarget, sp: bestPt };
+}
+function clientYOfSvg(svg, y) {
+  const ctm = svg.getScreenCTM();
+  const p = svg.createSVGPoint();
+  p.x = 0; p.y = y;
+  return p.matrixTransform(ctm).y;
 }
 
 function staffCellAtPoint(clientX, clientY, { strict = true } = {}) {
@@ -5645,7 +5755,9 @@ function decorateLoopBars() {
 
       const barXs = [];
       for (const bar of wrap.querySelectorAll(".abcjs-bar")) {
-        const b = svgBoxOf(svg, bar);
+        // 20261221R14：小節線群組裡可能裝著「第N小節」標籤，群組外框會被標籤撐大；只量小節線本身的線條。
+        const lineEl = [...bar.children].find((c) => /^(path|rect|line)$/.test(c.tagName.toLowerCase()) && !c.classList.contains("bar-label-bg")) || bar;
+        const b = svgBoxOf(svg, lineEl);
         if (b && b.h > 8) barXs.push(b.x + b.w / 2);
       }
       barXs.sort((a, b) => a - b);
@@ -6077,9 +6189,11 @@ function activeEditSel(g = state.groove) {
   if (a >= total) return null;
   b = Math.min(b, total - 1);
   const last = editCellAt(b, g);
-  a = editCellAt(a, g).tick;
-  b = last.tick;
-  return { a, b, start: a, end: Math.min(total, b + last.step) };
+  // 20261221R14：選中的休止符用實際起點，不吸附到格子
+  const keepRest = state.editSel && state.editSel.rest && state.editSel.a === state.editSel.b;
+  a = keepRest ? a : editCellAt(a, g).tick;
+  b = keepRest ? b : last.tick;
+  return { a, b, start: a, end: keepRest ? b + 1 : Math.min(total, b + last.step) };
 }
 
 function isBeatEditSelected(gb) {
@@ -6126,7 +6240,21 @@ function editLenLabel(len) {
   return q + " 拍長";
 }
 
+// 20261221R14：休止符位置標籤，起點不在格子上時顯示到十六分／三十二分
+function restPosLabel(g, tick) {
+  const barTicks = g.top * EDIT_TPB;
+  const m = Math.floor(tick / barTicks);
+  const t = tick - m * barTicks;
+  const beat = Math.floor(t / EDIT_TPB);
+  const within = t - beat * EDIT_TPB;
+  let unit = 12, name = "八分音符";
+  if (within % 12 !== 0) { if (within % 6 === 0) { unit = 6; name = "十六分音符"; } else { unit = 3; name = "三十二分音符"; } }
+  const idx = Math.floor(within / unit) + 1;
+  return "第 " + (m + 1) + " 小節第 " + (beat + 1) + " 拍第 " + idx + " 格（1 格＝" + name + "）";
+}
+
 function formatEditSelLabel(g, s) {
+  if (state.editSel && state.editSel.rest && state.editSel.a === state.editSel.b) return restPosLabel(g, state.editSel.a);
   const top = g.top || 4;
   const len = s.end - s.start;
   const first = editCellAt(s.start, g);
@@ -6323,6 +6451,7 @@ function durationToastSuffix(g, tick) {
 // 2026-12-21R11：比照 Guitar Pro，只改選到那顆音的時值，不會多出一顆音。
 function applyDurationChange(dir) {
   const g = state.groove;
+  if (g) promoteRestSelection(g);
   const sel = activeEditSel(g);
   if (!sel) {
     toast("請先在五線譜點選音符或框選範圍");
@@ -6379,6 +6508,7 @@ function applyDurationChange(dir) {
 
 function applyDotToggle() {
   const g = state.groove;
+  if (g) promoteRestSelection(g);
   const sel = activeEditSel(g);
   if (!sel) {
     toast("請先在五線譜點選音符");
@@ -6443,9 +6573,121 @@ function applyDeleteSelection() {
 // - 單格：往左／右移一格，跨小節接續；到頭尾則停住
 // - 範圍選取：左鍵收斂到範圍最左格，右鍵收斂到範圍最右格
 // - Shift＋左右：固定錨點，往左／右延伸或縮回範圍
+// 20261221R14：目前譜面上看得到的音符與休止符（依時間、聲部排序）
+function visibleStaffEvents(g) {
+  const out = [];
+  staffRows.forEach((row, ri) => {
+    if (!row.svg || !row.svg.isConnected) return;
+    for (const r of row.measures || []) {
+      for (const e of rowMeasureEvents(row, g, r.m)) out.push({ ...e, m: r.m, rowIdx: ri });
+    }
+  });
+  // 20261221R14：依譜面上實際左右位置排序（前面的音加長把後面的音往右推、甚至推過下一條小節線時，
+  // 模型起點的順序會和畫面上看到的左右順序不同），左右鍵才能照畫面由左到右移動
+  out.sort((a, b) => a.rowIdx - b.rowIdx || a.cx - b.cx || a.tick - b.tick || (a.voice === "feet" ? 1 : 0) - (b.voice === "feet" ? 1 : 0));
+  return out;
+}
+function eventMatchesVoice(e, voice) {
+  if (!voice || voice === "all") return true;
+  return e.voice === voice || e.voice === "all";
+}
+// 選取位置若正好是看得到的休止符起點，就當成選中該休止符
+function promoteRestSelection(g) {
+  const es = state.editSel;
+  if (!es || es.rest || es.a !== es.b) return;
+  const evs = visibleStaffEvents(g).filter((e) => e.tick === es.a);
+  if (!evs.length || evs.some((e) => !e.rest)) return;
+  const voice = es.voice && es.voice !== "all" ? es.voice : null;
+  const rv = evs.find((e) => eventMatchesVoice(e, voice)) || evs[0];
+  es.rest = true;
+  es.restVoice = rv.voice === "all" ? null : rv.voice;
+  es.inst = null;
+}
+function selectVisibleEvent(ev, extra = {}) {
+  const isRest = !!ev.rest;
+  const voice = ev.voice === "all" ? null : ev.voice;
+  state.editSel = {
+    a: ev.tick, b: ev.tick, inst: isRest ? null : (ev.inst || null),
+    drumLabel: !isRest && ev.dataName ? cymbalLabelFromPitch(ev.dataName) : null,
+    voice, navAnchor: ev.tick, navFocus: ev.tick,
+    ...(isRest ? { rest: true, restVoice: voice || (state.groove.split ? "hands" : "all") } : {}),
+    ...extra,
+  };
+}
+
 function moveEditCursor(dir, extend) {
   const g = state.groove;
   if (!g) return;
+  // 20261221R14：左右鍵只在譜上看得到的音符與休止符之間移動，不踩進看不見的細分空格
+  const selVoice = state.editSel && g.split ? state.editSel.voice || null : null;
+  let evs = visibleStaffEvents(g);
+  // 20261221R14：左右鍵走所有聲部看得到的事件（同一時間點的上下聲部算一步），不因目前選的聲部跳過只在另一聲部出現的事件
+  // 同一時間點多個聲部只算一步
+  const steps = [];
+  // 同一行、畫面上左右位置幾乎相同（同一個時間點的上下聲部）只算一步
+  for (const e of evs) {
+    const last = steps.length ? steps[steps.length - 1] : null;
+    if (last && last.rowIdx === e.rowIdx && Math.abs(e.cx - last.cx) <= 6) { last.members.push(e); continue; }
+    steps.push({ ...e, members: [e] });
+  }
+  if (steps.length) {
+    const sel0 = state.editSel;
+    const curTick = sel0 ? Math.min(sel0.a, sel0.b) : null;
+    const endTick = sel0 ? Math.max(sel0.a, sel0.b) : null;
+    // 20261221R14：找出目前選取在畫面上是第幾步。同一模型起點可能同時出現在兩個畫面位置
+    // （例如被推到右邊的上聲部音符，與原位置的下聲部休止符），所以優先用聲部、休止符種類與游標所在小節分辨。
+    const selVoiceNow = sel0 ? (sel0.voice || (sel0.rest ? sel0.restVoice : null) || null) : null;
+    const cursorM = sel0 && sel0.cursor && Number.isFinite(sel0.cursor.m) ? sel0.cursor.m : null;
+    const locate = (tick, hint) => {
+      let cands = [];
+      steps.forEach((st, i) => { if (st.members.some((e) => Math.abs(e.tick - tick) < 1e-6)) cands.push(i); });
+      if (!cands.length) {
+        let best = 0;
+        steps.forEach((st, i) => { if (Math.abs(st.tick - tick) < Math.abs(steps[best].tick - tick)) best = i; });
+        return best;
+      }
+      const narrow = (fn) => { const f = cands.filter(fn); if (f.length) cands = f; };
+      if (hint && hint.rowIdx != null) narrow((i) => steps[i].rowIdx === hint.rowIdx && Math.abs(steps[i].cx - hint.cx) <= 6);
+      if (cands.length > 1 && cursorM != null) narrow((i) => steps[i].members.some((e) => Math.abs(e.tick - tick) < 1e-6 && e.m === cursorM));
+      if (cands.length > 1 && selVoiceNow && selVoiceNow !== "all") narrow((i) => steps[i].members.some((e) => Math.abs(e.tick - tick) < 1e-6 && eventMatchesVoice(e, selVoiceNow)));
+      if (cands.length > 1 && sel0 && sel0.a === sel0.b) narrow((i) => steps[i].members.some((e) => Math.abs(e.tick - tick) < 1e-6 && !!e.rest === !!sel0.rest));
+      return cands[0];
+    };
+    let idx;
+    if (!sel0) idx = dir > 0 ? 0 : steps.length - 1;
+    else if (extend) {
+      const focusTick = sel0.navFocus != null ? sel0.navFocus : sel0.b;
+      const hint = sel0.navFocusPos || null;
+      const fi = locate(focusTick, hint);
+      idx = Math.max(0, Math.min(steps.length - 1, fi + dir));
+      const anchorTick = sel0.navAnchor != null ? sel0.navAnchor : sel0.a;
+      state.editSel = { a: anchorTick, b: steps[idx].tick, inst: null, navAnchor: anchorTick, navFocus: steps[idx].tick, navFocusPos: { rowIdx: steps[idx].rowIdx, cx: steps[idx].cx } };
+    } else {
+      if (sel0.a !== sel0.b) {
+        const lo = locate(curTick, null);
+        const hi = locate(endTick, null);
+        idx = dir > 0 ? Math.max(lo, hi) + 1 : Math.min(lo, hi) - 1;
+        idx = Math.max(0, Math.min(steps.length - 1, idx));
+      } else {
+        const ci = locate(curTick, null);
+        idx = Math.max(0, Math.min(steps.length - 1, ci + dir));
+      }
+      const keep = sel0.cursor || null;
+      const st = steps[idx];
+      // 同一步有多個聲部時，沿用原本選的聲部
+      let pick = st;
+      if (selVoiceNow && selVoiceNow !== "all") {
+        const same = st.members.find((e) => eventMatchesVoice(e, selVoiceNow) && !!e.rest === !!st.rest) || st.members.find((e) => eventMatchesVoice(e, selVoiceNow));
+        if (same) pick = same;
+      }
+      selectVisibleEvent(pick, keep ? { cursor: keep } : {});
+    }
+    paintGrid();
+    paintLoopRangeHighlights();
+    const hl0 = document.querySelector("#sheet svg .staff-sel-highlight");
+    if (hl0 && hl0.scrollIntoView) { try { hl0.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch {} }
+    return;
+  }
   const cells = editCells(g);
   if (!cells.length) return;
   const idxOf = (t) => {

@@ -1523,7 +1523,7 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
   let tempo = state.groove.tempo;
   if (state.speed.on) {
     const speed = state.speed;
-    // A tempo set by hand while playing (slider, number box, arrow keys,
+    // A tempo set by hand while playing (slider, number box,
     // undo) or new speed settings start a fresh interval from that tempo,
     // instead of jumping at once or being snapped back.
     if (speed.base == null || speed.applied !== state.groove.tempo) {
@@ -2373,7 +2373,7 @@ function openHelp(which) {
     <ul class="help-list">
       <li><b>Space</b> starts and stops playback.</li>
       <li><b>Ctrl-Z</b> undo, <b>Ctrl-Y</b> or <b>Ctrl-Shift-Z</b> redo.</li>
-      <li><b>Left / right arrows</b> change the tempo when you are not typing.</li>
+      <li><b>Left / right arrows</b> move the selection to the previous / next cell on the staff (across measures); <b>Shift + left / right</b> extends the selection. They no longer change the tempo.</li>
       <li><b>Click</b> a grid note to turn the usual voice on or off. Snare clicks land as accents, the way a backbeat is written.</li>
       <li><b>Right-click</b> a note (phone: long-press) for open hats, ghosts, cross-stick, buzz, flam, ride, crash, cowbell, and hi-hat foot.</li>
       <li><b>Ctrl and move</b> paints notes on. <b>Alt and move</b> turns them off.</li>
@@ -3282,18 +3282,6 @@ function boot() {
     } else if (!typing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
       event.preventDefault();
       redo();
-    } else if (!typing && event.key === "ArrowLeft") {
-      const next = M.cloneGroove(state.groove);
-      next.tempo = Math.max(M.MIN_TEMPO, next.tempo - 1);
-      state.speed.base = null;
-      commit(next, { history: false });
-      retimeSoon();
-    } else if (!typing && event.key === "ArrowRight") {
-      const next = M.cloneGroove(state.groove);
-      next.tempo = Math.min(M.MAX_TEMPO, next.tempo + 1);
-      state.speed.base = null;
-      commit(next, { history: false });
-      retimeSoon();
     } else if (event.key === "Escape") {
       closeFloaters();
       closeModal();
@@ -6071,6 +6059,52 @@ function applyDeleteSelection() {
   toast(inst ? "已刪除 " + drumInstLabel(inst) : "已清空選取範圍鼓點", 1500);
 }
 
+// 2026-12-21R10：左右方向鍵移動選取游標
+// - 尚未選取：選第 1 小節第 1 格
+// - 單格：往左／右移一格，跨小節接續；到頭尾則停住
+// - 範圍選取：左鍵收斂到範圍最左格，右鍵收斂到範圍最右格
+// - Shift＋左右：固定錨點，往左／右延伸或縮回範圍
+function moveEditCursor(dir, extend) {
+  const g = state.groove;
+  if (!g) return;
+  const cells = editCells(g);
+  if (!cells.length) return;
+  const idxOf = (t) => {
+    const c = editCellAt(t, g);
+    const i = cells.findIndex((x) => x.tick === c.tick);
+    return i < 0 ? 0 : i;
+  };
+  const sel = state.editSel;
+  let anchor;
+  let focus;
+  if (!sel) {
+    anchor = focus = 0;
+  } else {
+    const ia = idxOf(sel.a);
+    const ib = idxOf(sel.b);
+    const lo = Math.min(ia, ib);
+    const hi = Math.max(ia, ib);
+    if (extend) {
+      anchor = sel.navAnchor != null ? idxOf(sel.navAnchor) : ia;
+      focus = sel.navFocus != null ? idxOf(sel.navFocus) : ib;
+      focus = Math.max(0, Math.min(cells.length - 1, focus + dir));
+    } else if (lo !== hi) {
+      anchor = focus = dir > 0 ? hi : lo;
+    } else {
+      anchor = focus = Math.max(0, Math.min(cells.length - 1, lo + dir));
+    }
+  }
+  const fa = cells[anchor].tick;
+  const ff = cells[focus].tick;
+  state.editSel = { a: fa, b: ff, inst: null, navAnchor: fa, navFocus: ff };
+  paintGrid();
+  paintLoopRangeHighlights();
+  const hl = document.querySelector("#sheet svg .staff-sel-highlight");
+  if (hl && hl.scrollIntoView) {
+    try { hl.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch {}
+  }
+}
+
 function bindEditClipboardKeys() {
   document.addEventListener("keydown", (e) => {
     if (e.isComposing || spaceTypes(e.target)) return;
@@ -6092,6 +6126,14 @@ function bindEditClipboardKeys() {
         e.preventDefault();
         pasteAtEditSelection();
       }
+      return;
+    }
+    // 2026-12-21R10：五線譜編輯模式用左右方向鍵移動選取游標（比照 Guitar Pro），不再調整速度
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.ctrlKey && !e.metaKey && state.staffMode !== "loop") {
+      const ae = document.activeElement;
+      if (ae && (/INPUT|TEXTAREA|SELECT/.test(ae.tagName) || ae.isContentEditable)) return;
+      e.preventDefault();
+      moveEditCursor(e.key === "ArrowRight" ? 1 : -1, e.shiftKey);
       return;
     }
     if (e.altKey || !state.editSel) return;

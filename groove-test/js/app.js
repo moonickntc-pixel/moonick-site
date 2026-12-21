@@ -263,9 +263,17 @@ function paintGrid() {
   const perBeat = M.storedTicksPerBeat(g);
   const defaultCells = M.defaultCellsPerBeat(g);
   const group = M.hasBeatDivs(g) ? perBeat : M.groupSize(g.division, g.top, g.bottom);
-  // 2026-12-21R6：下方格子只留歌詞與每一拍的分格設定；鼓點改在五線譜上編輯。
-  const showStick = false;
-  const rows = [];
+  // 2026-12-21R10：下方鼓點格子與各列快速填入選單恢復成原本的完整功能（含手法列）。
+  // 下方仍不放選取、複製貼上、前面／後面插空白、換行按鈕，那些留在五線譜旁。
+  const showStick = g.showStickings;
+  const rows = [
+    ["hh", "Hi-hat", true],
+    ["tom1", "通鼓 1", g.showToms >= 1],
+    ["tom2", "通鼓 2", g.showToms >= 2],
+    ["snare", "Snare", true],
+    ["tom3", "落地通鼓", g.showToms >= 3],
+    ["kick", "Kick", true],
+  ].filter((row) => row[2]);
   let densest = defaultCells;
   if (M.hasBeatDivs(g)) {
     for (let i = 0; i < g.top * g.measures; i++) densest = Math.max(densest, M.cellsPerBeatAt(g, i));
@@ -273,7 +281,7 @@ function paintGrid() {
   $("grid").dataset.density = String(densest);
   $("grid").classList.toggle("has-beat-divs", M.hasBeatDivs(g));
   $("grid").classList.remove("cell-sel-mode");
-  $("grid").classList.add("lyrics-only");
+  $("grid").classList.remove("lyrics-only");
   const mixNote =
     M.hasBeatDivs(g) ? ""
     : defaultCells === 12
@@ -351,7 +359,7 @@ function paintGrid() {
   }
   html += `</div>`;
   // 2026-12-21R6：下方的新增小節「＋」拿掉，新增小節改用五線譜小節旁的「後面插空白」。
-  html += `</div><p class="hint">鼓點請在上方五線譜上編輯：點空白的線或間輸入鼓，點音符選取後可加減時值或按 R 變休止。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12 是整首共用的密格子；左邊「Double shuffle」一鍵填 1、3、4、6 點。</p>`;
+  html += `</div><p class="hint">點下方格子可以快速寫鼓點，也會同步到上方五線譜；五線譜上也可以直接編輯：點空白的線或間輸入鼓，點音符選取後可加減時值或按 R 變休止，左右方向鍵可左右移動選取（Shift 加左右可延伸選取）。點每一拍上方的數字，可以把「這一拍」改成 8 分、16 分、3 連音、6 連音或 8 連音，其他拍維持原來的格子。在 Hi-hat 名字上按左鍵、右鍵或長按，都會打開同一個選單：可選音色並填入 4 分／8 分／16 分（對得到的拍才會填；3／6 連音拍只填得上的位置，填不上就略過）。每一格上方的空格可以打歌詞，也可以按「貼整句歌詞」一次貼上整句、自動對到拍點。混合 12 是整首共用的密格子；左邊「Double shuffle」一鍵填 1、3、4、6 點。</p>`;
   $("grid").innerHTML = html;
   requestAnimationFrame(fitWritingArea);
 }

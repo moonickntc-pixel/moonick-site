@@ -374,8 +374,6 @@ html[data-school] .add-measure { color: var(--accent); background: transparent; 
 html[data-school] .close-measure { color: var(--accent-press); }
 
 @media (max-width: 860px) {
-  /* 2026-12-16h：手機／平板側欄改成上方橫列，側欄寬度歸零，譜面卡片才會撐滿螢幕寬 */
-  html[data-school] { --rail: 0px; }
   html[data-school] #rail,
   html[data-school] #brandbar,
   html[data-school] #top,

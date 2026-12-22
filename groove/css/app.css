@@ -1292,6 +1292,3 @@ html[data-school] .menu .chip-row button.on {
   .measure { padding-top: 34px; }
 }
 @media print { #barNowWrap { display: none !important; } }
-
-/* 預覽修正：MP3 同步面板排在五線譜（#sheetWrap order:1）下方 */
-#mp3Panel { order: 2; }

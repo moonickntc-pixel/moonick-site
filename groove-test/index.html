@@ -22,8 +22,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261223b" />
-    <link rel="stylesheet" href="css/theme.css?v=20261223b" />
+    <link rel="stylesheet" href="css/app.css?v=20261223c" />
+    <link rel="stylesheet" href="css/theme.css?v=20261223c" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -256,6 +256,14 @@ body.note-len-open #toast{bottom:124px}
 .gp-drag-rect{position:absolute;pointer-events:none;border:2px dashed #ea580c;background:rgba(234,88,12,.14);border-radius:6px;box-sizing:border-box;z-index:9}
 .gp-bar-warn{position:absolute;pointer-events:none;border:2.5px solid #dc2626;background:rgba(220,38,38,.07);border-radius:6px;box-sizing:border-box;z-index:5}
 .gp-bar-warn-badge{position:absolute;top:-24px;left:0;z-index:8;padding:2px 8px;border-radius:5px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.gp-drum-cursor{position:absolute;left:-4px;right:-4px;height:12px;transform:translateY(-50%);pointer-events:none;border:2px solid #dc2626;background:rgba(220,38,38,.28);border-radius:999px;box-sizing:border-box;z-index:7;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
+.gp-drum-cursor::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#dc2626;transform:translate(-50%,-50%)}
+.gp-enter-btn{background:#ea580c!important;border-color:#c2410c!important;color:#fff!important;font-weight:900!important}
+.gp-enter-btn:hover{background:#c2410c!important}
+.gp-drum-picker{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;padding:2px 6px;border-radius:8px;background:rgba(234,88,12,.10);border:1px solid rgba(234,88,12,.28)}
+.gp-drum-picker-label{font-size:12px;font-weight:800;color:#9a3412;margin-right:2px}
+.gp-drum-chip{padding:3px 7px;border-radius:6px;border:1px solid rgba(0,0,0,.18);background:#fff;color:#1f2937;font:inherit;font-size:12px;font-weight:700;cursor:pointer;line-height:1.2}
+.gp-drum-chip.on{background:#dc2626;border-color:#b91c1c;color:#fff}
 
     </style>
 </head>
@@ -364,7 +372,9 @@ body.note-len-open #toast{bottom:124px}
         <section id="noteLenBar" class="noprint" aria-label="GP8 拍位編輯列" hidden>
           <span id="noteLenText" role="status"></span>
           <span id="gpBarDiffPill" class="gp-diff-pill" hidden></span>
+          <div class="gp-drum-picker" id="gpDrumPicker" aria-label="目前游標鼓位"></div>
           <div class="gp-edit-controls">
+            <button type="button" class="gp-act-btn gp-enter-btn" id="gpEnterBtn" data-action="gp-enter" title="在目前游標鼓位輸入或切換音符（鍵盤 Enter）">輸入音符 (Enter)</button>
             <button type="button" class="nl-btn" data-action="gp-dur" data-delta="-1" title="縮短時值（鍵盤 -）" aria-label="縮短時值">－</button>
             <span id="noteLenVal"><b id="noteLenCells">16分</b></span>
             <button type="button" class="nl-btn" data-action="gp-dur" data-delta="1" title="延長時值（鍵盤 +）" aria-label="延長時值">＋</button>
@@ -506,9 +516,9 @@ body.note-len-open #toast{bottom:124px}
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261223b"></script>
-    <script src="js/audio.js?v=20261223b"></script>
-    <script src="js/import.js?v=20261223b"></script>
-    <script src="js/app.js?v=20261223b"></script>
+    <script src="js/model.js?v=20261223c"></script>
+    <script src="js/audio.js?v=20261223c"></script>
+    <script src="js/import.js?v=20261223c"></script>
+    <script src="js/app.js?v=20261223c"></script>
   </body>
 </html>

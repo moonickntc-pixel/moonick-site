@@ -1,3 +1,6 @@
+"use strict";
+(() => {
+const SAMPLE_MODULE_URL = "https://moonickmusic.com/groove/js/audio.js";
 // Acoustic one-shot kits. Samples load per kit and stay cached.
 
 const VOICES = [
@@ -53,14 +56,14 @@ const SNARE_FAMILY = new Set([
 const OTHER_MIX = 0.63;
 const MASTER_GAIN = 1.27;
 
-export const KITS = [
+const KITS = [
   { id: "xjiang", label: "小江老師錄音", recordedBuzz: true },
 ];
 
 const KIT_KEY = "drumgrid-kit";
 const EXTRA_VOICES = ["hatHalf", "hatAccent", "hatClose", "vox1", "vox2", "vox3", "vox4", "vox5", "vox6", "vox7", "voxe", "voxand", "voxa"];
 
-export function createKit() {
+function createKit() {
   let ctx = null;
   let master = null;
   let drumGain = null;
@@ -112,10 +115,10 @@ export function createKit() {
 
   function sampleUrl(kit, voice) {
     // 20261208c：老師人聲數拍（1、2、3、4、e、and、a）放在 samples/vox/。
-    if (voice.startsWith("vox")) return new URL(`../samples/vox/${voice}.mp3?v=20261208c`, import.meta.url).href;
+    if (voice.startsWith("vox")) return new URL(`../samples/vox/${voice}.mp3?v=20261208c`, SAMPLE_MODULE_URL).href;
     // 20261208c：小鼓類（含交叉棒、buzz）走加亮樣本，其他鼓件仍用原錄音。
     const folder = kit === "xjiang" && SNARE_FAMILY.has(voice) ? "xjiang-bright" : kit;
-    return new URL(`../samples/${folder}/${voice}.mp3?v=20261208c`, import.meta.url).href;
+    return new URL(`../samples/${folder}/${voice}.mp3?v=20261208c`, SAMPLE_MODULE_URL).href;
   }
 
   async function fetchBuffer(kit, voice) {
@@ -275,12 +278,15 @@ export function createKit() {
 
   let lastRecordedBuzzAt = null;
 
-  // 20261222R15：人聲對拍模式的拍點音色（Web Audio 合成，不用外部音檔）
+
+  // 20261223b：Vocal 模式獨立旋律拍點音色（Web Audio 合成，跟節拍器完全分離）
+  // 預設鋼琴單音（piano），另有合成人聲啊（ah）、清亮鐘琴（bell）、拍手（clap）、靜音（mute）。
   function playVocalBeat(kind, when = 0) {
-    if (!kind || kind === "mute") return;
+    if (kind === "mute") return;
+    const mode = (kind === "ah" || kind === "bell" || kind === "clap" || kind === "piano") ? kind : "piano";
     ensure();
     unmute();
-    const at = Math.max(ctx.currentTime, when);
+    const at = Math.max(ctx.currentTime, when || 0);
     const out = ctx.createGain();
     out.connect(master);
     const track = (node, stopAt) => {
@@ -290,39 +296,7 @@ export function createKit() {
       node.start(at);
       node.stop(stopAt);
     };
-    if (kind === "wood") {
-      // 木魚／響板：短促清脆，兩個共振頻率
-      [[1180, 1, 0.075], [2350, 0.35, 0.04]].forEach(([f, amp, dur]) => {
-        const o = ctx.createOscillator();
-        o.type = "sine";
-        o.frequency.setValueAtTime(f * 1.08, at);
-        o.frequency.exponentialRampToValueAtTime(f, at + 0.012);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.85 * amp * OTHER_MIX * 1.4, at + 0.002);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-        o.connect(g);
-        g.connect(out);
-        track(o, at + dur + 0.02);
-      });
-      // 一點敲擊雜訊讓起音更清楚
-      const n = Math.floor(ctx.sampleRate * 0.012);
-      const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-      const d = buf.getChannelData(0);
-      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const hp = ctx.createBiquadFilter();
-      hp.type = "bandpass";
-      hp.frequency.value = 2600;
-      const g = ctx.createGain();
-      g.gain.value = 0.25;
-      src.connect(hp);
-      hp.connect(g);
-      g.connect(out);
-      track(src, at + 0.02);
-    } else if (kind === "clap") {
-      // 拍手：三段很短的雜訊＋一段稍長的尾巴，經過帶通
+    if (mode === "clap") {
       const len = Math.floor(ctx.sampleRate * 0.22);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -338,35 +312,153 @@ export function createKit() {
       g.gain.setValueAtTime(0.0001, at);
       for (const b of bursts) {
         g.gain.setValueAtTime(0.0001, at + b);
-        g.gain.exponentialRampToValueAtTime(0.9, at + b + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.92, at + b + 0.002);
         g.gain.exponentialRampToValueAtTime(0.08, at + b + 0.009);
       }
-      g.gain.exponentialRampToValueAtTime(0.55, at + 0.034);
+      g.gain.exponentialRampToValueAtTime(0.58, at + 0.034);
       g.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
       src.connect(bp);
       bp.connect(g);
       g.connect(out);
       track(src, at + 0.22);
-    } else {
-      // 鋼琴單音：柔和的 A4，幾個諧音，自然衰減
+    } else if (mode === "ah") {
+      // 合成人聲（啊）：鋸齒波＋三角波經三組母音「啊」共振峰帶通濾波（F1=730 / F2=1090 / F3=2440 Hz）
       const f0 = 440;
-      const dur = 0.7;
-      [[1, 1], [2, 0.35], [3, 0.12], [4, 0.05]].forEach(([h, amp]) => {
+      const dur = 0.38;
+      const srcMix = ctx.createGain();
+      srcMix.gain.setValueAtTime(0.0001, at);
+      srcMix.gain.exponentialRampToValueAtTime(0.95, at + 0.018);
+      srcMix.gain.setValueAtTime(0.85, at + 0.14);
+      srcMix.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      const o1 = ctx.createOscillator();
+      o1.type = "sawtooth";
+      o1.frequency.setValueAtTime(f0, at);
+      const g1 = ctx.createGain();
+      g1.gain.value = 0.55;
+      o1.connect(g1);
+      g1.connect(srcMix);
+      const o2 = ctx.createOscillator();
+      o2.type = "triangle";
+      o2.frequency.setValueAtTime(f0 * 2, at);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.18;
+      o2.connect(g2);
+      g2.connect(srcMix);
+      [[730, 5.0, 1.0], [1090, 7.0, 0.75], [2440, 9.0, 0.3]].forEach(([freq, q, lvl]) => {
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(freq, at);
+        bp.Q.setValueAtTime(q, at);
+        const fg = ctx.createGain();
+        fg.gain.value = lvl * 1.6;
+        srcMix.connect(bp);
+        bp.connect(fg);
+        fg.connect(out);
+      });
+      track(o1, at + dur + 0.04);
+      track(o2, at + dur + 0.04);
+    } else if (mode === "bell") {
+      // 清亮鐘琴（C6 = 1046.5 Hz）：清脆明亮、自然長尾音
+      const f0 = 1046.5;
+      const dur = 0.58;
+      [[1, 0.55, "sine", 1.0], [2, 0.28, "sine", 0.72], [3.01, 0.14, "sine", 0.45], [4.18, 0.08, "sine", 0.28]].forEach(([mult, amp, type, decayMul]) => {
         const o = ctx.createOscillator();
-        o.type = "sine";
-        o.frequency.value = f0 * h;
+        o.type = type;
+        o.frequency.setValueAtTime(f0 * mult, at);
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.5 * amp, at + 0.006);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + dur / Math.sqrt(h));
+        g.gain.exponentialRampToValueAtTime(amp, at + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur * decayMul);
         o.connect(g);
         g.connect(out);
-        track(o, at + dur + 0.05);
+        track(o, at + dur * decayMul + 0.04);
+      });
+    } else {
+      // 鋼琴單音（預設，C5 = 523.25 Hz）：清亮有明顯音高與自然延音，與短促節拍器完全區隔
+      const f0 = 523.25;
+      const dur = 0.68;
+      [
+        [1, 0.62, "triangle", 1.0],
+        [2, 0.34, "sine", 0.76],
+        [3, 0.16, "sine", 0.55],
+        [4, 0.09, "sine", 0.38],
+        [5, 0.04, "sine", 0.25],
+      ].forEach(([h, amp, type, decayMul]) => {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.setValueAtTime(f0 * h, at);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(amp, at + 0.004);
+        g.gain.exponentialRampToValueAtTime(amp * 0.45, at + 0.09);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur * decayMul);
+        o.connect(g);
+        g.connect(out);
+        track(o, at + dur * decayMul + 0.04);
       });
     }
   }
 
+  // 人聲模式拍點音色：鋼琴／木魚用合成聲（不用另外載樣本），第一拍音高一點分強弱。
+  function playSynth(inst, vel, when) {
+    const context = ensure();
+    const at = Math.max(context.currentTime, when || context.currentTime);
+    const accent = inst.endsWith("Accent");
+    const amount = Math.max(0.15, Math.min(1, vel / 127));
+    const gain = context.createGain();
+    gain.connect(master);
+    const oscs = [];
+    if (inst.startsWith("piano")) {
+      const base = accent ? 880 : 659.25;
+      const peak = 0.5 * amount;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(peak, at + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.45);
+      [[1, 1, "triangle"], [2, 0.45, "sine"], [3, 0.18, "sine"], [4, 0.07, "sine"]].forEach(([mult, level, type]) => {
+        const osc = context.createOscillator();
+        osc.type = type;
+        osc.frequency.setValueAtTime(base * mult, at);
+        const og = context.createGain();
+        og.gain.value = level;
+        osc.connect(og);
+        og.connect(gain);
+        oscs.push(osc);
+      });
+    } else {
+      // 木魚：短促的木頭敲擊，音高快速下滑。
+      const base = accent ? 1244 : 932;
+      const peak = 0.65 * amount;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(peak, at + 0.002);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+      [[1, 1], [2.76, 0.35]].forEach(([mult, level]) => {
+        const osc = context.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(base * mult, at);
+        osc.frequency.exponentialRampToValueAtTime(base * mult * 0.82, at + 0.07);
+        const og = context.createGain();
+        og.gain.value = level;
+        osc.connect(og);
+        og.connect(gain);
+        oscs.push(osc);
+      });
+    }
+    const dur = inst.startsWith("piano") ? 0.5 : 0.12;
+    for (const osc of oscs) {
+      osc.start(at);
+      osc.stop(at + dur);
+      osc.startAt = at;
+      active.add(osc);
+      osc.onended = () => active.delete(osc);
+    }
+  }
+
   function play(inst, vel = 100, when = 0, metronome = false) {
+    if (typeof inst === "string" && (inst.startsWith("piano") || inst.startsWith("wood"))) {
+      unmute();
+      playSynth(inst, vel, when);
+      return;
+    }
     const map = buffers[current];
     if (!map) return;
     unmute();
@@ -434,7 +526,6 @@ export function createKit() {
   return {
     ensure,
     play,
-    playVocalBeat,
     setSound(next) {
       Object.assign(sound, next || {});
       if (wetGain) wetGain.gain.value = sound.enabled ? sound.reverb * 0.5 : 0;
@@ -460,7 +551,7 @@ export function createKit() {
   };
 }
 
-export function rememberedKit() {
+function rememberedKit() {
   try {
     const saved = localStorage.getItem(KIT_KEY);
     if (KITS.some((item) => item.id === saved)) return saved;
@@ -470,13 +561,7 @@ export function rememberedKit() {
   return "xjiang";
 }
 
-// 20261222R15：人聲對拍模式目前的拍點音色（由 app.js 設定）
-let vocalSoundGetter = () => "wood";
-export function setVocalSoundGetter(fn) {
-  if (typeof fn === "function") vocalSoundGetter = fn;
-}
-
-export function createTransport(kit) {
+function createTransport(kit) {
   let timer = null;
   let playing = false;
   let loop = true;
@@ -485,10 +570,16 @@ export function createTransport(kit) {
   let loopDur = 0;
   let countIn = 0;
   let slotTimes = [];
+  // 下一圈會提前約 0.3 秒排進去；排進去到真正響起之間，正在響的還是上一圈。
+  // 記住上一圈起點／長度／高亮時間，frame 才報得出現在真正響到哪，
+  // 框選循環的 MP3 對拍和格子高亮才不會提前跳。
+  let prevLoop = null;
   let retimeNow = null;
 
   function stop(cut = true) {
     playing = false;
+    prevLoop = null;
+    loopDur = 0;
     retimeNow = null;
     if (timer) clearInterval(timer);
     timer = null;
@@ -496,11 +587,12 @@ export function createTransport(kit) {
     frame({ playing: false, slot: -1 });
   }
 
-  async function start(buildLoop) {
-    await kit.load(kit.current);
+  async function start(buildLoop, { skipLoad = false } = {}) {
+    if (!skipLoad) await kit.load(kit.current);
     const ctx = kit.ensure();
     if (timer) clearInterval(timer);
     playing = true;
+    prevLoop = null;
     let scheduledUntil = ctx.currentTime + 0.05;
     let first = true;
     const speedStarted = ctx.currentTime;
@@ -519,36 +611,40 @@ export function createTransport(kit) {
         first,
         elapsed: Math.max(now, scheduledUntil) - speedStarted,
       });
+      if (!first || loopDur) {
+        prevLoop = { start: loopStart, dur: loopDur, countIn, slotTimes };
+      }
       first = false;
       loopStart = scheduledUntil;
       loopDur = plan.duration;
       countIn = plan.countIn || 0;
       slotTimes = plan.slotTimes || [];
       for (const hit of plan.hits) {
-        if (hit.vocal) { if (vocalSoundGetter() !== "mute") kit.playVocalBeat(vocalSoundGetter(), scheduledUntil + hit.time); continue; }
-        kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
+        if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, scheduledUntil + hit.time);
+        else kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
       }
       scheduledUntil += Math.max(0.05, plan.duration);
     };
 
-    retimeNow = ({ restart = false } = {}) => {
+    retimeNow = () => {
       if (!playing || !loopDur) return;
       const now = ctx.currentTime;
       const cut = now + 0.03;
       const pos = now - loopStart;
       // Where we are in the loop, as a share of it. Everything in a plan scales
       // with the tempo, so the same share is the same spot in the music.
-      const share = restart ? 0 : pos > 0 ? Math.min(0.999999, pos / loopDur) : 0;
+      const share = pos > 0 ? Math.min(0.999999, pos / loopDur) : 0;
       const plan = buildLoop({
         first: false,
         retime: true,
-        countIn: restart ? false : countIn > 0,
+        countIn: countIn > 0,
         elapsed: Math.max(0, now - speedStarted),
       });
       // If the next loop is already queued, the old loop's last few notes
       // stay as they are and the new tempo starts with the queued loop.
-      const start = restart ? cut : pos > 0 ? now - share * plan.duration : loopStart;
-      kit.cancelFrom(Math.max(cut, restart ? cut : pos > 0 ? cut : loopStart));
+      const start = pos > 0 ? now - share * plan.duration : loopStart;
+      kit.cancelFrom(Math.max(cut, pos > 0 ? cut : loopStart));
+      prevLoop = null;
       loopStart = start;
       loopDur = plan.duration;
       countIn = plan.countIn || 0;
@@ -556,7 +652,7 @@ export function createTransport(kit) {
       for (const hit of plan.hits) {
         const at = start + hit.time;
         if (at >= cut && at >= start) {
-          if (hit.vocal) { if (vocalSoundGetter() !== "mute") kit.playVocalBeat(vocalSoundGetter(), at); }
+          if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, at);
           else kit.play(hit.inst, hit.vel, at, hit.metronome);
         }
       }
@@ -567,17 +663,18 @@ export function createTransport(kit) {
     timer = setInterval(() => {
       if (!playing) return;
       const now = kit.context.currentTime;
-      const local = now - loopStart;
+      const sounding = prevLoop && now < loopStart ? prevLoop : { start: loopStart, dur: loopDur, countIn, slotTimes };
+      const local = now - sounding.start;
       let slot = -1;
-      if (local >= countIn) {
-        for (let i = slotTimes.length - 1; i >= 0; i--) {
-          if (local >= slotTimes[i] - 0.02) {
+      if (local >= sounding.countIn) {
+        for (let i = sounding.slotTimes.length - 1; i >= 0; i--) {
+          if (local >= sounding.slotTimes[i] - 0.02) {
             slot = i;
             break;
           }
         }
       }
-      frame({ playing: true, slot, local, countIn });
+      frame({ playing: true, slot, local, countIn: sounding.countIn, loopDur: sounding.dur });
       pump();
     }, 40);
   }
@@ -586,15 +683,15 @@ export function createTransport(kit) {
     start,
     stop,
     // Apply a new tempo (or swing) right away instead of at the next loop.
-    retime(opts) {
-      if (playing && retimeNow) retimeNow(opts);
+    retime() {
+      if (playing && retimeNow) retimeNow();
     },
-    toggle(buildLoop) {
+    toggle(buildLoop, opts) {
       if (playing) {
         stop();
         return Promise.resolve();
       }
-      return start(buildLoop);
+      return start(buildLoop, opts);
     },
     get playing() {
       return playing;
@@ -610,3 +707,9 @@ export function createTransport(kit) {
     },
   };
 }
+
+window.createKit = createKit;
+window.createTransport = createTransport;
+window.rememberedKit = rememberedKit;
+window.KITS = KITS;
+})();

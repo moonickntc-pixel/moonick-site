@@ -61,59 +61,26 @@ const KITS = [
 ];
 
 const KIT_KEY = "drumgrid-kit";
-const DRUM_VOL_KEY = "drumgrid-drum-vol";
 const EXTRA_VOICES = ["hatHalf", "hatAccent", "hatClose", "vox1", "vox2", "vox3", "vox4", "vox5", "vox6", "vox7", "voxe", "voxand", "voxa"];
 
 function createKit() {
   let ctx = null;
   let master = null;
+  let drumGain = null;
   let wetGain = null;
+  let convolver = null;
+  const sound = { enabled: false, reverb: 0.35, humanize: 0.5, drumVolume: 1 };
   let current = rememberedKit();
   const buffers = {};
   const pending = {};
   let statusFn = () => {};
-
-  // ---- 空間感＋真人化（2026-12-13 測試版）----
-  // fx.enabled=false 就是原版（乾聲、零微差），true 是空間＋真人化。
-  // reverb/humanize 都是 0..1：reverb 控制殘響濕聲比例；humanize 控制微差幅度
-  // （1 = 音量 ±1.5 dB、時間 ±4 ms，滑桿往左等比例縮小）。
-  const fx = { enabled: true, reverb: 0.3, humanize: 1 };
-  let mp3SyncActive = false;
-  // 鼓聲音量（0..1，與 MP3 音樂音量分開調，存在本機，下次打開沿用）。
-  let drumVolume = rememberedDrumVolume();
-  const effectiveMaster = () => MASTER_GAIN * drumVolume;
-
-  // 教室空間殘響：合成 impulse（雙聲道噪聲指數衰減，約 1.7 秒），不用外部檔案。
-  function makeRoomImpulse(context) {
-    const rate = context.sampleRate;
-    const len = Math.floor(rate * 1.7);
-    const buf = context.createBuffer(2, len, rate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = buf.getChannelData(ch);
-      let smooth = 0;
-      for (let i = 0; i < len; i++) {
-        const t = i / len;
-        const env = Math.pow(1 - t, 2.6);
-        // 一階平滑讓高頻先消退，聽起來像房間而不是金屬罐。
-        smooth = smooth * 0.62 + (Math.random() * 2 - 1) * 0.38;
-        data[i] = smooth * env;
-      }
-    }
-    return buf;
-  }
-
-  function applyFx() {
-    if (!ctx || !wetGain) return;
-    const target = fx.enabled ? fx.reverb * 0.9 : 0;
-    wetGain.gain.setTargetAtTime(target, ctx.currentTime, 0.05);
-  }
 
   function ensure() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = effectiveMaster();
+      master.gain.value = MASTER_GAIN;
       // 不再做整體壓縮（原本 2.4:1）。只留一個防爆音的保護：平常不動作，
       // 只有很多聲音同時疊到快破音（-1 dB 以上）時才擋一下。
       const guard = ctx.createDynamicsCompressor();
@@ -122,24 +89,25 @@ function createKit() {
       guard.ratio.value = 20;
       guard.attack.value = 0.001;
       guard.release.value = 0.08;
-      // 乾聲直達；濕聲走 convolver（教室殘響）再匯回 guard 前。
-      const dry = ctx.createGain();
-      dry.gain.value = 1;
-      master.connect(dry);
-      dry.connect(guard);
-      const convolver = ctx.createConvolver();
-      convolver.buffer = makeRoomImpulse(ctx);
-      const wetDarken = ctx.createBiquadFilter();
-      wetDarken.type = "lowpass";
-      wetDarken.frequency.value = 6200;
+      drumGain = ctx.createGain();
+      drumGain.gain.value = sound.drumVolume;
+      master.connect(drumGain);
+      drumGain.connect(guard);
+      // 空間感：1.7 秒左右的房間殘響（產生的脈衝響應，不用外部檔案）
+      convolver = ctx.createConvolver();
+      const len = Math.floor(ctx.sampleRate * 1.7);
+      const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+      convolver.buffer = ir;
       wetGain = ctx.createGain();
       wetGain.gain.value = 0;
       master.connect(convolver);
-      convolver.connect(wetDarken);
-      wetDarken.connect(wetGain);
+      convolver.connect(wetGain);
       wetGain.connect(guard);
       guard.connect(ctx.destination);
-      applyFx();
     }
     if (ctx.state === "suspended") ctx.resume();
     return ctx;
@@ -266,7 +234,7 @@ function createKit() {
     if (!ctx || !master) return;
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
-    master.gain.setValueAtTime(effectiveMaster(), now);
+    master.gain.setValueAtTime(MASTER_GAIN, now);
   }
 
   function silence() {
@@ -289,7 +257,7 @@ function createKit() {
     }
     active.clear();
     openHats.clear();
-    if (master) master.gain.setValueAtTime(effectiveMaster(), now + 0.03);
+    if (master) master.gain.setValueAtTime(MASTER_GAIN, now + 0.03);
   }
 
   // v10（20261208c）：人聲數拍的「提前量」（毫秒）。
@@ -310,26 +278,76 @@ function createKit() {
 
   let lastRecordedBuzzAt = null;
 
+  // 人聲模式拍點音色：鋼琴／木魚用合成聲（不用另外載樣本），第一拍音高一點分強弱。
+  function playSynth(inst, vel, when) {
+    const context = ensure();
+    const at = Math.max(context.currentTime, when || context.currentTime);
+    const accent = inst.endsWith("Accent");
+    const amount = Math.max(0.15, Math.min(1, vel / 127));
+    const gain = context.createGain();
+    gain.connect(master);
+    const oscs = [];
+    if (inst.startsWith("piano")) {
+      const base = accent ? 880 : 659.25;
+      const peak = 0.5 * amount;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(peak, at + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.45);
+      [[1, 1, "triangle"], [2, 0.45, "sine"], [3, 0.18, "sine"], [4, 0.07, "sine"]].forEach(([mult, level, type]) => {
+        const osc = context.createOscillator();
+        osc.type = type;
+        osc.frequency.setValueAtTime(base * mult, at);
+        const og = context.createGain();
+        og.gain.value = level;
+        osc.connect(og);
+        og.connect(gain);
+        oscs.push(osc);
+      });
+    } else {
+      // 木魚：短促的木頭敲擊，音高快速下滑。
+      const base = accent ? 1244 : 932;
+      const peak = 0.65 * amount;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(peak, at + 0.002);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+      [[1, 1], [2.76, 0.35]].forEach(([mult, level]) => {
+        const osc = context.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(base * mult, at);
+        osc.frequency.exponentialRampToValueAtTime(base * mult * 0.82, at + 0.07);
+        const og = context.createGain();
+        og.gain.value = level;
+        osc.connect(og);
+        og.connect(gain);
+        oscs.push(osc);
+      });
+    }
+    const dur = inst.startsWith("piano") ? 0.5 : 0.12;
+    for (const osc of oscs) {
+      osc.start(at);
+      osc.stop(at + dur);
+      osc.startAt = at;
+      active.add(osc);
+      osc.onended = () => active.delete(osc);
+    }
+  }
+
   function play(inst, vel = 100, when = 0, metronome = false) {
+    if (typeof inst === "string" && (inst.startsWith("piano") || inst.startsWith("wood"))) {
+      unmute();
+      playSynth(inst, vel, when);
+      return;
+    }
     const map = buffers[current];
     if (!map) return;
     unmute();
     let lead = 0;
     if (metronome && typeof inst === "string" && inst.startsWith("vox")) lead = (VOX_LEAD_MS[inst] || 0) / 1000;
-    // 真人化微差：只套在鼓聲上，節拍器／人聲數拍維持精準。
-    // 音量 ±1.5 dB、時間 ±4 ms（× fx.humanize 比例）；跟原曲 MP3 同步播放時
-    // 時間微差縮到 1/5，避免鼓跟原曲對不齊。譜面高亮走 transport 的 slotTimes，
-    // 不受這裡的微差影響。
-    let humanGain = 1;
-    let humanShift = 0;
-    if (fx.enabled && fx.humanize > 0 && !metronome) {
-      const db = (Math.random() * 2 - 1) * 1.5 * fx.humanize;
-      humanGain = Math.pow(10, db / 20);
-      const timeScale = mp3SyncActive ? 0.2 : 1;
-      humanShift = (Math.random() * 2 - 1) * 0.004 * fx.humanize * timeScale;
-    }
     // 提前發聲；若提早後早於現在，就在可行的最早時間播。
-    const at = Math.max(ensure().currentTime, when - lead + humanShift);
+    let at = Math.max(ensure().currentTime, when - lead);
+    if (sound.enabled && !metronome && sound.humanize > 0) {
+      at = Math.max(ensure().currentTime, at + (Math.random() * 2 - 1) * 0.004 * sound.humanize);
+    }
     const meta = KITS.find((item) => item.id === current) || {};
     if (inst === "buzzBounce" && meta.recordedBuzz && map.buzz) {
       // The model still emits the 7-bounce ghost pattern; play the recorded
@@ -347,10 +365,12 @@ function createKit() {
     const gain = ctx.createGain();
     // 鼓的每一下固定音量；只有節拍器的強弱拍還用不同音量。
     const amount = Math.max(0.05, Math.min(1, vel / 127));
-    const peak = (metronome
+    const peak = metronome
       ? (inst === "clickSoft" ? 0.45 * amount : 0.42 + 0.58 * amount) * OTHER_MIX
-      : SNARE_FAMILY.has(voice) ? 1 : OTHER_MIX) * humanGain;
-    gain.gain.setValueAtTime(peak, at);
+      : SNARE_FAMILY.has(voice) ? 1 : OTHER_MIX;
+    const humanGain = sound.enabled && !metronome && sound.humanize > 0
+      ? Math.pow(10, ((Math.random() * 2 - 1) * 1.5 * sound.humanize) / 20) : 1;
+    gain.gain.setValueAtTime(peak * humanGain, at);
     src.connect(gain);
     gain.connect(master);
     src.start(at);
@@ -385,36 +405,16 @@ function createKit() {
   return {
     ensure,
     play,
+    setSound(next) {
+      Object.assign(sound, next || {});
+      if (wetGain) wetGain.gain.value = sound.enabled ? sound.reverb * 0.5 : 0;
+      if (drumGain) drumGain.gain.value = sound.drumVolume;
+    },
+    get sound() { return { ...sound }; },
     silence,
     cancelFrom,
     load,
     select,
-    setFx(partial) {
-      if (!partial) return;
-      if (typeof partial.enabled === "boolean") fx.enabled = partial.enabled;
-      if (Number.isFinite(partial.reverb)) fx.reverb = Math.max(0, Math.min(1, partial.reverb));
-      if (Number.isFinite(partial.humanize)) fx.humanize = Math.max(0, Math.min(1, partial.humanize));
-      applyFx();
-    },
-    getFx() {
-      return { ...fx };
-    },
-    setMp3Sync(value) {
-      mp3SyncActive = Boolean(value);
-    },
-    setDrumVolume(value) {
-      if (!Number.isFinite(value)) return;
-      drumVolume = Math.max(0, Math.min(1, value));
-      try {
-        localStorage.setItem(DRUM_VOL_KEY, String(drumVolume));
-      } catch {
-        /* private mode */
-      }
-      if (ctx && master) master.gain.setTargetAtTime(effectiveMaster(), ctx.currentTime, 0.03);
-    },
-    getDrumVolume() {
-      return drumVolume;
-    },
     onStatus(fn) {
       statusFn = fn;
     },
@@ -428,17 +428,6 @@ function createKit() {
       return ctx;
     },
   };
-}
-
-function rememberedDrumVolume() {
-  try {
-    const raw = localStorage.getItem(DRUM_VOL_KEY);
-    const saved = raw == null ? NaN : Number(raw);
-    if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved;
-  } catch {
-    /* ignore */
-  }
-  return 1;
 }
 
 function rememberedKit() {
@@ -460,29 +449,29 @@ function createTransport(kit) {
   let loopDur = 0;
   let countIn = 0;
   let slotTimes = [];
-  let retimeNow = null;
   // 下一圈會提前約 0.3 秒排進去；排進去到真正響起之間，正在響的還是上一圈。
-  // 記住上一圈的起點／長度／高亮時間，frame 才能報出「現在真正響到哪」，
+  // 記住上一圈起點／長度／高亮時間，frame 才報得出現在真正響到哪，
   // 框選循環的 MP3 對拍和格子高亮才不會提前跳。
   let prevLoop = null;
+  let retimeNow = null;
 
   function stop(cut = true) {
     playing = false;
-    retimeNow = null;
     prevLoop = null;
+    loopDur = 0;
+    retimeNow = null;
     if (timer) clearInterval(timer);
     timer = null;
     if (cut && kit.silence) kit.silence();
     frame({ playing: false, slot: -1 });
   }
 
-  async function start(buildLoop) {
-    await kit.load(kit.current);
+  async function start(buildLoop, { skipLoad = false } = {}) {
+    if (!skipLoad) await kit.load(kit.current);
     const ctx = kit.ensure();
     if (timer) clearInterval(timer);
     playing = true;
     prevLoop = null;
-    loopDur = 0;
     let scheduledUntil = ctx.currentTime + 0.05;
     let first = true;
     const speedStarted = ctx.currentTime;
@@ -547,7 +536,6 @@ function createTransport(kit) {
     timer = setInterval(() => {
       if (!playing) return;
       const now = kit.context.currentTime;
-      // 下一圈已排好但還沒響到時，正在響的是上一圈，位置和高亮都看上一圈。
       const sounding = prevLoop && now < loopStart ? prevLoop : { start: loopStart, dur: loopDur, countIn, slotTimes };
       const local = now - sounding.start;
       let slot = -1;
@@ -571,12 +559,12 @@ function createTransport(kit) {
     retime() {
       if (playing && retimeNow) retimeNow();
     },
-    toggle(buildLoop) {
+    toggle(buildLoop, opts) {
       if (playing) {
         stop();
         return Promise.resolve();
       }
-      return start(buildLoop);
+      return start(buildLoop, opts);
     },
     get playing() {
       return playing;

@@ -94,30 +94,19 @@ window.DrumImport = (() => {
     let top = 4, bottom = 4, tempo = null, divisions = 96;
     let sigSeen = false, tempoSeen = false;
     const measures = [];
-    const sticksByMeasure = [];
 
     const measureEls = [...best.part.children].filter((el) => el.tagName === "measure");
     measureEls.forEach((mel, mi) => {
       let cursor = 0; // 單位：divisions
       let lastOnset = 0;
       const notes = [];
-      const sticks = []; // 2026-12-18M 第20條：手法 R／L（{beat, tick, stick}）
-      const dirPos = (d) => {
-        // direction 的位置：目前游標，若有 <offset> 再加上（單位同 divisions）
-        const off = childInt(d, "offset", 0);
-        return cursor + (off || 0);
-      };
       const beatDurQ = () => 4 / bottom; // 一拍 = 幾分音符（以四分音符為 1）
-      const posOf = (onsetDiv) => {
-        const posQ = onsetDiv / divisions;
+      const pushNote = (gm, onsetDiv) => {
+        if (gm == null) return;
+        const posQ = onsetDiv / divisions; // 小節內位置（四分音符數）
         let beat = Math.floor(posQ / beatDurQ() + 1e-6);
         let tick = Math.round((posQ / beatDurQ() - beat) * TICKS);
         if (tick >= TICKS) { tick -= TICKS; beat += 1; }
-        return { beat, tick };
-      };
-      const pushNote = (gm, onsetDiv) => {
-        if (gm == null) return;
-        const { beat, tick } = posOf(onsetDiv);
         if (beat >= top) { warnings.push(`第 ${mi + 1} 小節有音符超出小節，已略過`); return; }
         notes.push({ beat, tick, gm });
       };
@@ -140,15 +129,6 @@ window.DrumImport = (() => {
           if (metro && !tempoSeen) {
             const per = childInt(metro, "per-minute", null);
             if (per) { tempo = Math.round(per); tempoSeen = true; }
-          }
-          // 2026-12-18M 第20條：Guitar Pro 把手法寫成 <direction><direction-type><words>R</words>，
-          // 放在它所屬音符的位置。全形「Ｒ」「Ｌ」也當成 R／L。只認單獨的 R、L、R/L，其他文字不處理。
-          for (const w of el.getElementsByTagName("words")) {
-            const st = stickingWord(w.textContent);
-            if (!st) continue;
-            const { beat, tick } = posOf(dirPos(el));
-            if (beat >= top) continue;
-            sticks.push({ beat, tick, stick: st });
           }
         } else if (el.tagName === "note") {
           const isChord = !!el.getElementsByTagName("chord").length;
@@ -204,21 +184,10 @@ window.DrumImport = (() => {
         }
       }
       measures.push(notes);
-      sticksByMeasure.push(sticks);
     });
 
     if (!measures.length) throw new Error("MusicXML 裡沒有小節");
-    return { format: "MusicXML", title, tempo, top, bottom, measures, sticks: sticksByMeasure, warnings };
-  }
-
-  // 2026-12-18M 第20條：判斷 direction 文字是不是手法
-  function stickingWord(text) {
-    let t = String(text || "");
-    try { t = t.normalize("NFKC"); } catch (e) { /* 舊瀏覽器 */ }
-    t = t.replace(/[\s.]/g, "").toUpperCase().replace(/／/g, "/");
-    if (t === "R" || t === "L") return t;
-    if (t === "R/L" || t === "RL") return "RL";
-    return null;
+    return { format: "MusicXML", title, tempo, top, bottom, measures, warnings };
   }
 
   function gmFromName(name) {
@@ -414,20 +383,6 @@ window.DrumImport = (() => {
       if (inst === "tom2") showToms = Math.max(showToms, 2);
       if (inst === "tom3") showToms = Math.max(showToms, 3);
     };
-    // 2026-12-18M 第20條：把手法放到和音符相同的格子；同一格（和弦）只標一次。
-    const sticksIn = [];
-    if (Array.isArray(song.sticks)) {
-      for (let m = 0; m < n; m++) {
-        for (const st of song.sticks[from - 1 + m] || []) sticksIn.push({ m, ...st });
-      }
-    }
-    const allSticks = Array.isArray(song.sticks) ? song.sticks.reduce((a, x) => a + (x ? x.length : 0), 0) : 0;
-    let stickPlaced = 0;
-    const putStick = (g, idx, st) => {
-      if (!g.sticking || idx < 0 || idx >= g.sticking.length) return;
-      if (!g.sticking[idx]) stickPlaced++;
-      g.sticking[idx] = st.stick;
-    };
     const placeAt = (g, idx, nt) => {
       noteToms(nt.inst);
       if (nt.inst === "foot") {
@@ -453,14 +408,6 @@ window.DrumImport = (() => {
       const npm = M.notesPerMeasure(uniformDiv, top, bottom);
       const cpb = uniformDiv / bottom;
       for (const nt of placed) placeAt(g, nt.m * npm + nt.beat * cpb + nt.tick / uniformStep, nt);
-      for (const st of sticksIn) {
-        const cellF = st.tick / uniformStep;
-        let cell = Math.round(cellF);
-        let beat = st.beat;
-        if (cell * uniformStep >= (TICKS)) { cell = 0; beat += 1; }
-        if (beat >= top) continue;
-        putStick(g, st.m * npm + beat * cpb + cell, st);
-      }
     } else {
       // 混合節奏（例如某拍三連音、某拍 32 分）：用每拍自訂格子，對不齊的音吸附到最近格並提醒。
       g = M.emptyGroove({ top, bottom, division: 4 * bottom, measures: n, tempo: song.tempo || undefined, title: song.title || "" });
@@ -489,16 +436,9 @@ window.DrumImport = (() => {
         placeAt(g, M.tickIndex(g, nt.m, nt.beat, cell), nt);
       }
       if (snapped) warnings.push(`有 ${snapped} 個音的位置對不上格子，已移到最近的格子，請檢查`);
-      for (const st of sticksIn) {
-        const cells = cellsOf.get(st.m * top + st.beat) || M.defaultCellsPerBeat(g);
-        let cell = Math.round(st.tick / (TICKS / cells));
-        if (cell >= cells) cell = cells - 1;
-        putStick(g, M.tickIndex(g, st.m, st.beat, cell), st);
-      }
     }
-    if (stickPlaced) g.showStickings = true;
     g.showToms = showToms;
-    return { groove: g, warnings, from, to, total, noteCount: placed.length, stickCount: stickPlaced };
+    return { groove: g, warnings, from, to, total, noteCount: placed.length };
   }
 
   // ---------- 內建範例（自測用：基本節奏、整拍休止、三連音、16 分填充＋Crash） ----------

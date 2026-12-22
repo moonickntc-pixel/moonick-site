@@ -1,12 +1,14 @@
+"use strict";
+window.M = (() => {
 // Drumgrid groove model: time, note grids, ABC, MIDI, URL, permutations.
 // No DOM. Safe to import from Node tests and the browser app.
 
-export const MAX_MEASURES = 32;
-export const DEFAULT_TEMPO = 80;
-export const MIN_TEMPO = 20;
-export const MAX_TEMPO = 400;
+const MAX_MEASURES = 32;
+const DEFAULT_TEMPO = 80;
+const MIN_TEMPO = 20;
+const MAX_TEMPO = 400;
 
-export const DIVISIONS = [
+const DIVISIONS = [
   { id: 8, num: "1", den: "8", name: "NOTES" },
   { id: 16, num: "1", den: "16", name: "NOTES" },
   { id: 32, num: "1", den: "32", name: "NOTES" },
@@ -15,9 +17,9 @@ export const DIVISIONS = [
   { id: 48, mix: 12, name: "MIX 12" },
 ];
 /** 2026-12-04：混合 24 從左側按鈕拿掉（每拍各自設 3／6／8 連音已能取代）；舊連結 Div=96 仍可開。 */
-export const LEGACY_DIVISIONS = [{ id: 96, mix: 24, name: "MIX 24" }];
+const LEGACY_DIVISIONS = [{ id: 96, mix: 24, name: "MIX 24" }];
 
-export const HH_ARTICULATIONS = [
+const HH_ARTICULATIONS = [
   ["off", "Off"],
   ["normal", "Hi-hat normal"],
   ["half", "半開"],
@@ -43,7 +45,7 @@ export const HH_ARTICULATIONS = [
   ["click_accent", "Click - accent"],
 ];
 
-export const SNARE_ARTICULATIONS = [
+const SNARE_ARTICULATIONS = [
   ["off", "Off"],
   ["normal", "Snare Normal"],
   ["accent", "Snare Accent"],
@@ -55,19 +57,19 @@ export const SNARE_ARTICULATIONS = [
   // 2026-12-04：Drag 從選單拿掉（舊連結裡的 Drag 仍照常顯示與播放）。
 ];
 
-export const KICK_ARTICULATIONS = [
+const KICK_ARTICULATIONS = [
   ["off", "Off"],
   ["normal", "Kick Normal"],
   ["splash", "Hi-hat foot"],
   ["both", "Kick & Hi-hat foot"],
 ];
 
-export const TOM_ARTICULATIONS = [
+const TOM_ARTICULATIONS = [
   ["off", "Off"],
   ["normal", "Tom Normal"],
 ];
 
-export const STICK_ARTICULATIONS = [
+const STICK_ARTICULATIONS = [
   ["off", "Off"],
   ["R", "Right"],
   ["L", "Left"],
@@ -76,24 +78,24 @@ export const STICK_ARTICULATIONS = [
 ];
 
 /** Sticking fill patterns for the Stickings measure menu. Applied when the pattern tiles the measure evenly. */
-export const STICK_FILL_PATTERNS = [
+const STICK_FILL_PATTERNS = [
   ["paradiddle", "paradiddle RLRR LRLL", ["R", "L", "R", "R", "L", "R", "L", "L"]],
   ["double_paradiddle", "double paradiddle RLRLRR LRLRLL", ["R", "L", "R", "L", "R", "R", "L", "R", "L", "R", "L", "L"]],
   ["paradiddle_diddle", "paradiddle-diddle RLRRLL", ["R", "L", "R", "R", "L", "L"]],
 ];
 
-export function stickPatternFits(g, pattern) {
+function stickPatternFits(g, pattern) {
   if (!pattern || !pattern.length) return false;
   const visible = visibleCellsInMeasure(g, 0);
   return visible > 0 && visible % pattern.length === 0;
 }
 
 /** Paradiddle (and similar) items that tile the current grid. */
-export function stickingFillOptions(g) {
+function stickingFillOptions(g) {
   return STICK_FILL_PATTERNS.filter(([, , pattern]) => stickPatternFits(g, pattern)).map(([id, label]) => [id, label]);
 }
 
-export const PERM_SECTIONS = [
+const PERM_SECTIONS = [
   { id: 0, group: "Ostinato", label: "Ostinato" },
   { id: 1, group: "Singles", label: 'Single on "1"' },
   { id: 2, group: "Singles", label: 'Single on "e"' },
@@ -112,17 +114,17 @@ export const PERM_SECTIONS = [
   { id: 15, group: "Quads", label: "Quads" },
 ];
 
-const INSTRUMENTS = ["hh", "snare", "kick", "tom1", "tom2", "tom3", "sticking", "lyrics", "vocalBeats"]; // 20261222R15：vocalBeats＝人聲對拍模式的拍點（與鼓點分開存）
+const INSTRUMENTS = ["hh", "snare", "kick", "tom1", "tom2", "tom3", "sticking", "lyrics"];
 
-export function isTripletDivision(division) {
+function isTripletDivision(division) {
   return division % 12 === 0;
 }
 
-export function notesPerMeasure(division, top, bottom) {
+function notesPerMeasure(division, top, bottom) {
   return (division / bottom) * top;
 }
 
-export function canUseDivision(division, top, bottom) {
+function canUseDivision(division, top, bottom) {
   const count = notesPerMeasure(division, top, bottom);
   if (!Number.isInteger(count) || count < 1) {
     return {
@@ -140,14 +142,14 @@ export function canUseDivision(division, top, bottom) {
 }
 
 /** How many grid steps sit in one visual group (a beat, or a compound group). */
-export function groupSize(division, top, bottom) {
+function groupSize(division, top, bottom) {
   if (isTripletDivision(division)) return division / bottom;
   if (bottom === 8 && top % 3 === 0) return 3 * (division / 8);
   return division / bottom;
 }
 
 /** Smallest usable width of one grid cell, in px. Denser grids need a slightly smaller floor so a measure can still fit, but not so small the dots become unusable. */
-export function minCellWidthForCount(perBeat, { narrow = false } = {}) {
+function minCellWidthForCount(perBeat, { narrow = false } = {}) {
   // Desktop 32nd-note (8 cells/beat) measures must stay one-per-row unless
   // every cell can keep a normal size (~32px, the single-column size at
   // 1280) AND both columns fully fit in the real container. A 22px floor
@@ -159,7 +161,7 @@ export function minCellWidthForCount(perBeat, { narrow = false } = {}) {
   return narrow ? 22 : 28;
 }
 
-export function minCellWidth(g, { narrow = false } = {}) {
+function minCellWidth(g, { narrow = false } = {}) {
   let densest = defaultCellsPerBeat(g);
   if (hasBeatDivs(g)) {
     for (let i = 0; i < g.top * g.measures; i++) densest = Math.max(densest, cellsPerBeatAt(g, i));
@@ -168,7 +170,7 @@ export function minCellWidth(g, { narrow = false } = {}) {
 }
 
 /** Minimum width of one measure, including the row labels and beat-group gaps. */
-export function measureMinWidth(g, { narrow = false, labelWidth, cellWidth } = {}) {
+function measureMinWidth(g, { narrow = false, labelWidth, cellWidth } = {}) {
   const gapW = groupGapWidth(g, { narrow });
   const labels = labelWidth ?? (narrow ? 64 : 72);
   const gaps = Math.max(0, g.top - 1);
@@ -186,7 +188,7 @@ export function measureMinWidth(g, { narrow = false, labelWidth, cellWidth } = {
 }
 
 /** Visual gap between beat groups, in px. Wide enough that each beat reads as a group (about 14–20px on desktop, at least 4× the 0px intra-beat cell gap). Measure-to-measure CSS gap is larger (28px). */
-export function groupGapWidth(g, { narrow = false } = {}) {
+function groupGapWidth(g, { narrow = false } = {}) {
   if (narrow) return 12;
   return 20;
 }
@@ -197,7 +199,7 @@ export function groupGapWidth(g, { narrow = false } = {}) {
  * On a narrow phone a dense measure may still be wider than the screen; the
  * grid then scrolls sideways instead of crushing the dots.
  */
-export function wrapLayout(g, availableWidth, opts = {}) {
+function wrapLayout(g, availableWidth, opts = {}) {
   const narrow = !!opts.narrow;
   const plusWidth = opts.plusWidth ?? (narrow ? 36 : 40);
   const mpr = measuresPerRow(g, availableWidth, opts);
@@ -235,7 +237,7 @@ export function wrapLayout(g, availableWidth, opts = {}) {
  * How many measures share one grid row. Uses available width and a minimum cell size
  * so dense grids (24/32 dots per beat) wrap earlier. Always at least 1, at most g.measures.
  */
-export function measuresPerRow(g, availableWidth, { narrow = false, plusWidth = 40, labelWidth, gap } = {}) {
+function measuresPerRow(g, availableWidth, { narrow = false, plusWidth = 40, labelWidth, gap } = {}) {
   const minW = measureMinWidth(g, { narrow, labelWidth });
   const rowGap = gap ?? (narrow ? 8 : 6);
   const usable = Math.max(minW, (availableWidth || 0) - (plusWidth || 0));
@@ -243,7 +245,7 @@ export function measuresPerRow(g, availableWidth, { narrow = false, plusWidth = 
   return Math.max(1, Math.min(g.measures, n));
 }
 
-export function emptyGroove(partial = {}) {
+function emptyGroove(partial = {}) {
   const top = partial.top ?? 4;
   const bottom = partial.bottom ?? 4;
   const division = partial.division ?? 16;
@@ -279,7 +281,6 @@ export function emptyGroove(partial = {}) {
     tom3: fill(n, null),
     sticking: fill(n, null),
     lyrics: fill(n, ""),
-    vocalBeats: fill(n, null),
     mute: {
       hh: fill(measures, false),
       snare: fill(measures, false),
@@ -296,7 +297,7 @@ function fill(n, value) {
   return Array.from({ length: n }, () => value);
 }
 
-export function cloneGroove(g) {
+function cloneGroove(g) {
   return {
     ...g,
     beatDivs: Array.isArray(g.beatDivs) ? g.beatDivs.slice() : null,
@@ -309,8 +310,6 @@ export function cloneGroove(g) {
     tom3: (g.tom3 || g.tom4 || fill(stepCount(g), null)).slice(),
     sticking: g.sticking.slice(),
     lyrics: (g.lyrics || fill(stepCount(g), "")).slice(),
-    vocalBeats: (g.vocalBeats && g.vocalBeats.length === stepCount(g) ? g.vocalBeats : fill(stepCount(g), null)).slice(),
-    noteDur: g.noteDur ? JSON.parse(JSON.stringify(g.noteDur)) : null,
     mute: {
       hh: g.mute.hh.slice(),
       snare: g.mute.snare.slice(),
@@ -322,7 +321,7 @@ export function cloneGroove(g) {
   };
 }
 
-export function defaultGroove() {
+function defaultGroove() {
   const g = emptyGroove();
   applyDefaults(g);
   return g;
@@ -344,16 +343,16 @@ function applyDefaults(g) {
   }
 }
 
-export function stepCount(g) {
+function stepCount(g) {
   return notesPerMeasureOf(g) * g.measures;
 }
 
-export function notesPerBeat(division, bottom) {
+function notesPerBeat(division, bottom) {
   return division / bottom;
 }
 
 /** Cells per written beat the user can pick. 5/7 are skipped because they do not tile a 24-tick beat. */
-export const BEAT_SUBDIV_OPTIONS = [
+const BEAT_SUBDIV_OPTIONS = [
   [2, "8分"],
   [4, "16分"],
   [3, "3連音"],
@@ -362,52 +361,52 @@ export const BEAT_SUBDIV_OPTIONS = [
 ];
 
 /** Internal resolution used when any beat has a custom subdivision. 24 is the LCM of 2, 3, 4, 6 and 8. */
-export const TICKS_PER_BEAT = 24;
+const TICKS_PER_BEAT = 24;
 
-export function hasBeatDivs(g) {
+function hasBeatDivs(g) {
   return Array.isArray(g.beatDivs) && g.beatDivs.some((v) => v != null);
 }
 
-export function defaultCellsPerBeat(g) {
+function defaultCellsPerBeat(g) {
   return notesPerBeat(g.division, g.bottom);
 }
 
-export function isTickGrid(g) {
+function isTickGrid(g) {
   const beats = g.top * g.measures;
   if (!beats || !g.hh || !g.hh.length) return false;
   const tpb = g.hh.length / beats;
   return tpb === TICKS_PER_BEAT && defaultCellsPerBeat(g) !== TICKS_PER_BEAT;
 }
 
-export function storedTicksPerBeat(g) {
+function storedTicksPerBeat(g) {
   return hasBeatDivs(g) || isTickGrid(g) ? TICKS_PER_BEAT : defaultCellsPerBeat(g);
 }
 
-export function notesPerMeasureOf(g) {
+function notesPerMeasureOf(g) {
   return storedTicksPerBeat(g) * g.top;
 }
 
-export function cellsPerBeatAt(g, globalBeat) {
+function cellsPerBeatAt(g, globalBeat) {
   const custom = g.beatDivs && g.beatDivs[globalBeat];
   return custom || defaultCellsPerBeat(g);
 }
 
-export function cellsPerBeat(g, measureIndex, beatInMeasure) {
+function cellsPerBeat(g, measureIndex, beatInMeasure) {
   return cellsPerBeatAt(g, measureIndex * g.top + beatInMeasure);
 }
 
-export function isTupletCells(cells) {
+function isTupletCells(cells) {
   return cells === 3 || cells === 6;
 }
 
-export function visibleCellsInMeasure(g, measureIndex) {
+function visibleCellsInMeasure(g, measureIndex) {
   let n = 0;
   for (let b = 0; b < g.top; b++) n += cellsPerBeat(g, measureIndex, b);
   return n;
 }
 
 /** Stored array index of visible cell `cell` in a beat. */
-export function tickIndex(g, measureIndex, beatInMeasure, cell) {
+function tickIndex(g, measureIndex, beatInMeasure, cell) {
   const tpb = storedTicksPerBeat(g);
   const cells = cellsPerBeat(g, measureIndex, beatInMeasure);
   const step = tpb / cells;
@@ -415,7 +414,7 @@ export function tickIndex(g, measureIndex, beatInMeasure, cell) {
 }
 
 /** Snap a stored index down to the visible cell that contains it. */
-export function displayIndex(g, index) {
+function displayIndex(g, index) {
   if (!hasBeatDivs(g)) return index;
   const tpb = TICKS_PER_BEAT;
   const npm = tpb * g.top;
@@ -429,12 +428,12 @@ export function displayIndex(g, index) {
   return tickIndex(g, measure, beat, cell);
 }
 
-export function isVisibleIndex(g, index) {
+function isVisibleIndex(g, index) {
   return displayIndex(g, index) === index;
 }
 
 /** Walk visible cells in a measure or the whole groove. */
-export function forEachVisible(g, fn, measureIndex = null) {
+function forEachVisible(g, fn, measureIndex = null) {
   const tpb = storedTicksPerBeat(g);
   const first = measureIndex == null ? 0 : measureIndex;
   const last = measureIndex == null ? g.measures : measureIndex + 1;
@@ -532,7 +531,7 @@ function resampleBeatTicks(arr, start, oldCells, newCells, empty) {
  * When every beat is back on the global grid, the arrays shrink to the normal size
  * so old-style links stay short.
  */
-export function setBeatSubdiv(g, measureIndex, beatInMeasure, cells) {
+function setBeatSubdiv(g, measureIndex, beatInMeasure, cells) {
   const m = clampInt(measureIndex, 0, g.measures - 1, 0);
   const b = clampInt(beatInMeasure, 0, g.top - 1, 0);
   const def = defaultCellsPerBeat(g);
@@ -558,7 +557,7 @@ export function setBeatSubdiv(g, measureIndex, beatInMeasure, cells) {
   return collapseGrooveIfUniform(next);
 }
 
-export function encodeBeatDivs(g) {
+function encodeBeatDivs(g) {
   if (!hasBeatDivs(g)) return "";
   const parts = [];
   g.beatDivs.forEach((v, i) => {
@@ -567,7 +566,7 @@ export function encodeBeatDivs(g) {
   return parts.join(",");
 }
 
-export function parseBeatDivs(text, beatCount) {
+function parseBeatDivs(text, beatCount) {
   const out = fill(beatCount, null);
   if (!text) return out;
   for (const part of String(text).split(",")) {
@@ -583,7 +582,7 @@ export function parseBeatDivs(text, beatCount) {
  * Tuplet beats (3 or 6) are not swung. Binary custom beats follow the usual
  * 8th/16th/32nd swing; a groove with no overrides matches the old formula exactly.
  */
-export function cellDurationQuarters(g, index) {
+function cellDurationQuarters(g, index) {
   const tpb = storedTicksPerBeat(g);
   const npm = tpb * g.top;
   const measure = Math.floor(index / npm);
@@ -592,7 +591,7 @@ export function cellDurationQuarters(g, index) {
   return (4 / g.bottom) / cells;
 }
 
-export function slotTimeQuarters(g, index) {
+function slotTimeQuarters(g, index) {
   const tpb = storedTicksPerBeat(g);
   const npm = tpb * g.top;
   const beatDur = 4 / g.bottom;
@@ -627,7 +626,7 @@ function fullResolution(division, top, bottom) {
 }
 
 /** Keep sounding notes when the grid gets finer or coarser inside one family. */
-export function scaleNotes(array, measures, fromNpm, toNpm, top, bottom, fromDiv, toDiv) {
+function scaleNotes(array, measures, fromNpm, toNpm, top, bottom, fromDiv, toDiv) {
   if (isTripletDivision(fromDiv) !== isTripletDivision(toDiv)) {
     return null;
   }
@@ -641,7 +640,7 @@ export function scaleNotes(array, measures, fromNpm, toNpm, top, bottom, fromDiv
   return out;
 }
 
-export function setDivision(g, division) {
+function setDivision(g, division) {
   const check = canUseDivision(division, g.top, g.bottom);
   if (!check.ok) return { groove: g, error: check.reason };
   const hadCustom = hasBeatDivs(g);
@@ -667,7 +666,7 @@ export function setDivision(g, division) {
   return { groove: next, resetBeatDivs: hadCustom };
 }
 
-export function setTimeSignature(g, top, bottom) {
+function setTimeSignature(g, top, bottom) {
   top = clampInt(top, 2, 15, 4);
   if (![4, 8, 16].includes(bottom)) bottom = 4;
   const check = canUseDivision(g.division, top, bottom);
@@ -718,7 +717,6 @@ function defaultBeat(slots, beatIndex, division) {
     tom3: fill(slots, null),
     sticking: fill(slots, null),
     lyrics: fill(slots, ""),
-    vocalBeats: fill(slots, null),
   };
   if (beatIndex % 2 === 1) beat.snare[0] = "accent";
   if (beatIndex % 2 === 0) beat.kick[0] = "normal";
@@ -735,7 +733,7 @@ function resampleArray(arr, toLen) {
   return out;
 }
 
-export function addMeasure(g) {
+function addMeasure(g) {
   if (g.measures >= MAX_MEASURES) return g;
   const next = cloneGroove(g);
   const npm = notesPerMeasureOf(g);
@@ -748,18 +746,12 @@ export function addMeasure(g) {
     next.beatDivs.push(...g.beatDivs.slice(bs, bs + g.top));
   }
   next.measures += 1;
-  if (g.noteDur) {
-    const mt = g.top * TICKS_PER_BEAT;
-    const dup = noteDurSlice(g, (g.measures - 1) * mt, mt);
-    for (const k of Object.keys(dup)) for (const t of Object.keys(dup[k])) setExplicitDur(next, k, Number(t) + g.measures * mt, dup[k][t]);
-  }
   return next;
 }
 
-export function removeMeasure(g, index) {
+function removeMeasure(g, index) {
   if (g.measures <= 1) return g;
   const next = cloneGroove(g);
-  noteDurShiftMeasures(next, index, -1);
   const npm = notesPerMeasureOf(g);
   for (const key of INSTRUMENTS) next[key].splice(index * npm, npm);
   for (const key of Object.keys(next.mute)) next.mute[key].splice(index, 1);
@@ -770,30 +762,20 @@ export function removeMeasure(g, index) {
   return collapseGrooveIfUniform(next);
 }
 
-export function clearNotes(g) {
-  // 2026-12-16：全部清除＝回到只剩 1 個空白小節（小節數也清回 1）。
-  // 拍號、格子、速度、搖擺、標題、顯示設定照舊保留（與原本只清音符時相同）。
+function clearNotes(g) {
   const next = cloneGroove(g);
-  const npm = notesPerMeasureOf(g);
-  next.measures = 1;
-  next.noteDur = null;
-  for (const key of INSTRUMENTS) next[key] = fill(npm, key === "lyrics" ? "" : null);
-  for (const key of Object.keys(next.mute)) next.mute[key] = [false];
-  if (Array.isArray(next.beatDivs)) {
-    next.beatDivs = next.beatDivs.slice(0, g.top);
-    if (!next.beatDivs.some((v) => v != null)) next.beatDivs = null;
-  }
-  next.breaks = [];
+  const n = stepCount(g);
+  for (const key of INSTRUMENTS) next[key] = fill(n, null);
   return next;
 }
 
-export function measureRange(g, measureIndex) {
+function measureRange(g, measureIndex) {
   const npm = notesPerMeasureOf(g);
   const start = measureIndex * npm;
   return [start, start + npm];
 }
 
-export function fillMeasure(g, instrument, measureIndex, mode) {
+function fillMeasure(g, instrument, measureIndex, mode) {
   const next = cloneGroove(g);
   const [start, end] = measureRange(g, measureIndex);
   const visibles = [];
@@ -840,14 +822,14 @@ export function fillMeasure(g, instrument, measureIndex, mode) {
 }
 
 /** True when this stored index is the downbeat of its written beat. */
-export function isBeatDownbeat(g, index) {
+function isBeatDownbeat(g, index) {
   const tpb = storedTicksPerBeat(g);
   const npm = tpb * g.top;
   return index % npm % tpb === 0;
 }
 
 /** True when this stored index is the exact 8th-note "&" of its beat (not a tuplet-only cell). */
-export function isBeatEighthUp(g, index) {
+function isBeatEighthUp(g, index) {
   const tpb = storedTicksPerBeat(g);
   const npm = tpb * g.top;
   const tick = index % npm % tpb;
@@ -856,7 +838,7 @@ export function isBeatEighthUp(g, index) {
 }
 
 /** Grid slots that land on 8th notes (swung 8ths on 1/8 and 1/16 triplet grids). Custom tuplet beats only contribute a downbeat if they have no exact "&". */
-export function eighthSlots(g) {
+function eighthSlots(g) {
   const slots = [];
   const swung = !hasBeatDivs(g) && (g.division === 12 || g.division === 24);
   if (swung) {
@@ -877,7 +859,7 @@ export function eighthSlots(g) {
 }
 
 /** True when the cymbal row is exactly 8th notes of one sound (e.g. "normal" or "ride"). */
-export function hasEighths(g, value) {
+function hasEighths(g, value) {
   const want = new Set(eighthSlots(g));
   if (!want.size) return false;
   for (let i = 0; i < g.hh.length; i++) {
@@ -887,7 +869,7 @@ export function hasEighths(g, value) {
 }
 
 /** Fill the cymbal row with 8th notes of one sound across every measure, or clear it if it already is. */
-export function toggleEighths(g, value) {
+function toggleEighths(g, value) {
   const next = cloneGroove(g);
   const clear = hasEighths(g, value);
   const want = new Set(eighthSlots(g));
@@ -896,7 +878,7 @@ export function toggleEighths(g, value) {
 }
 
 /** Cymbal-row sounds offered in the label fill menu (same names as the cell menu, minus Off). */
-export const CYMBAL_FILL_SOUNDS = [
+const CYMBAL_FILL_SOUNDS = [
   ["normal", "Hi-hat normal"],
   ["half", "半開"],
   ["open", "開"],
@@ -914,7 +896,7 @@ export const CYMBAL_FILL_SOUNDS = [
   ["click_accent", "Click - accent"],
 ];
 
-export const CYMBAL_FILL_PATTERNS = [
+const CYMBAL_FILL_PATTERNS = [
   ["quarters", "4分"],
   ["eighths", "8分"],
   ["sixteenths", "16分"],
@@ -930,7 +912,7 @@ function rangeForScope(g, scope, measureIndex) {
 }
 
 /** Slots to turn on for a fill pattern, or {error} when the grid has no such positions. */
-export function patternSlots(g, pattern, scope = "all", measureIndex = 0) {
+function patternSlots(g, pattern, scope = "all", measureIndex = 0) {
   const [start, end] = rangeForScope(g, scope, measureIndex);
   if (pattern === "all_off") return { slots: [] };
   if (pattern === "all_on") {
@@ -992,7 +974,7 @@ export function patternSlots(g, pattern, scope = "all", measureIndex = 0) {
 }
 
 /** Exact 16th-note position (tick 0, 6, 12, 18 of a 24-tick beat, or the matching slot on a uniform grid). */
-export function isExactSixteenth(g, index) {
+function isExactSixteenth(g, index) {
   const tpb = storedTicksPerBeat(g);
   const npm = tpb * g.top;
   const tick = index % npm % tpb;
@@ -1001,7 +983,7 @@ export function isExactSixteenth(g, index) {
 }
 
 /** Fill sounds: 4分／8分／16分／downbeats／upbeats only write target slots and keep the rest. 全開 fills every slot in scope. 全清 clears every slot in scope. */
-export function fillCymbal(g, { sound, pattern, scope, measureIndex }) {
+function fillCymbal(g, { sound, pattern, scope, measureIndex }) {
   const found = CYMBAL_FILL_SOUNDS.find(([id]) => id === sound);
   if (!found) return { error: "沒有這個音色" };
   const result = patternSlots(g, pattern, scope, measureIndex);
@@ -1020,7 +1002,7 @@ export function fillCymbal(g, { sound, pattern, scope, measureIndex }) {
   return { groove: next, mode: "merge" };
 }
 
-export const CYMBAL_FILL_COMBOS = [
+const CYMBAL_FILL_COMBOS = [
   ["ride_down_bell_up", "Ride 正拍＋Bell 反拍"],
   ["bell_down_ride_up", "Bell 正拍＋Ride 反拍"],
   ["hat_down_open_up", "Hi-hat 閉合正拍＋開反拍"],
@@ -1033,7 +1015,7 @@ const CYMBAL_COMBO_SOUNDS = {
 };
 
 /** One-tap 正拍／反拍 combos. 正拍 is the quarter-note beat; 反拍 is the 8th-note & (swung on triplet grids). Other slots are kept. */
-export function fillCymbalCombo(g, { combo, scope, measureIndex }) {
+function fillCymbalCombo(g, { combo, scope, measureIndex }) {
   const pair = CYMBAL_COMBO_SOUNDS[combo];
   if (!pair) return { error: "沒有這個組合" };
   const down = patternSlots(g, "quarters", scope, measureIndex);
@@ -1047,7 +1029,7 @@ export function fillCymbalCombo(g, { combo, scope, measureIndex }) {
 }
 
 /** Down-up 重輕重輕 presets. 8分: quarter-note beats heavy, 8th &s light (swung on 12/24). 16分: 8th positions heavy, 16th e/a light. 16分 is refused when the grid has no 16th slots (including triplet 12/24). Other slots are kept. */
-export const CYMBAL_FILL_DYNAMICS = [
+const CYMBAL_FILL_DYNAMICS = [
   ["eighths", "Down-up 重輕重輕 8分"],
   ["sixteenths", "Down-up 重輕重輕 16分"],
 ];
@@ -1064,14 +1046,14 @@ const CYMBAL_ACCENT_OF = {
 };
 const CYMBAL_WEAK_OF = Object.fromEntries(Object.entries(CYMBAL_ACCENT_OF).map(([weak, strong]) => [strong, weak]));
 
-export const CYMBAL_ACCENT_KINDS = new Set([
+const CYMBAL_ACCENT_KINDS = new Set([
   "accent",
   "click_accent",
   ...Object.values(CYMBAL_ACCENT_OF),
 ]);
 
 /** Strong/weak articulations for a Down-up fill from the selected fill-menu sound. */
-export function downUpPair(sound) {
+function downUpPair(sound) {
   if (HH_DOWNUP_FAMILY.has(sound)) return { strong: "accent", weak: "normal" };
   if (sound === "click" || sound === "click_accent") return { strong: "click_accent", weak: "click" };
   if (CYMBAL_ACCENT_OF[sound]) return { strong: CYMBAL_ACCENT_OF[sound], weak: sound };
@@ -1079,7 +1061,7 @@ export function downUpPair(sound) {
   return null;
 }
 
-export function fillCymbalDownUp(g, { sound, pattern, scope, measureIndex }) {
+function fillCymbalDownUp(g, { sound, pattern, scope, measureIndex }) {
   const pair = downUpPair(sound);
   if (!pair) return { error: "沒有這個音色" };
   if (pattern !== "eighths" && pattern !== "sixteenths") return { error: "沒有這個節奏" };
@@ -1112,8 +1094,8 @@ export function fillCymbalDownUp(g, { sound, pattern, scope, measureIndex }) {
  * 格子要有 6 等分：16 分三連音或混合 12 直接填；8 分／16 分直格先換成混合 12（原本的音符保留），
  * 8 分三連音先換成 16 分三連音。這一排（範圍內）原本的鈸會被換掉，其他鼓不動。
  */
-export function fillDoubleShuffle(g, { sound = "normal", scope = "all", measureIndex = 0 } = {}) {
-  if (hasBeatDivs(g)) return { error: "有拍子設了自訂連音，請先按左邊的格子按鈕還原，再用 Double shuffle。" };
+function fillDoubleShuffle(g, { sound = "normal", scope = "all", measureIndex = 0 } = {}) {
+  if (hasBeatDivs(g)) return { error: "有拍子設了自訂連音，請先點該拍上方的數字、選「還原」，再用 Double shuffle。" };
   if (g.bottom !== 4) return { error: "Double shuffle 只能用在 x/4 拍。" };
   let src = g;
   let switched = null;
@@ -1152,7 +1134,7 @@ export function fillDoubleShuffle(g, { sound = "normal", scope = "all", measureI
 }
 
 /** 腳部一鍵。正拍＝每一拍的拍頭；反拍＝8 分的「&」（三連音格子用 shuffle 的位置）。 */
-export const FOOT_FILLS = [
+const FOOT_FILLS = [
   ["kick_beats", "大鼓正拍"],
   ["hhfoot_beats", "踩 Hi-hat 正拍"],
   ["hhfoot_upbeats", "踩 Hi-hat 反拍"],
@@ -1164,7 +1146,7 @@ export const FOOT_FILLS = [
  * 大鼓正拍：大鼓這排變成每拍一下（原本的踩 Hi-hat 保留）。
  * 踩 Hi-hat：只換踩 Hi-hat，大鼓保留；兩個同時在同一格時記成「大鼓＋踩 Hi-hat」，不會互相蓋掉。
  */
-export function fillFeet(g, { mode, scope = "all", measureIndex = 0 } = {}) {
+function fillFeet(g, { mode, scope = "all", measureIndex = 0 } = {}) {
   if (!FOOT_FILLS.some(([id]) => id === mode)) return { error: "沒有這個腳部節奏" };
   const down = patternSlots(g, "quarters", scope, measureIndex);
   if (down.error) return down;
@@ -1211,19 +1193,19 @@ function withFoot(current, on) {
   return null;
 }
 
-export function toggleMute(g, instrument, measureIndex) {
+function toggleMute(g, instrument, measureIndex) {
   const next = cloneGroove(g);
   next.mute[instrument][measureIndex] = !next.mute[instrument][measureIndex];
   return next;
 }
 
-export function cycleSticking(current) {
+function cycleSticking(current) {
   const order = [null, "R", "L", "RL", "C"];
   const i = order.indexOf(current);
   return order[(i + 1) % order.length];
 }
 
-export function reverseStickings(g) {
+function reverseStickings(g) {
   const next = cloneGroove(g);
   next.sticking = g.sticking.map((s) => (s === "R" ? "L" : s === "L" ? "R" : s));
   return next;
@@ -1297,7 +1279,7 @@ function decodeLine(text, toValue, expected) {
   return out;
 }
 
-export function toQuery(g, { viewMode } = {}) {
+function toQuery(g, { viewMode } = {}) {
   const npm = notesPerMeasureOf(g);
   const parts = [];
   if (viewMode || g.viewMode) parts.push("Mode=view");
@@ -1329,29 +1311,10 @@ export function toQuery(g, { viewMode } = {}) {
   }
   const lyrics = lyricsToParam(g.lyrics);
   if (lyrics) parts.push(`Ly=${lyrics}`);
-  const nd = noteDurToParam(g);
-  if (nd) parts.push(`Nd=${nd}`);
-  const vb = vocalBeatsToParam(g);
-  if (vb) parts.push(`Vb=${vb}`);
   return parts.join("&");
 }
 
-// 20261222R15：人聲對拍拍點。存成「1」與「-」組成的字串（每個格子一碼），只在有拍點時輸出。
-function vocalBeatsToParam(g) {
-  const arr = g.vocalBeats || [];
-  if (!arr.some(Boolean)) return "";
-  return arr.map((v) => (v ? "1" : "-")).join("");
-}
-function vocalBeatsFromParam(text, length) {
-  const out = fill(length, null);
-  if (!text) return out;
-  const str = String(text);
-  for (let i = 0; i < Math.min(length, str.length); i++) if (str[i] === "1") out[i] = "normal";
-  return out;
-}
-
-
-export function lyricsToParam(lyrics = []) {
+function lyricsToParam(lyrics = []) {
   const sparse = {};
   lyrics.forEach((text, index) => {
     const clean = String(text || "").trim().slice(0, 12);
@@ -1360,7 +1323,7 @@ export function lyricsToParam(lyrics = []) {
   return Object.keys(sparse).length ? encodeURIComponent(JSON.stringify(sparse)) : "";
 }
 
-export function lyricsFromParam(value, length) {
+function lyricsFromParam(value, length) {
   const out = fill(length, "");
   if (!value) return out;
   try {
@@ -1378,7 +1341,7 @@ export function lyricsFromParam(value, length) {
 }
 
 /** Split pasted lyrics: one CJK character per token, one English/number word per token. Spaces and punctuation are skipped. */
-export function tokenizeLyrics(text) {
+function tokenizeLyrics(text) {
   const tokens = [];
   const chars = [...String(text || "")];
   for (let i = 0; i < chars.length; ) {
@@ -1424,17 +1387,15 @@ function isLyricWordJoin(ch) {
 }
 
 /** Visible grid slots to drop lyrics onto, from startMeasure (0-based) onward. align: kick | snare | all */
-export function lyricAlignSlots(g, { align = "kick", startMeasure = 0 } = {}) {
+function lyricAlignSlots(g, { align = "kick", startMeasure = 0 } = {}) {
   const last = Math.max(0, (g.measures || 1) - 1);
   const start = Math.max(0, Math.min(last, Number(startMeasure) || 0));
   const slots = [];
-  const mode = align === "snare" || align === "all" || align === "vocal" ? align : "kick";
+  const mode = align === "snare" || align === "all" ? align : "kick";
   forEachVisible(g, (idx, m) => {
     if (m < start) return;
     if (mode === "all") slots.push(idx);
-    else if (mode === "vocal") {
-      if (g.vocalBeats && g.vocalBeats[idx]) slots.push(idx);
-    } else if (mode === "snare") {
+    else if (mode === "snare") {
       if (g.snare && g.snare[idx]) slots.push(idx);
     } else if (g.kick && g.kick[idx]) slots.push(idx);
   });
@@ -1442,7 +1403,7 @@ export function lyricAlignSlots(g, { align = "kick", startMeasure = 0 } = {}) {
 }
 
 /** Place tokens onto slots. Later unfilled slots are left as they were. */
-export function applyLyricsToSlots(g, tokens, slots) {
+function applyLyricsToSlots(g, tokens, slots) {
   const next = cloneGroove(g);
   if (!Array.isArray(next.lyrics) || next.lyrics.length !== stepCount(next)) {
     next.lyrics = fill(stepCount(next), "");
@@ -1463,7 +1424,7 @@ export function applyLyricsToSlots(g, tokens, slots) {
   };
 }
 
-export function alignPastedLyrics(g, text, { align = "kick", startMeasure = 0 } = {}) {
+function alignPastedLyrics(g, text, { align = "kick", startMeasure = 0 } = {}) {
   const tokens = tokenizeLyrics(text);
   const slots = lyricAlignSlots(g, { align, startMeasure });
   return { ...applyLyricsToSlots(g, tokens, slots), tokens, slots };
@@ -1487,7 +1448,7 @@ function param(query, name, fallback = null) {
   return fallback;
 }
 
-export function queryHasGroove(query) {
+function queryHasGroove(query) {
   if (!query) return false;
   if (param(query, "c", null)) return true;
   return param(query, "H", null) !== null || param(query, "S", null) !== null || param(query, "K", null) !== null;
@@ -1504,16 +1465,16 @@ function parseBreaks(text, measures) {
 }
 
 /** 目前有效的換行位置（排序、去重、最後一小節後面不用換）。 */
-export function breakList(g) {
+function breakList(g) {
   const n = g.measures || 1;
   return [...new Set((g.breaks || []).filter((b) => Number.isInteger(b) && b >= 0 && b < n - 1))].sort((a, b) => a - b);
 }
 
-export function hasBreakAfter(g, m) {
+function hasBreakAfter(g, m) {
   return breakList(g).includes(m);
 }
 
-export function toggleBreak(g, m) {
+function toggleBreak(g, m) {
   const next = cloneGroove(g);
   const list = new Set(breakList(g));
   if (list.has(m)) list.delete(m);
@@ -1522,17 +1483,11 @@ export function toggleBreak(g, m) {
   return next;
 }
 
-export function fromQuery(query) {
+function fromQuery(query) {
   const g = fromQueryBase(query);
   if (query) {
     g.breaks = parseBreaks(param(query, "Br", ""), g.measures);
     g.split = param(query, "Split", "") === "1";
-  }
-  // 20261222R15：人聲對拍拍點
-  if (!Array.isArray(g.vocalBeats) || g.vocalBeats.length !== stepCount(g)) g.vocalBeats = fill(stepCount(g), null);
-  if (query) {
-    const vb = param(query, "Vb", null);
-    if (vb) g.vocalBeats = vocalBeatsFromParam(vb, stepCount(g));
   }
   return g;
 }
@@ -1619,7 +1574,6 @@ function fromQueryBase(query) {
     g.sticking = decodeLine(sticks, CHAR_TO_STICK, expected);
   }
   if (lyricParam) g.lyrics = lyricsFromParam(lyricParam, expected);
-  noteDurFromParam(g, param(query, "Nd", null));
   if (hasSub && g.hh.length !== expected) {
     // Old-length strings with a new Sub param: treat as the global grid and expand.
     const short = notesPerMeasure(division, top, bottom) * measures;
@@ -1633,7 +1587,6 @@ function fromQueryBase(query) {
       flat.tom3 = g.tom3.slice(0, short);
       flat.sticking = g.sticking.slice(0, short);
       flat.lyrics = g.lyrics.slice(0, short);
-      flat.vocalBeats = (g.vocalBeats || []).slice(0, short);
       const expanded = expandGrooveToTicks(flat);
       expanded.beatDivs = parsedSub;
       expanded.showToms = g.showToms;
@@ -1655,7 +1608,7 @@ function clampInt(value, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
-export function toCompact(g) {
+function toCompact(g) {
   const npm = notesPerMeasureOf(g);
   const bits = [
     `${g.top}/${g.bottom}`,
@@ -1689,10 +1642,6 @@ export function toCompact(g) {
   const brk = breakList(g);
   if (brk.length) bits.push("BR", brk.map((b) => b + 1).join("."));
   if (g.split) bits.push("SP", 1);
-  {
-    const vb = vocalBeatsToParam(g);
-    if (vb) bits.push("VB", vb);
-  }
   return bits.join("~");
 }
 
@@ -1727,7 +1676,7 @@ function unrle(text) {
   return out;
 }
 
-export function fromCompact(compact) {
+function fromCompact(compact) {
   const bits = compact.split("~");
   const [sig, div, tempo, swing, measures] = bits;
   const [top, bottom] = sig.split("/").map((n) => parseInt(n, 10));
@@ -1758,11 +1707,10 @@ export function fromCompact(compact) {
   if (fields.W) query.push(`Ly=${encodeURIComponent(b64ToUtf8(fields.W))}`);
   if (fields.BR) query.push(`Br=${fields.BR.replace(/\./g, ",")}`);
   if (fields.SP) query.push("Split=1");
-  if (fields.VB) query.push(`Vb=${fields.VB}`);
   return fromQuery(query.join("&"));
 }
 
-export function countSyllable(g, index) {
+function countSyllable(g, index) {
   const tpb = storedTicksPerBeat(g);
   const npm = tpb * g.top;
   const local = index % npm;
@@ -1808,7 +1756,7 @@ const PITCH = {
   clickAccent: "^d'",
 };
 
-export function abcHeader() {
+function abcHeader() {
   return [
     "%%percmap D pedal-hi-hat x",
     "%%percmap F acoustic-bass-drum",
@@ -1835,7 +1783,7 @@ export function abcHeader() {
  * 7 -> 4+3) so the last line is not a lone stretched bar.
  * weightOf(m) is the number of visible cells in bar m (minimum 2 per beat).
  */
-export function barWeight(g, m) {
+function barWeight(g, m) {
   let w = 0;
   // 混合 12（每拍 12 格）譜上會出現 32 分三連音和休止符，比格子數更佔位置，多算一點。
   for (let b = 0; b < g.top; b++) {
@@ -1845,7 +1793,7 @@ export function barWeight(g, m) {
   return w;
 }
 
-export function planSystems(g, { maxBars = 4, capacity = 64, minBars = 2 } = {}) {
+function planSystems(g, { maxBars = 4, capacity = 64, minBars = 2 } = {}) {
   const n = Math.max(1, g.measures);
   let widest = 0;
   for (let m = 0; m < n; m++) widest = Math.max(widest, barWeight(g, m));
@@ -1879,7 +1827,7 @@ export function planSystems(g, { maxBars = 4, capacity = 64, minBars = 2 } = {})
   return out;
 }
 
-export function toAbc(g, { systems = null } = {}) {
+function toAbc(g, { systems = null } = {}) {
   const npm = notesPerMeasureOf(g);
   const unit = abcUnitFor(g);
   const lines = [
@@ -1899,10 +1847,19 @@ export function toAbc(g, { systems = null } = {}) {
   const group = groupSize(g.division, g.top, g.bottom);
   if (g.split) return toAbcSplit(g, lines, npm, unit, group, systems);
   if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm, systems);
-  // 2026-12-17j 第14條：沒按「上下分行」時，手和腳合成一個聲部，符桿全部朝上；
-  // 同一時間點的音共用一根符桿疊成和弦，休止符照單一聲部規則畫（空格補休止符、拍內合併）。
-  const ctx = { hasHands: true, hasFeet: true };
-  const voices = [{ id: "1", stem: "up", voice: "all" }];
+  const handsUsed = voiceHasNotes(g, "hands");
+  const feetUsed = voiceHasNotes(g, "feet");
+  const ctx = { hasHands: handsUsed, hasFeet: feetUsed };
+  const voices = [];
+  if (handsUsed && feetUsed) {
+    lines.push("%%score (1 2)");
+    voices.push({ id: "1", stem: "up", voice: "hands" });
+    voices.push({ id: "2", stem: "down", voice: "feet" });
+  } else if (feetUsed) {
+    voices.push({ id: "1", stem: "down", voice: "feet" });
+  } else {
+    voices.push({ id: "1", stem: "up", voice: "hands" });
+  }
   const barsOf = (v) => {
     const measures = [];
     for (let m = 0; m < g.measures; m++) {
@@ -1931,7 +1888,8 @@ export function toAbc(g, { systems = null } = {}) {
   return lines.join("\n");
 }
 
-/** 上下分行：上面手、下面腳，兩個譜表用大括號連在一起；各自畫自己的休止符，換行時兩行一起換。 */
+/** 上下分行（GP 式）：單一譜表、兩個聲部共用一行——手（V:1）符桿朝上、腳（V:2）符桿朝下，
+ * 拍號只出現一次、小節線貫穿單行；休止符照各聲部各自顯示，換行時兩聲部一起換。 */
 function toAbcSplit(g, lines, npm, unit, group, systems) {
   const ctx = { hasHands: true, hasFeet: true, split: true };
   const voices = [
@@ -1947,21 +1905,9 @@ function toAbcSplit(g, lines, npm, unit, group, systems) {
     }
     return out;
   };
-  // 2026-12-16：只用一組五線譜，手（聲部 1）符桿朝上、腳（聲部 2）符桿朝下，跟 Rockschool 鼓譜一樣。
   lines.push("%%score (1 2)");
   for (const v of voices) lines.push(`V:${v.id} perc stem=${v.stem}`);
   const bars = voices.map(barsOf);
-  // 20261221R13：上下分行時整個小節都空白，只在上聲部畫一個全休止符，下聲部用隱藏休止符。
-  for (let m = 0; m < g.measures; m++) {
-    const up = String(bars[0][m] || "").trim();
-    const dn = String(bars[1][m] || "").trim();
-    // 只要腳的聲部整小節都是休止符、而手的聲部至少有一個休止符，就把腳的休止符藏起來，避免上下疊出重複休止符。
-    const onlyRests = (t) => t.length > 0 && /z/.test(t) && !/[a-gA-G]/.test(t);
-    const allHidden = (t) => t.length > 0 && !/[a-gA-GzZ]/.test(t);
-    if (onlyRests(dn)) {
-      bars[1][m] = dn.replace(/z/g, "x");
-    }
-  }
   const plan = systems || [g.measures];
   let at = 0;
   for (const count of plan) {
@@ -1996,10 +1942,9 @@ function restCells32(n) {
 }
 
 function sustainBar32(g, m, npm, ctx, voice = "all") {
-  if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, 32, voice, ctx).text;
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
-  const whole = wholeBarRest(tokens, g);
+  const whole = wholeBarRest(tokens);
   if (whole) return whole;
   const onsets = [];
   tokens.forEach((t, i) => { if (!/z$/.test(t)) onsets.push(i); });
@@ -2088,14 +2033,14 @@ function voiceHasNotes(g, voice) {
   return false;
 }
 
-export function abcUnit(division) {
+function abcUnit(division) {
   if (division === 8 || division === 12) return 8;
   if (division === 16 || division === 24) return 16;
   if (division >= 96) return 64;
   return 32;
 }
 
-export function abcUnitFor(g) {
+function abcUnitFor(g) {
   if (!hasBeatDivs(g)) return abcUnit(g.division);
   let densest = defaultCellsPerBeat(g);
   for (let i = 0; i < g.top * g.measures; i++) densest = Math.max(densest, cellsPerBeatAt(g, i));
@@ -2106,22 +2051,17 @@ export function abcUnitFor(g) {
 
 /** 整小節所有格子都沒有音：畫一個全休止符 (Z)；這個聲部沒音但別的聲部有音就用隱形的 (X)。
  *  格子上有歌詞或手法標記時不合併，免得標記消失。 */
-function wholeBarRest(tokens, g = null) {
+function wholeBarRest(tokens) {
   if (!tokens.length) return null;
-  // 20261221R13：整小節空白改畫標準全休止符（小寫 z 加長度），不用會印出數字「1」的多小節休止符 Z。
-  const units = g ? g.top * (4 / g.bottom) * 24 : 0;
-  const unit = g ? abcUnitFor(g) : 0;
-  const suffix = g ? abcLenSuffix(units, unit) : "";
-  if (tokens.every((t) => t === "z")) return g ? "z" + suffix : "z";
-  if (tokens.every((t) => t === "x")) return g ? "x" + suffix : "x";
+  if (tokens.every((t) => t === "z")) return "Z";
+  if (tokens.every((t) => t === "x")) return "X";
   return null;
 }
 
 function layoutUniformBar(g, m, npm, group, voice, ctx) {
-  if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, abcUnitFor(g), voice, ctx).text;
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
-  const whole = wholeBarRest(tokens, g);
+  const whole = wholeBarRest(tokens);
   if (whole) return whole;
   // group / (division/4) is 1 in x/4 (a quarter-note beat) and 1.5 in 6/8, 9/8,
   // 12/8 (a dotted-quarter group of straight 8ths — not a triplet).
@@ -2131,7 +2071,6 @@ function layoutUniformBar(g, m, npm, group, voice, ctx) {
 
 /** One bar with per-beat subdivisions: tuplet brackets for 3/6, 32nds for 8, existing beaming otherwise. */
 function layoutMixedBar(g, m, unit, voice, ctx) {
-  if (measureHasExplicit(g, m, voice)) return layoutExplicitBar(g, m, unit, voice, ctx).text;
   const beats = [];
   const all = [];
   for (let b = 0; b < g.top; b++) {
@@ -2141,7 +2080,7 @@ function layoutMixedBar(g, m, unit, voice, ctx) {
     all.push(...tokens);
     beats.push(layoutCustomBeat(tokens, cells, unit));
   }
-  const whole = wholeBarRest(all, g);
+  const whole = wholeBarRest(all);
   if (whole) return whole;
   return beats.join(" ");
 }
@@ -2172,11 +2111,9 @@ function restRuns(tokens, from, to) {
   const runs = [];
   for (let i = from; i < to; i++) {
     const kind = isHiddenRestToken(tokens[i]) ? "x" : "z";
-    // 2026-12-21R11：休止符上的拍子計數／手法／歌詞標記要保留；後面格子若有標記就從那裡切開
-    const prefix = tokenPrefix(tokens[i]);
     const last = runs[runs.length - 1];
-    if (last && last.kind === kind && !prefix) last.span += 1;
-    else runs.push({ token: prefix + kind, kind, start: i, span: 1 });
+    if (last && last.token === kind) last.span += 1;
+    else runs.push({ token: kind, start: i, span: 1 });
   }
   return runs;
 }
@@ -2463,7 +2400,7 @@ function soundingParts(g, idx) {
   return { parts, placeholder, floatPlus: hh === "foot_only" && !placeholder };
 }
 
-export function staffMarks(g) {
+function staffMarks(g) {
   const total = Math.min(g.hh.length, notesPerMeasureOf(g) * g.measures);
   const marks = [];
   for (let i = 0; i < total; i++) {
@@ -2586,7 +2523,7 @@ function hhPitch(kind) {
   }
 }
 
-export function swingExtraQuarters(slot, division, swingPct) {
+function swingExtraQuarters(slot, division, swingPct) {
   const p = (swingPct || 0) / 100;
   if (p <= 0) return 0;
   if (isTripletDivision(division)) {
@@ -2627,7 +2564,7 @@ const MIDI = {
   wood: 76,
 };
 
-export function hitsForGroove(g, { solo = false } = {}) {
+function hitsForGroove(g, { solo = false } = {}) {
   const npm = notesPerMeasureOf(g);
   const secondsPerQuarter = 60 / g.tempo;
   const hits = [];
@@ -2636,7 +2573,9 @@ export function hitsForGroove(g, { solo = false } = {}) {
     const measure = Math.floor(i / npm);
     const quarters = slotTimeQuarters(g, i);
     const time = quarters * secondsPerQuarter;
-    const push = (inst, vel, dt = 0) => hits.push({ time: time + dt, midi: MIDI[inst] ?? 38, inst, vel });
+    // q＝這一格在譜中的位置（四分音符為單位，含 swing 位移）；框選循環用它判斷鼓點在不在框內，
+    // flam／drag 的倚音跟主音同一個 q，不會被框選切掉。
+    const push = (inst, vel, dt = 0) => hits.push({ time: time + dt, q: quarters, midi: MIDI[inst] ?? 38, inst, vel });
     if (!solo) {
       if (!g.mute.kick[measure]) addKick(g.kick[i], push);
       if (!g.mute.snare[measure]) addSnare(g.snare[i], push, cellDurationQuarters(g, i) * secondsPerQuarter);
@@ -2746,8 +2685,8 @@ function addHat(kind, push) {
 }
 
 // 人聲數拍：拍位 → 音節。整拍念 1–7（第 8 拍以後從 1 循環），16 分位置念 e、and、a。
-export const VOX_SYLLABLES = ["vox1", "vox2", "vox3", "vox4", "vox5", "vox6", "vox7", "voxe", "voxand", "voxa"];
-export function voxFor(fromBar, beatDur) {
+const VOX_SYLLABLES = ["vox1", "vox2", "vox3", "vox4", "vox5", "vox6", "vox7", "voxe", "voxand", "voxa"];
+function voxFor(fromBar, beatDur) {
   const pos = fromBar / beatDur;
   const beat = Math.floor(pos + 1e-6);
   const frac = pos - beat;
@@ -2763,7 +2702,7 @@ export function voxFor(fromBar, beatDur) {
   return null;
 }
 
-export function metronomeHits(g, { offset = "1", rate = 4, voice = false } = {}) {
+function metronomeHits(g, { offset = "1", rate = 4, voice = false } = {}) {
   if (!rate) return [];
   const spq = 60 / g.tempo;
   const beatDur = 4 / g.bottom;
@@ -2773,12 +2712,15 @@ export function metronomeHits(g, { offset = "1", rate = 4, voice = false } = {})
   const step = 4 / rate;
   const hits = [];
   for (let q = shiftQ; q < totalQ - 1e-9; q += step) {
+    // 強弱拍要用「偏移後」的格子判斷（local），不能用小節內的絕對位置（fromBar）：
+    // Offset click 選 e／&／a（或 Rotate 輪到這些）時，點擊落在反拍上，
+    // 若還用絕對位置篩選，4 分音符會整組被篩掉、完全沒聲音（2026-12-15 老師回報）。
+    // 人聲數拍仍用絕對位置，才會念出實際的拍位（例如偏移到 & 就念 and）。
     const local = ((q - shiftQ) % barQ + barQ) % barQ;
     const fromBar = (q % barQ + barQ) % barQ;
-    // 2026-12-15 修復：強弱拍用偏移後的格子判斷，Offset e/&/a 時 4 分點擊不再整組消失
     const onQuarter = Math.abs(local / beatDur - Math.round(local / beatDur)) < 1e-6;
     const onEighth = Math.abs(local / (beatDur / 2) - Math.round(local / (beatDur / 2))) < 1e-6;
-    const accent = Math.abs(local) < 1e-6;
+    const accent = Math.abs(local) < 1e-6 || Math.abs(local - barQ) < 1e-6;
     let sound = null;
     if (rate === 4 && onQuarter) sound = accent ? "one" : "quarter";
     if (rate === 8 && onEighth) sound = accent ? "one" : onQuarter ? "quarter" : "eighth";
@@ -2791,6 +2733,7 @@ export function metronomeHits(g, { offset = "1", rate = 4, voice = false } = {})
     if (vox) {
       hits.push({
         time: q * spq,
+        q,
         midi: one ? 56 : 76,
         inst: vox,
         vel: one ? 118 : sound === "quarter" ? 104 : 92,
@@ -2800,6 +2743,7 @@ export function metronomeHits(g, { offset = "1", rate = 4, voice = false } = {})
     }
     hits.push({
       time: q * spq,
+      q,
       midi: one ? 56 : sound === "soft" ? 77 : 76,
       inst: one ? "cow" : sound === "soft" ? "clickSoft" : "click",
       vel: sound === "soft" ? 58 : one ? 118 : sound === "quarter" ? 96 : 78,
@@ -2825,13 +2769,13 @@ function isAccentSlot(g, index, shift) {
   return local === 0;
 }
 
-export function offsetChoices(division) {
+function offsetChoices(division) {
   if (isTripletDivision(division)) return ["1", "&", "a", "rotate"];
   if (division <= 8) return ["1", "&", "rotate"];
   return ["1", "e", "&", "a", "rotate"];
 }
 
-export function offsetShiftSlots(g, offset) {
+function offsetShiftSlots(g, offset) {
   const name = offset === "rotate" ? "1" : offset;
   const tpb = storedTicksPerBeat(g);
   if (isTripletDivision(g.division) && !hasBeatDivs(g)) {
@@ -2844,13 +2788,13 @@ export function offsetShiftSlots(g, offset) {
   return Number.isFinite(map[name]) ? map[name] : 0;
 }
 
-export function nextRotateOffset(division, current) {
+function nextRotateOffset(division, current) {
   const choices = offsetChoices(division).filter((c) => c !== "rotate");
   const idx = Math.max(0, choices.indexOf(current));
   return choices[(idx + 1) % choices.length];
 }
 
-export function encodeMidi(hits, tempo) {
+function encodeMidi(hits, tempo) {
   const tpq = 480;
   const events = [];
   const uspq = Math.round(60000000 / tempo);
@@ -2962,7 +2906,7 @@ function simplifyPositions(beats, triplet) {
 }
 
 /** Build a practice variation of the first measure. */
-export function buildPermutation(g, { kind = "kick", sections = [0, 1, 2, 3, 4], simplify = false, accentGrid = false, diddles = false } = {}) {
+function buildPermutation(g, { kind = "kick", sections = [0, 1, 2, 3, 4], simplify = false, accentGrid = false, diddles = false } = {}) {
   const triplet = isTripletDivision(g.division);
   const division = triplet ? 12 : 16;
   const usable = sections.filter((id) => beatPositions(id, triplet).length || id === 0);
@@ -3051,7 +2995,7 @@ function resampleMeasure(g, toDivision) {
   };
 }
 
-export const PRESETS = [
+const PRESETS = [
   {
     group: "Rock grooves",
     items: [
@@ -3091,1311 +3035,9 @@ export const PRESETS = [
   },
 ];
 
-export function loadPreset(query) {
+function loadPreset(query) {
   return fromQuery(query.startsWith("?") ? query : `?${query}`);
 }
 
-
-// ---- 2026-12-21R1：任意位置插入空白小節（含第 1 小節前）與拍／小節剪下複製貼上 ----
-export function insertBlankMeasure(g, atIndex) {
-  if (g.measures >= MAX_MEASURES) return { error: `已達 ${MAX_MEASURES} 小節上限，無法再新增小節` };
-  const idx = clampInt(atIndex, 0, g.measures, g.measures);
-  const next = cloneGroove(g);
-  noteDurShiftMeasures(next, idx, 1);
-  const npm = notesPerMeasureOf(g);
-  for (const key of INSTRUMENTS) {
-    next[key].splice(idx * npm, 0, ...fill(npm, key === "lyrics" ? "" : null));
-  }
-  for (const key of Object.keys(next.mute)) {
-    next.mute[key].splice(idx, 0, false);
-  }
-  if (Array.isArray(next.beatDivs)) {
-    next.beatDivs.splice(idx * g.top, 0, ...fill(g.top, null));
-  }
-  next.measures += 1;
-  // 換行記號跟著原來的小節往後移
-  next.breaks = (g.breaks || [])
-    .map((b) => (b >= idx ? b + 1 : b))
-    .filter((b) => b < next.measures - 1);
-  return { groove: collapseGrooveIfUniform(next), insertedAt: idx };
-}
-
-export function copyBeats(g, fromBeat, toBeat) {
-  const totalBeats = g.measures * g.top;
-  const a = clampInt(Math.min(fromBeat, toBeat), 0, totalBeats - 1, 0);
-  const b = clampInt(Math.max(fromBeat, toBeat), 0, totalBeats - 1, a);
-  const expanded = expandGrooveToTicks(g);
-  const tpb = TICKS_PER_BEAT;
-  const beats = [];
-  for (let gb = a; gb <= b; gb++) {
-    const cells = cellsPerBeatAt(g, gb);
-    const data = {};
-    const start = gb * tpb;
-    for (const key of INSTRUMENTS) {
-      data[key] = expanded[key].slice(start, start + tpb);
-    }
-    beats.push({ cells, data });
-  }
-  return {
-    top: g.top,
-    bottom: g.bottom,
-    beats,
-    fromBeat: a,
-    toBeat: b,
-    isWholeMeasures: a % g.top === 0 && (b - a + 1) % g.top === 0,
-  };
-}
-
-export function clearBeats(g, fromBeat, toBeat) {
-  const totalBeats = g.measures * g.top;
-  const a = clampInt(Math.min(fromBeat, toBeat), 0, totalBeats - 1, 0);
-  const b = clampInt(Math.max(fromBeat, toBeat), 0, totalBeats - 1, a);
-  const next = cloneGroove(g);
-  const tpb = storedTicksPerBeat(next);
-  for (let gb = a; gb <= b; gb++) {
-    const start = gb * tpb;
-    for (const key of INSTRUMENTS) {
-      const empty = key === "lyrics" ? "" : null;
-      for (let i = 0; i < tpb; i++) next[key][start + i] = empty;
-    }
-  }
-  return next;
-}
-
-export function pasteBeats(g, targetBeat, clip) {
-  if (!clip || !Array.isArray(clip.beats) || !clip.beats.length) {
-    return { error: "剪貼簿是空的，請先複製或剪下小節或拍子" };
-  }
-  const totalBeats = g.measures * g.top;
-  const startBeat = clampInt(targetBeat, 0, totalBeats - 1, 0);
-  const endBeat = startBeat + clip.beats.length;
-  const needMeasures = Math.ceil(endBeat / g.top);
-  if (needMeasures > MAX_MEASURES) {
-    return { error: `貼上後會超過 ${MAX_MEASURES} 小節上限，請改貼到較前面的位置` };
-  }
-  let base = cloneGroove(g);
-  while (base.measures < needMeasures) {
-    const ins = insertBlankMeasure(base, base.measures);
-    if (ins.error) return ins;
-    base = ins.groove;
-  }
-  const next = expandGrooveToTicks(base);
-  ensureBeatDivs(next);
-  const def = defaultCellsPerBeat(next);
-  const tpb = TICKS_PER_BEAT;
-  let hasSticking = false;
-  let maxTom = next.showToms || 0;
-  for (let k = 0; k < clip.beats.length; k++) {
-    const destGb = startBeat + k;
-    const src = clip.beats[k];
-    const offset = destGb * tpb;
-    for (const key of INSTRUMENTS) {
-      const vals = src.data[key] || fill(tpb, key === "lyrics" ? "" : null);
-      for (let i = 0; i < tpb; i++) {
-        next[key][offset + i] = vals[i];
-        if (key === "sticking" && vals[i]) hasSticking = true;
-        if (key === "tom1" && vals[i]) maxTom = Math.max(maxTom, 1);
-        if (key === "tom2" && vals[i]) maxTom = Math.max(maxTom, 2);
-        if (key === "tom3" && vals[i]) maxTom = Math.max(maxTom, 3);
-      }
-    }
-    const wantCells = BEAT_SUBDIV_OPTIONS.some(([n]) => n === src.cells) ? src.cells : null;
-    next.beatDivs[destGb] = wantCells && wantCells !== def ? wantCells : null;
-  }
-  if (hasSticking) next.showStickings = true;
-  next.showToms = maxTom;
-  return {
-    groove: collapseGrooveIfUniform(next),
-    fromBeat: startBeat,
-    toBeat: endBeat - 1,
-    addedMeasures: needMeasures - g.measures,
-  };
-}
-
-// ---- 2026-12-21R3：以「格子」為單位的剪下／複製／貼上（可只選一個八分、十六分、三十二分或連音格） ----
-
-function gcdSpan(a, b) {
-  a = Math.abs(a);
-  b = Math.abs(b);
-  while (b) [a, b] = [b, a % b];
-  return a;
-}
-
-/** 把 groove 轉成每拍 24 點的 tick 座標，並回傳每個 tick 對應的原本儲存索引（對不到的為 -1）。 */
-function tickView(g) {
-  const tpb = TICKS_PER_BEAT;
-  const beats = g.top * g.measures;
-  const stored = storedTicksPerBeat(g);
-  const expanded = expandGrooveToTicks(g);
-  const map = new Array(beats * tpb).fill(-1);
-  for (let gb = 0; gb < beats; gb++) {
-    if (stored === tpb) {
-      for (let t = 0; t < tpb; t++) map[gb * tpb + t] = gb * tpb + t;
-    } else {
-      for (let s = 0; s < stored; s++) {
-        const t = (s * tpb) / stored;
-        if (Number.isInteger(t)) map[gb * tpb + t] = gb * stored + s;
-      }
-    }
-  }
-  return { expanded, map, stored };
-}
-
-function tickFilled(expanded, tick) {
-  for (const key of INSTRUMENTS) {
-    const v = expanded[key] ? expanded[key][tick] : null;
-    if (v != null && v !== "") return true;
-  }
-  return false;
-}
-
-/**
- * 複製從 startTick 開始、長度 lenTicks 的片段（24 點／拍座標）。
- * 內容含鼓點、重音、R/L 手法與歌詞；同時記下片段經過的每一拍原本的分格，
- * 以及開頭與拍線的偏移（從第幾點開始），貼上時用來對齊時間位置。
- */
-export function copySpan(g, startTick, lenTicks) {
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const a = clampInt(startTick, 0, total, 0);
-  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
-  const { expanded } = tickView(g);
-  const data = {};
-  for (const key of INSTRUMENTS) data[key] = expanded[key].slice(a, a + len);
-  const beats = [];
-  const firstGb = Math.floor(a / tpb);
-  const lastGb = Math.floor((a + len - 1) / tpb);
-  for (let gb = firstGb; gb <= lastGb; gb++) {
-    beats.push({ cells: cellsPerBeatAt(g, gb), offset: gb * tpb - a });
-  }
-  return { kind: "span", top: g.top, len, phase: a % tpb, data, beats, startTick: a, noteDur: noteDurSlice(g, a, len) };
-}
-
-/** 舊格式（整拍）剪貼簿轉成片段格式。 */
-export function spanFromBeatClip(clip) {
-  if (!clip) return null;
-  if (clip.kind === "span") return clip;
-  if (!Array.isArray(clip.beats) || !clip.beats.length) return null;
-  const tpb = TICKS_PER_BEAT;
-  const data = {};
-  for (const key of INSTRUMENTS) data[key] = [];
-  const beats = [];
-  clip.beats.forEach((bt, k) => {
-    for (const key of INSTRUMENTS) {
-      const vals = bt.data[key] || fill(tpb, key === "lyrics" ? "" : null);
-      for (let i = 0; i < tpb; i++) data[key].push(vals[i]);
-    }
-    beats.push({ cells: bt.cells, offset: k * tpb });
-  });
-  return { kind: "span", top: clip.top, len: clip.beats.length * tpb, phase: 0, data, beats, legacyBeats: true };
-}
-
-/** 清空片段（剪下用）。 */
-export function clearSpan(g, startTick, lenTicks) {
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const a = clampInt(startTick, 0, total - 1, 0);
-  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
-  const { map, stored } = tickView(g);
-  const next = cloneGroove(g);
-  noteDurDropSpan(next, a, a + len);
-  for (let t = a; t < a + len; t++) {
-    const idx = map[t];
-    if (idx < 0) continue;
-    for (const key of INSTRUMENTS) next[key][idx] = key === "lyrics" ? "" : null;
-  }
-  return next;
-}
-
-/**
- * 從 destTick 開始覆蓋貼上片段，不推移後面的內容。
- * 貼上位置不在拍線上、或來源與目的地細分不同時，會替受影響的拍挑選能同時顯示
- * 原有內容與貼上內容的分格（例如 16 分＋3 連音可共用 6 連音？不行則 8 連音也無法，便改為提示）。
- * 若沒有任何可選分格能同時容納，回傳錯誤且不修改。
- */
-export function pasteSpan(g, destTick, clipInput) {
-  const clip = spanFromBeatClip(clipInput);
-  if (!clip || !clip.len) return { error: "剪貼簿是空的，請先複製或剪下" };
-  const tpb = TICKS_PER_BEAT;
-  const d = clampInt(destTick, 0, g.measures * g.top * tpb - 1, 0);
-  const endTick = d + clip.len;
-  const needMeasures = Math.ceil(endTick / (tpb * g.top));
-  if (needMeasures > MAX_MEASURES) {
-    return { error: "貼上後會超過 " + MAX_MEASURES + " 小節上限，請改貼到較前面的位置" };
-  }
-  let base = cloneGroove(g);
-  const origMeasures = base.measures;
-  while (base.measures < needMeasures) {
-    const ins = insertBlankMeasure(base, base.measures);
-    if (ins.error) return ins;
-    base = ins.groove;
-  }
-  const before = tickView(base);
-  const next = expandGrooveToTicks(base);
-  ensureBeatDivs(next);
-  const def = defaultCellsPerBeat(next);
-  const totalTicks = next.measures * next.top * tpb;
-  const firstGb = Math.floor(d / tpb);
-  const lastGb = Math.floor((Math.min(endTick, totalTicks) - 1) / tpb);
-
-  // 舊格式整拍貼上：完全沿用原本的整拍覆蓋行為
-  const legacyAligned = clip.legacyBeats && d % tpb === 0;
-  const srcCellsFor = new Map();
-  for (const bt of clip.beats) {
-    const srcStart = d + bt.offset;
-    const gb = Math.floor(srcStart / tpb);
-    if (srcStart % tpb === 0 && gb >= 0) srcCellsFor.set(gb, bt.cells);
-  }
-
-  const plans = [];
-  for (let gb = firstGb; gb <= lastGb; gb++) {
-    const bs = gb * tpb;
-    const destCells = cellsPerBeatAt(base, gb);
-    const destStep = tpb / destCells;
-    if (legacyAligned) {
-      plans.push({ gb, cells: srcCellsFor.has(gb) ? srcCellsFor.get(gb) : destCells, force: true });
-      continue;
-    }
-    // 這一拍貼上後會出現內容的位置
-    const required = [];
-    for (let t = 0; t < tpb; t++) {
-      const abs = bs + t;
-      const inSpan = abs >= d && abs < endTick;
-      const filled = inSpan ? (() => {
-        for (const key of INSTRUMENTS) {
-          const v = clip.data[key] ? clip.data[key][abs - d] : null;
-          if (v != null && v !== "") return true;
-        }
-        return false;
-      })() : tickFilled(next, abs);
-      if (filled) required.push(t);
-    }
-    const fits = (cells) => required.every((t) => t % (tpb / cells) === 0);
-    let chosen = null;
-    if (fits(destCells)) chosen = destCells;
-    else {
-      const src = srcCellsFor.get(gb);
-      const order = [];
-      if (src) order.push(src);
-      const unit = required.reduce((acc, t) => gcdSpan(acc, t), tpb);
-      order.push(tpb / unit);
-      order.push(8, 6, 4, 3, 2);
-      for (const c of order) {
-        if (BEAT_SUBDIV_OPTIONS.some(([n]) => n === c) && fits(c)) { chosen = c; break; }
-      }
-    }
-    if (chosen == null) {
-      const m = Math.floor(gb / g.top) + 1;
-      const b = (gb % g.top) + 1;
-      return { error: "貼上位置對不齊：第 " + m + " 小節第 " + b + " 拍原本的內容和貼上的內容無法放在同一種格子裡（例如 16 分和 3 連音錯開），請改貼到拍線上或先調整這一拍的分格" };
-    }
-    plans.push({ gb, cells: chosen, force: false });
-  }
-
-  noteDurDropSpan(next, d, Math.min(endTick, totalTicks));
-  if (clip.noteDur) {
-    for (const k of Object.keys(clip.noteDur)) for (const t of Object.keys(clip.noteDur[k])) {
-      const at = d + Number(t);
-      if (at < totalTicks) setExplicitDur(next, k, at, clip.noteDur[k][t]);
-    }
-  }
-  let hasSticking = false;
-  let maxTom = next.showToms || 0;
-  for (let t = d; t < Math.min(endTick, totalTicks); t++) {
-    for (const key of INSTRUMENTS) {
-      const vals = clip.data[key] || [];
-      const v = vals[t - d];
-      next[key][t] = v == null ? (key === "lyrics" ? "" : null) : v;
-      if (key === "sticking" && next[key][t]) hasSticking = true;
-      if (key === "tom1" && next[key][t]) maxTom = Math.max(maxTom, 1);
-      if (key === "tom2" && next[key][t]) maxTom = Math.max(maxTom, 2);
-      if (key === "tom3" && next[key][t]) maxTom = Math.max(maxTom, 3);
-    }
-  }
-  const changedDivs = [];
-  for (const p of plans) {
-    const want = BEAT_SUBDIV_OPTIONS.some(([n]) => n === p.cells) ? p.cells : null;
-    const prev = cellsPerBeatAt(base, p.gb);
-    next.beatDivs[p.gb] = want && want !== def ? want : null;
-    if (!p.force && want && want !== prev) changedDivs.push(p.gb);
-  }
-  if (hasSticking) next.showStickings = true;
-  next.showToms = maxTom;
-  return {
-    groove: collapseGrooveIfUniform(next),
-    startTick: d,
-    endTick,
-    addedMeasures: needMeasures - origMeasures,
-    changedDivs,
-  };
-}
-
-
-// ---- 2026-12-21R5：五線譜比照 Guitar Pro 編輯（點擊輸入鼓點、+/- 調時值、R 變休止符） ----
-
-const DRUM_KEYS = ["hh", "snare", "kick", "tom1", "tom2", "tom3"];
-
-function beatCanUseCells(g, gb, cells) {
-  const step = TICKS_PER_BEAT / cells;
-  const bs = gb * TICKS_PER_BEAT;
-  for (let t = 0; t < TICKS_PER_BEAT; t++) {
-    if (t % step === 0) continue;
-    const abs = bs + t;
-    for (const key of INSTRUMENTS) {
-      const v = g[key] && g[key][abs];
-      if (v != null && v !== "") return false;
-    }
-  }
-  return true;
-}
-
-/** 在指定 tick 位置輸入對應鼓件（不覆蓋其他鼓件，kick 與 foot 同時有則合成 both）。 */
-export function inputDrumAtTick(g, tick, target) {
-  if (!g || !target || !target.inst) return { groove: g, changed: false };
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const t = clampInt(tick, 0, total - 1, 0);
-  const { inst, value = "normal" } = target;
-  if (!DRUM_KEYS.includes(inst)) return { groove: g, changed: false };
-
-  let next = cloneGroove(g);
-  let tv = tickView(next);
-  let idx = tv.map[t];
-  if (idx < 0) {
-    next = expandGrooveToTicks(next);
-    ensureBeatDivs(next);
-    idx = t;
-  }
-
-  let newVal = value;
-  if (inst === "kick") {
-    const cur = next.kick[idx];
-    if (value === "normal" && (cur === "splash" || cur === "both")) newVal = "both";
-    else if (value === "splash" && (cur === "normal" || cur === "both")) newVal = "both";
-  }
-
-  const prevVal = next[inst][idx];
-  const needToms = inst === "tom3" ? 3 : inst === "tom2" ? 2 : inst === "tom1" ? 1 : 0;
-  const tomsChanged = needToms > (next.showToms || 0);
-  if (prevVal === newVal && !tomsChanged) return { groove: g, changed: false };
-
-  next[inst][idx] = newVal;
-  if (tomsChanged) next.showToms = needToms;
-  return { groove: next, changed: true };
-}
-
-/** 將選取範圍的鼓點變成休止符（保留歌詞與手法）。 */
-export function restSpan(g, startTick, lenTicks) {
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const a = clampInt(startTick, 0, total - 1, 0);
-  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
-  const { map } = tickView(g);
-  const next = cloneGroove(g);
-  noteDurDropSpan(next, a, a + len);
-  let changed = false;
-  for (let t = a; t < a + len; t++) {
-    const idx = map[t];
-    if (idx < 0) continue;
-    for (const key of DRUM_KEYS) {
-      if (next[key][idx] != null) {
-        next[key][idx] = null;
-        changed = true;
-      }
-    }
-  }
-  return { groove: changed ? next : g, changed };
-}
-
-/** 刪除指定鼓件（若未指定則清空範圍內所有鼓點，保留歌詞與手法）。 */
-export function deleteDrumInSpan(g, startTick, lenTicks, inst = null) {
-  if (!inst || !DRUM_KEYS.includes(inst)) return restSpan(g, startTick, lenTicks);
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const a = clampInt(startTick, 0, total - 1, 0);
-  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
-  const { map } = tickView(g);
-  const next = cloneGroove(g);
-  noteDurDropSpan(next, a, a + len, [inst]);
-  let changed = false;
-  for (let t = a; t < a + len; t++) {
-    const idx = map[t];
-    if (idx < 0) continue;
-    if (next[inst][idx] != null) {
-      next[inst][idx] = null;
-      changed = true;
-    }
-  }
-  return { groove: changed ? next : g, changed };
-}
-
-/**
- * 比照 Guitar Pro 調整選取音符的時值：
- * dir > 0（按 +）：時值變細（例：4分→8分→16分→32分；三連音→六連音），將選取音符細分為兩顆較細音符。
- * dir < 0（按 -）：時值變寬（例：32分→16分→8分→4分；六連音→三連音），吸收同拍內被覆蓋的相鄰次音符。
- * 每一拍總長固定 24 tick，小節長度絕對不變、後面小節絕不錯位。
- */
-export function changeSelectionDuration(g, startTick, lenTicks, dir, { inst = null } = {}) {
-  if (!g || !dir) return { groove: g, changed: false };
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const a = clampInt(startTick, 0, total - 1, 0);
-  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
-  const end = Math.min(total, a + len);
-
-  const next = expandGrooveToTicks(g);
-  ensureBeatDivs(next);
-  const def = defaultCellsPerBeat(next);
-  const firstGb = Math.floor(a / tpb);
-  const lastGb = Math.floor((end - 1) / tpb);
-  let changed = false;
-  let noteChanged = false;
-  let gridOnlyChanged = false;
-
-  for (let gb = firstGb; gb <= lastGb; gb++) {
-    const bs = gb * tpb;
-    const be = bs + tpb;
-    const selLo = Math.max(a, bs);
-    const selHi = Math.min(end, be);
-    const curCells = cellsPerBeatAt(next, gb);
-    const isTrip = curCells === 3 || curCells === 6;
-    const ladder = isTrip ? [24, 8, 4] : [24, 12, 6, 3];
-
-    let keys = inst && DRUM_KEYS.includes(inst) ? [inst] : DRUM_KEYS;
-    // 若指定鼓件在選取範圍沒有音，改對範圍內所有有音的鼓件作用
-    const hasKeyHit = (ks) => {
-      for (const k of ks) {
-        for (let t = selLo; t < selHi; t++) {
-          if (next[k][t] != null) return true;
-        }
-      }
-      return false;
-    };
-    if (keys.length === 1 && !hasKeyHit(keys)) keys = DRUM_KEYS;
-
-    if (!hasKeyHit(keys)) {
-      // 選到的是休止符／空白格：調整這一拍的分格細度
-      const wantCells = dir > 0
-        ? (isTrip ? (curCells < 6 ? 6 : curCells) : (curCells < 4 ? 4 : curCells < 8 ? 8 : curCells))
-        : (isTrip ? (curCells > 3 ? 3 : curCells) : (curCells > 4 ? 4 : curCells > 2 ? 2 : curCells));
-      if (wantCells !== curCells && (dir > 0 || beatCanUseCells(next, gb, wantCells))) {
-        next.beatDivs[gb] = wantCells === def ? null : wantCells;
-        changed = true;
-        gridOnlyChanged = true;
-      }
-      continue;
-    }
-
-    let needCells = curCells;
-
-    if (dir > 0) {
-      // + 變細
-      for (const k of keys) {
-        const allOnsets = [];
-        for (let t = bs; t < be; t++) if (next[k][t] != null) allOnsets.push(t);
-        const selOnsets = allOnsets.filter((t) => t >= selLo && t < selHi);
-        if (!selOnsets.length) continue;
-
-        const splits = [];
-        for (const t of selOnsets) {
-          const idxAll = allOnsets.indexOf(t);
-          const nextOnset = idxAll + 1 < allOnsets.length ? allOnsets[idxAll + 1] : be;
-          const span = nextOnset - t;
-          // 找出目前最接近且 <= span 的階梯時值
-          let curIdx = ladder.findIndex((d) => d <= span);
-          if (curIdx < 0) curIdx = ladder.length - 1;
-          if (curIdx >= ladder.length - 1) continue; // 已是最細
-          const newDur = ladder[curIdx + 1];
-          const mid = t + newDur;
-          if (mid < be && next[k][mid] == null) {
-            splits.push({ tick: mid, val: next[k][t], newDur });
-          }
-        }
-        for (const sp of splits) {
-          next[k][sp.tick] = sp.val;
-          const req = Math.round(tpb / sp.newDur);
-          if (req > needCells) needCells = req;
-          changed = true;
-          noteChanged = true;
-        }
-      }
-      if (needCells !== curCells) {
-        next.beatDivs[gb] = needCells === def ? null : needCells;
-        changed = true;
-      }
-    } else {
-      // - 變寬
-      for (const k of keys) {
-        const allOnsets = [];
-        for (let t = bs; t < be; t++) if (next[k][t] != null) allOnsets.push(t);
-        const selOnsets = allOnsets.filter((t) => t >= selLo && t < selHi);
-        if (!selOnsets.length) continue;
-
-        if (selOnsets.length === 1) {
-          const t = selOnsets[0];
-          const idxAll = allOnsets.indexOf(t);
-          const nextOnset = idxAll + 1 < allOnsets.length ? allOnsets[idxAll + 1] : be;
-          const span = nextOnset - t;
-          // 找嚴格大於 span 的下一個較寬時值
-          let newDur = null;
-          for (let i = ladder.length - 1; i >= 0; i--) {
-            if (ladder[i] > span) { newDur = ladder[i]; break; }
-          }
-          if (newDur == null) continue;
-          const clearUntil = Math.min(be, t + newDur);
-          for (let ct = t + 1; ct < clearUntil; ct++) {
-            if (next[k][ct] != null) {
-              next[k][ct] = null;
-              changed = true;
-              noteChanged = true;
-            }
-          }
-        } else {
-          // 框選多顆音符：找出選取內最細的間隔，往上一階合併
-          let minSpan = tpb;
-          for (const t of selOnsets) {
-            const idxAll = allOnsets.indexOf(t);
-            const nextOnset = idxAll + 1 < allOnsets.length ? allOnsets[idxAll + 1] : be;
-            minSpan = Math.min(minSpan, nextOnset - t);
-          }
-          let newDur = null;
-          for (let i = ladder.length - 1; i >= 0; i--) {
-            if (ladder[i] > minSpan) { newDur = ladder[i]; break; }
-          }
-          if (newDur == null) continue;
-          const base = selOnsets[0];
-          for (const t of selOnsets) {
-            if ((t - base) % newDur !== 0) {
-              next[k][t] = null;
-              changed = true;
-              noteChanged = true;
-            }
-          }
-        }
-      }
-      // 變寬後若不再需要過細的分格，順便收斂回較乾淨的格數（不低於預設）
-      if (isTrip) {
-        if (curCells === 6 && beatCanUseCells(next, gb, 3)) {
-          next.beatDivs[gb] = 3 === def ? null : 3;
-        }
-      } else {
-        let target = curCells;
-        if (target === 8 && beatCanUseCells(next, gb, 4)) target = 4;
-        if (target === 4 && def <= 2 && beatCanUseCells(next, gb, 2)) target = 2;
-        if (target !== curCells) {
-          next.beatDivs[gb] = target === def ? null : target;
-        }
-      }
-    }
-  }
-
-  if (!changed) return { groove: g, changed: false };
-  const finalGroove = hasBeatDivs(next) ? next : collapseGrooveIfUniform(next);
-  return { groove: finalGroove, changed: true, noteChanged, gridOnlyChanged };
-}
-
-// ---- 2026-12-21R11：比照 Guitar Pro 的明確音符時值 ----
-
-// 20261221R11：小節增刪、複製貼上、清空時，明確時值 noteDur 要跟著音符移動或一起清掉。
-function noteDurShiftMeasures(g, atIdx, delta) {
-  if (!g.noteDur || !delta) return;
-  const mt = g.top * TICKS_PER_BEAT;
-  const cut = atIdx * mt;
-  for (const k of Object.keys(g.noteDur)) {
-    const m = g.noteDur[k] || {};
-    const out = {};
-    for (const t of Object.keys(m).map(Number)) {
-      if (delta < 0 && t >= cut && t < cut - delta * mt) continue;
-      const nt = (delta > 0 ? t >= cut : t >= cut - delta * mt) ? t + delta * mt : t;
-      out[nt] = m[t];
-    }
-    g.noteDur[k] = out;
-  }
-}
-function noteDurDropSpan(g, a, b, keys) {
-  if (!g.noteDur) return;
-  for (const k of (keys || Object.keys(g.noteDur))) {
-    const m = g.noteDur[k];
-    if (!m) continue;
-    for (const t of Object.keys(m).map(Number)) if (t >= a && t < b) delete m[t];
-  }
-}
-function noteDurSlice(g, a, len) {
-  const out = {};
-  if (!g.noteDur) return out;
-  for (const k of Object.keys(g.noteDur)) {
-    const m = g.noteDur[k] || {};
-    for (const t of Object.keys(m).map(Number)) if (t >= a && t < a + len) {
-      if (!out[k]) out[k] = {};
-      out[k][t - a] = m[t];
-    }
-  }
-  return out;
-}
-
-// g.noteDur[鼓件][tick] = 這顆音的明確時值（單位：1/96 全音符；四分＝24）。沒設定時照原本規則自動延長。
-// tick 一律用 24 格／拍的位置：tick = 小節 × 每小節拍數 × 24 + 拍內位置。
-export const DUR_UNIT_WHOLE = 96;
-const DUR_DRUMS = ["hh", "snare", "kick", "tom1", "tom2", "tom3"];
-// 20261221R13：休止符的明確時值存在 noteDur.rest（上聲部／不分聲部）與 noteDur.restfeet（下聲部）
-const REST_DUR_KEYS = ["rest", "restfeet"];
-
-function durScale(g) {
-  return TICKS_PER_BEAT / storedTicksPerBeat(g);
-}
-
-export function hasExplicitDurations(g) {
-  if (!g || !g.noteDur) return false;
-  return DUR_DRUMS.concat(REST_DUR_KEYS).some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).length > 0);
-}
-
-function explicitDurAt(g, key, tick) {
-  const d = g.noteDur && g.noteDur[key] && g.noteDur[key][tick];
-  return d > 0 ? d : null;
-}
-
-function noteDurToParam(g) {
-  if (!hasExplicitDurations(g)) return "";
-  const bits = [];
-  for (const k of DUR_DRUMS.concat(REST_DUR_KEYS)) {
-    const m = g.noteDur[k];
-    if (!m) continue;
-    for (const t of Object.keys(m).map(Number).sort((a, b) => a - b)) bits.push(k + "." + t + "." + m[t]);
-  }
-  return bits.join("_");
-}
-
-function noteDurFromParam(g, text) {
-  if (!text) return;
-  const out = {};
-  for (const bit of String(text).split("_")) {
-    // 20261221R14：附點時值會寫成小數（例如 4.5），不能直接用「.」切開三段
-    const parts = bit.split(".");
-    const k = parts[0], t = parts[1], d = parts.slice(2).join(".");
-    if (!DUR_DRUMS.includes(k) && !REST_DUR_KEYS.includes(k)) continue;
-    const tick = Number(t), dur = Number(d);
-    if (!Number.isFinite(tick) || !(dur > 0)) continue;
-    if (!out[k]) out[k] = {};
-    out[k][tick] = dur;
-  }
-  if (Object.keys(out).length) g.noteDur = out;
-}
-
-function setExplicitDur(g, key, tick, dur) {
-  if (!g.noteDur) g.noteDur = {};
-  if (!g.noteDur[key]) g.noteDur[key] = {};
-  if (dur > 0) g.noteDur[key][tick] = dur;
-  else delete g.noteDur[key][tick];
-}
-
-function voiceKeysFor(voice) {
-  if (voice === "hands") return ["hh", "snare", "tom1", "tom2", "tom3"];
-  if (voice === "feet") return ["kick"];
-  return DUR_DRUMS;
-}
-
-function voiceExplicitDur(g, tick, voice) {
-  let best = null;
-  for (const k of voiceKeysFor(voice)) {
-    const d = explicitDurAt(g, k, tick);
-    if (d && (!best || d > best)) best = d;
-  }
-  return best;
-}
-
-function measureHasExplicit(g, m, voice) {
-  if (!hasExplicitDurations(g)) return false;
-  const a = m * g.top * TICKS_PER_BEAT;
-  const b = a + g.top * TICKS_PER_BEAT;
-  const rk = voice === "feet" ? "restfeet" : "rest";
-  return voiceKeysFor(voice).concat([rk]).some((k) => g.noteDur[k] && Object.keys(g.noteDur[k]).some((t) => Number(t) >= a && Number(t) < b));
-}
-
-export function durationName(units) {
-  const map = { 3: "三十二分音符", 4.5: "附點三十二分音符", 6: "十六分音符", 9: "附點十六分音符", 12: "八分音符", 18: "附點八分音符", 24: "四分音符", 36: "附點四分音符", 48: "二分音符", 72: "附點二分音符", 96: "全音符", 4: "三連音十六分音符", 8: "三連音八分音符", 16: "三連音四分音符" };
-  return map[units] || (units + "/24 拍");
-}
-
-function abcLenSuffix(units, unit) {
-  const mult = units / (DUR_UNIT_WHOLE / unit);
-  const near = (v) => Math.abs(mult - v) < 1e-9;
-  if (near(1)) return "";
-  if (near(0.5)) return "/2";
-  if (near(0.25)) return "/4";
-  if (Math.abs(mult - Math.round(mult)) < 1e-9) return String(Math.round(mult));
-  for (const den of [2, 4, 8]) {
-    const num = mult * den;
-    if (Math.abs(num - Math.round(num)) < 1e-9) return Math.round(num) + "/" + den;
-  }
-  return "";
-}
-
-function tokenPrefix(token) {
-  const m = /^((?:"[^"]*"|![^!]*!|\{[^}]*\})*)/.exec(String(token || ""));
-  return m ? m[1] : "";
-}
-
-function restPiecesForUnits(units) {
-  const table = [96, 72, 48, 36, 24, 18, 12, 9, 6, 4.5, 3, 1.5];
-  const out = [];
-  let left = units;
-  let guard = 0;
-  while (left > 1e-6 && guard++ < 64) {
-    const take = table.find((v) => v <= left + 1e-6) || left;
-    out.push(take);
-    left -= take;
-  }
-  return out;
-}
-
-export function layoutExplicitBar(g, m, unit, voice, ctx) {
-  const scale = durScale(g);
-  const npm = notesPerMeasureOf(g);
-  const mStartIdx = m * npm;
-  const tickOf = (i) => Math.round((i - mStartIdx) * scale);
-  const barUnits = g.top * (4 / g.bottom) * 24;
-  const tokens = [];
-  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, mStartIdx + i, voice, ctx));
-  const idxAtTick = new Map();
-  for (let i = 0; i < npm; i++) idxAtTick.set(tickOf(mStartIdx + i), i);
-  const onsets = [];
-  for (let i = 0; i < npm; i++) if (!isRestToken(tokens[i])) onsets.push(i);
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const events = [];
-  for (let k = 0; k < onsets.length; k++) {
-    const i = onsets[k];
-    const t = tickOf(mStartIdx + i);
-    const explicit = voiceExplicitDur(g, m * barTicks + t, voice);
-    let dur;
-    if (explicit) dur = explicit;
-    else {
-      const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
-      let next = beatEnd;
-      if (k + 1 < onsets.length) {
-        const nt = tickOf(mStartIdx + onsets[k + 1]);
-        if (nt < beatEnd) next = nt;
-      }
-      dur = next - t;
-    }
-    events.push({ i, t, dur, token: tokens[i] });
-  }
-  let out = "";
-  let pos = 0;
-  let written = 0;
-  const restKey = voice === "feet" ? "restfeet" : "rest";
-  const restDurAt = (t) => explicitDurAt(g, restKey, m * barTicks + t);
-  const emitRests = (fromTick, toTick, allowOverflow = false) => {
-    if (toTick <= fromTick) return;
-    // 明確休止符時值：從該休止符起點寫出指定長度
-    let cur = fromTick;
-    let guard = 0;
-    while (cur < toTick && guard++ < 200) {
-      const i0 = idxAtTick.get(cur);
-      const src0 = i0 != null ? tokens[i0] : "z";
-      const kind0 = isHiddenRestToken(src0) ? "x" : "z";
-      const ex = restDurAt(cur);
-      if (ex) {
-        const prefix0 = tokenPrefix(src0);
-        out += prefix0 + kind0 + abcLenSuffix(ex, unit);
-        written += ex;
-        cur += ex;
-        continue;
-      }
-      // 下一個切點：下一個明確休止符起點、有標記的位置、或區段結尾
-      let nxt = toTick;
-      for (let t = cur + 1; t < toTick; t++) {
-        const i = idxAtTick.get(t);
-        if (restDurAt(t) || (i != null && tokenPrefix(tokens[i]))) { nxt = t; break; }
-      }
-      const prefix = tokenPrefix(src0);
-      for (const piece of restPiecesForUnits(nxt - cur)) {
-        out += prefix + kind0 + abcLenSuffix(piece, unit);
-        written += piece;
-      }
-      cur = nxt;
-    }
-    // 休止符被加寬超過後面的音符／小節結尾：照樣畫出超出的部分（超拍由紅字提示）
-    if (allowOverflow && cur > toTick) {
-      // 已在上面寫出
-    }
-  };
-  for (const ev of events) {
-    if (ev.t > pos) {
-      emitRests(pos, ev.t);
-      pos = ev.t;
-    }
-    out += ev.token + abcLenSuffix(ev.dur, unit);
-    written += ev.dur;
-    pos = pos + ev.dur;
-  }
-  if (pos < barTicks) emitRests(pos, barTicks);
-  if (!out && !events.length) {
-    // 整小節空白：從第 0 格開始的休止符（可能被改過時值）
-    const hidden = tokens.length && tokens.every((t) => isHiddenRestToken(t));
-    emitRests(0, barTicks);
-    if (hidden) out = out.replace(/z/g, "x");
-  }
-  if (!out) {
-    out = "z" + abcLenSuffix(barUnits, unit);
-    written = barUnits;
-  }
-  return { text: out, units: written };
-}
-
-// 20261221R14：列出某小節某聲部「畫出來的事件」及其真實起點（單位：四分＝24）。
-// 前面音符／休止符被加長而超出時，ABC 累計時間會把後面的事件往右推，但模型裡的起點不變；
-// 點選時要用這裡的真實起點對應，不能用 ABC 累計時間。回傳順序與 ABC 輸出順序相同。
-// 沒有明確時值的小節回傳 null（此時累計時間不會偏移）。
-export function measureEventTimeline(g, m, voice) {
-  const evs = [];
-  const scale = durScale(g);
-  const npm = notesPerMeasureOf(g);
-  const mStartIdx = m * npm;
-  const tickOf = (i) => Math.round((i - mStartIdx) * scale);
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const tokens = [];
-  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, mStartIdx + i, voice, { hasHands: true, hasFeet: true, split: !!g.split }));
-  if (!measureHasExplicit(g, m, voice)) {
-    if (tokens.length && tokens.every((t) => t === "z" || t === "x")) {
-      evs.push({ t: 0, rest: true, hidden: tokens[0] === "x" });
-      return evs;
-    }
-    return null;
-  }
-  const idxAtTick = new Map();
-  for (let i = 0; i < npm; i++) idxAtTick.set(tickOf(mStartIdx + i), i);
-  const onsets = [];
-  for (let i = 0; i < npm; i++) if (!isRestToken(tokens[i])) onsets.push(i);
-  const notes = [];
-  for (let k = 0; k < onsets.length; k++) {
-    const i = onsets[k];
-    const t = tickOf(mStartIdx + i);
-    const explicit = voiceExplicitDur(g, m * barTicks + t, voice);
-    let dur;
-    if (explicit) dur = explicit;
-    else {
-      const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
-      let next = beatEnd;
-      if (k + 1 < onsets.length) {
-        const nt = tickOf(mStartIdx + onsets[k + 1]);
-        if (nt < beatEnd) next = nt;
-      }
-      dur = next - t;
-    }
-    notes.push({ t, dur });
-  }
-  const restKey = voice === "feet" ? "restfeet" : "rest";
-  const restDurAt = (t) => explicitDurAt(g, restKey, m * barTicks + t);
-  const emitRests = (fromTick, toTick) => {
-    if (toTick <= fromTick) return;
-    let cur = fromTick;
-    let guard = 0;
-    while (cur < toTick && guard++ < 200) {
-      const i0 = idxAtTick.get(cur);
-      const src0 = i0 != null ? tokens[i0] : "z";
-      const hidden = isHiddenRestToken(src0);
-      const ex = restDurAt(cur);
-      if (ex) { evs.push({ t: cur, rest: true, hidden }); cur += ex; continue; }
-      let nxt = toTick;
-      for (let t = cur + 1; t < toTick; t++) {
-        const i = idxAtTick.get(t);
-        if (restDurAt(t) || (i != null && tokenPrefix(tokens[i]))) { nxt = t; break; }
-      }
-      for (const piece of restPiecesForUnits(nxt - cur)) { evs.push({ t: cur, rest: true, hidden }); cur += piece; }
-    }
-  };
-  let pos = 0;
-  for (const ev of notes) {
-    if (ev.t > pos) { emitRests(pos, ev.t); pos = ev.t; }
-    evs.push({ t: ev.t, rest: false, hidden: false });
-    pos = pos + ev.dur;
-  }
-  if (pos < barTicks) emitRests(pos, barTicks);
-  if (!evs.length && !notes.length) {
-    const hidden = tokens.length && tokens.every((t) => isHiddenRestToken(t));
-    emitRests(0, barTicks);
-    if (hidden) for (const e of evs) e.hidden = true;
-  }
-  if (!evs.length) evs.push({ t: 0, rest: true, hidden: false });
-  return evs;
-}
-
-export function measureDurationStatus(g) {
-  const res = [];
-  if (!g) return res;
-  const barUnits = g.top * (4 / g.bottom) * 24;
-  const unit = abcUnitFor(g);
-  const split = !!g.split;
-  for (let m = 0; m < g.measures; m++) {
-    let over = false, under = false;
-    if (hasExplicitDurations(g) && (measureHasExplicit(g, m, "all") || measureHasExplicit(g, m, "hands") || measureHasExplicit(g, m, "feet"))) {
-      const voices = split ? ["hands", "feet"] : ["all"];
-      for (const v of voices) {
-        const ctx = { hasHands: true, hasFeet: true, split };
-        const r = layoutExplicitBar(g, m, unit, v, ctx);
-        if (r.units > barUnits + 1e-6) over = true;
-        else if (r.units < barUnits - 1e-6) under = true;
-      }
-    }
-    res.push({ m, over, under, bad: over || under });
-  }
-  return res;
-}
-
-function voiceOfInst(inst) {
-  if (inst === "kick") return "feet";
-  if (inst) return "hands";
-  return null;
-}
-
-/** 選取位置上這個聲部（或全部）有音的鼓件 */
-function soundingDrumsAt(g, tick, voice) {
-  const { expanded } = tickView(g);
-  return voiceKeysFor(voice || "all").filter((k) => expanded[k] && expanded[k][tick] != null);
-}
-
-function voiceOnsetsInMeasure(g, m, voice) {
-  const { expanded } = tickView(g);
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const out = [];
-  for (let t = 0; t < barTicks; t++) {
-    const tick = m * barTicks + t;
-    const idx = tick; // expanded 已是 24 格
-    const hit = voiceKeysFor(voice || "all").some((k) => expanded[k] && expanded[k][idx] != null);
-    if (hit) out.push(t);
-  }
-  return out;
-}
-
-/** 目前寫出來的時值（24 格單位） */
-export function currentNoteDuration(g, tick, inst = null) {
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const m = Math.floor(tick / barTicks);
-  const t = tick - m * barTicks;
-  const voice = g.split ? voiceOfInst(inst) || "hands" : "all";
-  const keys = inst && DRUM_KEYS.includes(inst) ? [inst] : voiceKeysFor(voice);
-  for (const k of keys) {
-    const d = explicitDurAt(g, k, tick);
-    if (d) return d;
-  }
-  const onsets = voiceOnsetsInMeasure(g, m, voice);
-  const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
-  let next = beatEnd;
-  for (const o of onsets) if (o > t && o < next) next = o;
-  return next - t;
-}
-
-function tripletBeatAt(g, tick) {
-  const gb = Math.floor(tick / TICKS_PER_BEAT);
-  const c = cellsPerBeatAt(g, gb);
-  return c === 3 || c === 6 || c === 12;
-}
-
-function durationLadder(g, tick, cur) {
-  const trip = tripletBeatAt(g, tick);
-  const base = trip ? [4, 8, 16, 24, 48, 96] : [3, 6, 12, 24, 48, 96];
-  const set = new Set(base);
-  if (!trip) for (const b of base) if (b * 1.5 <= 144 && b !== 96) set.add(b * 1.5);
-  if (cur) set.add(cur);
-  return [...set].sort((a, b) => a - b);
-}
-
-/**
- * 比照 GP：只改選到那顆音（該聲部）的時值，不新增音符。
- * op: "finer"（+）、"wider"（-）、"dot"（.）
- */
-export function changeNoteDurationGP(g, tick, op, inst = null) {
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const total = g.measures * barTicks;
-  if (!(tick >= 0 && tick < total)) return { groove: g, changed: false, reason: "none" };
-  const voice = g.split ? voiceOfInst(inst) || null : null;
-  let drums = soundingDrumsAt(g, tick, voice);
-  if (!drums.length && inst) drums = soundingDrumsAt(g, tick, null);
-  if (!drums.length) return { groove: g, changed: false, reason: "rest" };
-  const useInst = drums.includes(inst) ? inst : drums[0];
-  const cur = currentNoteDuration(g, tick, useInst);
-  const trip = tripletBeatAt(g, tick);
-  const plain = trip ? [4, 8, 16, 24, 48, 96] : [3, 6, 12, 24, 48, 96];
-  const dotted = [4.5, 9, 18, 36, 72].some((v) => Math.abs(v - cur) < 1e-6);
-  let want = null;
-  if (op === "dot") {
-    if (trip) return { groove: g, changed: false, reason: "triplet", cur };
-    want = dotted ? cur / 1.5 : cur * 1.5;
-    if (want > 144) return { groove: g, changed: false, reason: "widest", cur };
-  } else if (op === "finer") {
-    if (dotted) want = cur / 1.5;
-    else {
-      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
-      if (i <= 0) return { groove: g, changed: false, reason: "finest", cur };
-      want = plain[i - 1];
-    }
-  } else {
-    if (dotted) {
-      const nx = plain.find((v) => v > cur + 1e-6);
-      if (!nx) return { groove: g, changed: false, reason: "widest", cur };
-      want = nx;
-    } else {
-      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
-      if (i < 0) {
-        const nx = plain.find((v) => v > cur + 1e-6);
-        if (!nx) return { groove: g, changed: false, reason: "widest", cur };
-        want = nx;
-      } else {
-        if (i >= plain.length - 1) return { groove: g, changed: false, reason: "widest", cur };
-        want = plain[i + 1];
-      }
-    }
-  }
-  const next = cloneGroove(g);
-  // 目標鼓件：該聲部在這個位置的所有鼓件一起改（同一個符桿的和弦）
-  for (const k of drums) setExplicitDur(next, k, tick, want);
-  // 需要更細的格子才能放下這顆音的起點：確保該拍分格包含此位置（起點本來就在格子上，不必改）
-  return { groove: next, changed: true, cur, want, drums };
-}
-
-/** 休止：只清掉該聲部（Split 時） */
-// 20261221R12：Enter 切換關閉時，大鼓與左腳踩鈸分開處理（both 只拿掉其中一個）。
-export function deleteKickPartAtTick(g, tick, value) {
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const t = clampInt(tick, 0, total - 1, 0);
-  const { map } = tickView(g);
-  const idx = map[t];
-  if (idx < 0) return { groove: g, changed: false };
-  const cur = g.kick[idx];
-  if (cur == null) return { groove: g, changed: false };
-  let nv = null;
-  if (value === "splash") nv = cur === "both" ? "normal" : cur === "splash" ? null : cur;
-  else nv = cur === "both" ? "splash" : cur === "normal" ? null : cur;
-  if (nv === cur) return { groove: g, changed: false };
-  const next = cloneGroove(g);
-  next.kick[idx] = nv;
-  return { groove: next, changed: true };
-}
-
-export function restNoteGP(g, startTick, lenTicks, inst = null) {
-  if (!g.split || !inst) return restSpan(g, startTick, lenTicks);
-  const voice = voiceOfInst(inst);
-  const tpb = TICKS_PER_BEAT;
-  const total = g.measures * g.top * tpb;
-  const a = clampInt(startTick, 0, total - 1, 0);
-  const len = Math.max(1, Math.min(total - a, Math.round(lenTicks) || 1));
-  const { map } = tickView(g);
-  const next = cloneGroove(g);
-  let changed = false;
-  for (let t = a; t < a + len; t++) {
-    const idx = map[t];
-    if (idx < 0) continue;
-    for (const key of voiceKeysFor(voice)) {
-      if (next[key][idx] != null) {
-        next[key][idx] = null;
-        changed = true;
-      }
-      if (next.noteDur && next.noteDur[key]) delete next.noteDur[key][t];
-    }
-  }
-  return { groove: changed ? next : g, changed };
-}
-
-export function soundingAtTick(g, tick, inst = null) {
-  const voice = g.split ? voiceOfInst(inst) : null;
-  let drums = soundingDrumsAt(g, tick, voice);
-  if (!drums.length && inst) drums = soundingDrumsAt(g, tick, null);
-  return drums.length > 0;
-}
-
-
-// ---- 20261221R13：休止符也能選取並用 +／-／. 調整時值（比照 Guitar Pro） ----
-function restKeyForVoice(voice) {
-  return voice === "feet" ? "restfeet" : "rest";
-}
-
-function voiceTokenHidden(g, m, voice) {
-  // 這個聲部在此小節是否整小節都是隱形休止符
-  return false;
-}
-
-/** 列出某小節某聲部畫出來的事件（音符與休止符），tick 為小節內 24 格位置 */
-export function voiceEventsInMeasure(g, m, voice) {
-  const unit = abcUnitFor(g);
-  const lay = layoutExplicitBar(g, m, unit, voice, { hasHands: true, hasFeet: true, split: !!g.split });
-  return lay;
-}
-
-function restSegmentsInMeasure(g, m, voice) {
-  // 依 layoutExplicitBar 同樣規則，算出休止符片段：[{ t, dur, onset }]
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const barUnits = g.top * (4 / g.bottom) * 24;
-  const scale = durScale(g);
-  const npm = notesPerMeasureOf(g);
-  const mStartIdx = m * npm;
-  const tickOf = (i) => Math.round((i - mStartIdx) * scale);
-  const tokens = [];
-  for (let i = 0; i < npm; i++) tokens.push(abcToken(g, mStartIdx + i, voice, { hasHands: true, hasFeet: true, split: !!g.split }));
-  const idxAtTick = new Map();
-  for (let i = 0; i < npm; i++) idxAtTick.set(tickOf(mStartIdx + i), i);
-  const onsets = [];
-  for (let i = 0; i < npm; i++) if (!isRestToken(tokens[i])) onsets.push(i);
-  const restKey = restKeyForVoice(voice);
-  const restDurAt = (t) => explicitDurAt(g, restKey, m * barTicks + t);
-  const events = [];
-  const explicitLayout = measureHasExplicit(g, m, voice);
-  for (let k = 0; k < onsets.length; k++) {
-    const i = onsets[k];
-    const t = tickOf(mStartIdx + i);
-    let dur;
-    const explicit = voiceExplicitDur(g, m * barTicks + t, voice);
-    if (explicitLayout && explicit) dur = explicit;
-    else {
-      const beatEnd = (Math.floor(t / TICKS_PER_BEAT) + 1) * TICKS_PER_BEAT;
-      let next = beatEnd;
-      if (k + 1 < onsets.length) {
-        const nt = tickOf(mStartIdx + onsets[k + 1]);
-        if (nt < beatEnd) next = nt;
-      }
-      dur = next - t;
-    }
-    events.push({ t, dur });
-  }
-  const segs = [];
-  const gap = (from, to) => {
-    let cur = from;
-    let guard = 0;
-    while (cur < to && guard++ < 200) {
-      const ex = restDurAt(cur);
-      if (ex) { segs.push({ t: cur, dur: ex }); cur += ex; continue; }
-      let nxt = to;
-      for (let t = cur + 1; t < to; t++) {
-        const i = idxAtTick.get(t);
-        if (restDurAt(t) || (explicitLayout && i != null && tokenPrefix(tokens[i]))) { nxt = t; break; }
-      }
-      if (!explicitLayout) {
-        // 非明確排版：整段依 restPiecesForUnits 或原本規則切；近似用 restPiecesForUnits
-        for (const piece of restPiecesForUnits(nxt - cur)) { segs.push({ t: cur, dur: piece }); cur += piece; }
-      } else {
-        for (const piece of restPiecesForUnits(nxt - cur)) { segs.push({ t: cur, dur: piece }); cur += piece; }
-      }
-    }
-  };
-  let pos = 0;
-  for (const ev of events) {
-    if (ev.t > pos) gap(pos, ev.t);
-    pos = Math.max(pos, ev.t + ev.dur);
-  }
-  if (pos < barUnits) gap(pos, barUnits);
-  return segs;
-}
-
-/** 找出 tick 所在（或起點）的休止符片段；回傳 { start, dur, voice } 或 null */
-export function restSegmentAt(g, tick, voice = null) {
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const m = Math.floor(tick / barTicks);
-  const t = tick - m * barTicks;
-  const voices = voice ? [voice] : g.split ? ["hands", "feet"] : ["all"];
-  for (const v of voices) {
-    const segs = restSegmentsInMeasure(g, m, v);
-    let hit = segs.find((s) => Math.abs(s.t - t) < 1e-6) || segs.find((s) => t > s.t && t < s.t + s.dur);
-    if (hit) return { start: m * barTicks + hit.t, dur: hit.dur, voice: v };
-  }
-  return null;
-}
-
-export function changeRestDurationGP(g, tick, op, voice = null) {
-  const seg = restSegmentAt(g, tick, voice);
-  if (!seg) return { groove: g, changed: false, reason: "none" };
-  const cur = seg.dur;
-  const trip = tripletBeatAt(g, seg.start);
-  const plain = trip ? [4, 8, 16, 24, 48, 96] : [3, 6, 12, 24, 48, 96];
-  const dotted = [4.5, 9, 18, 36, 72].some((v) => Math.abs(v - cur) < 1e-6);
-  let want = null;
-  if (op === "dot") {
-    if (trip) return { groove: g, changed: false, reason: "triplet", cur };
-    want = dotted ? cur / 1.5 : cur * 1.5;
-  } else if (op === "finer") {
-    if (dotted) want = cur / 1.5;
-    else {
-      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
-      if (i < 0) { const pv = [...plain].reverse().find((v) => v < cur - 1e-6); if (!pv) return { groove: g, changed: false, reason: "finest", cur }; want = pv; }
-      else { if (i <= 0) return { groove: g, changed: false, reason: "finest", cur }; want = plain[i - 1]; }
-    }
-  } else {
-    if (dotted) {
-      const nx = plain.find((v) => v > cur + 1e-6);
-      if (!nx) return { groove: g, changed: false, reason: "widest", cur };
-      want = nx;
-    } else {
-      const i = plain.findIndex((v) => Math.abs(v - cur) < 1e-6);
-      if (i < 0) { const nx = plain.find((v) => v > cur + 1e-6); if (!nx) return { groove: g, changed: false, reason: "widest", cur }; want = nx; }
-      else { if (i >= plain.length - 1) return { groove: g, changed: false, reason: "widest", cur }; want = plain[i + 1]; }
-    }
-  }
-  const next = cloneGroove(g);
-  const key = restKeyForVoice(seg.voice);
-  // 這個休止符原本涵蓋的範圍內，其他明確休止符起點清掉，避免殘留
-  const m0 = seg.start;
-  if (next.noteDur && next.noteDur[key]) {
-    for (const t of Object.keys(next.noteDur[key]).map(Number)) if (t > m0 && t < m0 + Math.max(cur, want)) delete next.noteDur[key][t];
-  }
-  setExplicitDur(next, key, seg.start, want);
-  // 縮短後空出的位置若剛好落在原本範圍內，保持自動休止符；若縮短後的位置不在格子上，也允許（tick 以 24 格計）
-  return { groove: next, changed: true, cur, want, start: seg.start, voice: seg.voice };
-}
-
-// ---- 20261222R15：輸入音符時沿用「最近使用的時值」 ----
-/**
- * 在 tick 位置剛輸入的鼓點，套用指定時值（units：四分＝24）。
- * - 該聲部在這個位置原本已經有音（例如同一格再加另一個鼓件）時不改時值。
- * - 時值不會超過下一個同聲部音符的起點，也不會超過小節結尾；會縮短時回傳 shortened。
- * - 原本從這個位置開始的明確休止符時值會清掉，後面的空隙依原本規則補成休止符。
- */
-export function applyInputDuration(g, tick, inst, units, { hadNoteBefore = false } = {}) {
-  if (!g || !(units > 0)) return { groove: g, changed: false };
-  const barTicks = g.top * TICKS_PER_BEAT;
-  const total = g.measures * barTicks;
-  const t = clampInt(tick, 0, total - 1, 0);
-  if (hadNoteBefore) return { groove: g, changed: false, kept: true };
-  const voice = g.split ? voiceOfInst(inst) || "hands" : "all";
-  const m = Math.floor(t / barTicks);
-  const mEnd = (m + 1) * barTicks;
-  let limit = mEnd;
-  for (const o of voiceOnsetsInMeasure(g, m, voice)) {
-    const abs = m * barTicks + o;
-    if (abs > t && abs < limit) limit = abs;
-  }
-  let want = units;
-  let shortened = false;
-  if (t + want > limit + 1e-6) {
-    want = limit - t;
-    shortened = true;
-  }
-  if (!(want > 0)) return { groove: g, changed: false };
-  const next = cloneGroove(g);
-  const drums = soundingDrumsAt(next, t, voice);
-  const keys = drums.length ? drums : inst && DRUM_KEYS.includes(inst) ? [inst] : [];
-  if (!keys.length) return { groove: g, changed: false };
-  for (const k of keys) setExplicitDur(next, k, t, want);
-  const rk = voice === "feet" ? "restfeet" : "rest";
-  if (next.noteDur && next.noteDur[rk] && next.noteDur[rk][t] != null) delete next.noteDur[rk][t];
-  if (!g.split && next.noteDur && next.noteDur.restfeet && next.noteDur.restfeet[t] != null) delete next.noteDur.restfeet[t];
-  return { groove: next, changed: true, want, shortened, end: t + want };
-}
-
-/** 該聲部在 tick 位置是否已有音（輸入前判斷用） */
-export function voiceSoundingAtTick(g, tick, inst = null) {
-  const voice = g.split ? voiceOfInst(inst) || "hands" : "all";
-  return soundingDrumsAt(g, tick, voice).length > 0;
-}
-
-/** 20261222R15：人聲對拍模式的拍點。inst 以 "vocal:" 開頭，播放時改用合成音色。 */
-export function vocalHitsForGroove(g) {
-  const npm = notesPerMeasureOf(g);
-  const secondsPerQuarter = 60 / g.tempo;
-  const hits = [];
-  const arr = g.vocalBeats || [];
-  for (let i = 0; i < g.hh.length; i++) {
-    if (hasBeatDivs(g) && !isVisibleIndex(g, i)) continue;
-    if (!arr[i]) continue;
-    hits.push({ time: slotTimeQuarters(g, i) * secondsPerQuarter, inst: "vocal:beat", vel: 110, vocal: true });
-  }
-  return hits;
-}
+return { MAX_MEASURES, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, DIVISIONS, LEGACY_DIVISIONS, HH_ARTICULATIONS, SNARE_ARTICULATIONS, KICK_ARTICULATIONS, TOM_ARTICULATIONS, STICK_ARTICULATIONS, STICK_FILL_PATTERNS, stickPatternFits, stickingFillOptions, PERM_SECTIONS, isTripletDivision, notesPerMeasure, canUseDivision, groupSize, minCellWidthForCount, minCellWidth, measureMinWidth, groupGapWidth, wrapLayout, measuresPerRow, emptyGroove, cloneGroove, defaultGroove, stepCount, notesPerBeat, BEAT_SUBDIV_OPTIONS, TICKS_PER_BEAT, hasBeatDivs, defaultCellsPerBeat, isTickGrid, storedTicksPerBeat, notesPerMeasureOf, cellsPerBeatAt, cellsPerBeat, isTupletCells, visibleCellsInMeasure, tickIndex, displayIndex, isVisibleIndex, forEachVisible, setBeatSubdiv, encodeBeatDivs, parseBeatDivs, cellDurationQuarters, slotTimeQuarters, scaleNotes, setDivision, setTimeSignature, addMeasure, removeMeasure, clearNotes, measureRange, fillMeasure, isBeatDownbeat, isBeatEighthUp, eighthSlots, hasEighths, toggleEighths, CYMBAL_FILL_SOUNDS, CYMBAL_FILL_PATTERNS, patternSlots, isExactSixteenth, fillCymbal, CYMBAL_FILL_COMBOS, fillCymbalCombo, CYMBAL_FILL_DYNAMICS, CYMBAL_ACCENT_KINDS, downUpPair, fillCymbalDownUp, fillDoubleShuffle, FOOT_FILLS, fillFeet, toggleMute, cycleSticking, reverseStickings, toQuery, lyricsToParam, lyricsFromParam, tokenizeLyrics, lyricAlignSlots, applyLyricsToSlots, alignPastedLyrics, queryHasGroove, breakList, hasBreakAfter, toggleBreak, fromQuery, toCompact, fromCompact, countSyllable, abcHeader, barWeight, planSystems, toAbc, abcUnit, abcUnitFor, staffMarks, swingExtraQuarters, hitsForGroove, VOX_SYLLABLES, voxFor, metronomeHits, offsetChoices, offsetShiftSlots, nextRotateOffset, encodeMidi, buildPermutation, PRESETS, loadPreset };
+})();

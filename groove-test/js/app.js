@@ -182,6 +182,172 @@ function clearSplitStyles() {
   sheet.style.maxHeight = "";
 }
 
+
+// ---- 20261223e：只看樂譜／顯示格子切換＋手機／平板按需展開小節格子 ----
+// gridFold：null＝全部顯示；"none"＝全部收起；陣列＝只顯示這些小節（0 起算）。
+let gridFold = null;
+let gridFoldTouched = false;
+function isTouchCompact() {
+  try {
+    return window.innerWidth <= 1024 || window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return window.innerWidth <= 1024;
+  }
+}
+function gridFolded() {
+  return !voiceMode && (gridFold === "none" || state.groove.viewMode);
+}
+function gridMeasuresOfLoop(sel) {
+  const g = state.groove;
+  if (!sel) return [];
+  const barQ = g.top * (4 / g.bottom);
+  const a = Math.max(0, Math.floor((sel.startQ + 1e-6) / barQ));
+  const b = Math.min(g.measures - 1, Math.floor((sel.endQ - 1e-6) / barQ));
+  const out = [];
+  for (let m = a; m <= b; m++) out.push(m);
+  return out;
+}
+function sheetMeasureAtPoint(point) {
+  const sheet = $("sheet");
+  if (!sheet) return null;
+  const boxes = new Map();
+  sheet.querySelectorAll('g.abcjs-note[class*="abcjs-mm"], g.abcjs-rest[class*="abcjs-mm"]').forEach((el) => {
+    const mm = /abcjs-mm(\d+)/.exec(el.getAttribute("class") || "");
+    if (!mm) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const m = Number(mm[1]);
+    const bx = boxes.get(m) || { m, left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+    bx.left = Math.min(bx.left, r.left); bx.right = Math.max(bx.right, r.right);
+    bx.top = Math.min(bx.top, r.top); bx.bottom = Math.max(bx.bottom, r.bottom);
+    boxes.set(m, bx);
+  });
+  // 以「點擊位置離哪一行五線最近」為主、左右距離為輔，避免手機每行一小節時上下行的範圍互相重疊而誤判成上一小節
+  const staffs = [...sheet.querySelectorAll(".abcjs-staff")].map((s) => s.getBoundingClientRect()).filter((r) => r.width > 0);
+  let best = null, bestScore = Infinity;
+  for (const bx of boxes.values()) {
+    const cy = (bx.top + bx.bottom) / 2;
+    let top = bx.top - 20, bottom = bx.bottom + 20, mid = cy;
+    let bestStaff = null, bestStaffD = Infinity;
+    for (const sr of staffs) {
+      const d = Math.abs(cy - (sr.top + sr.bottom) / 2);
+      if (d < bestStaffD) { bestStaffD = d; bestStaff = sr; }
+    }
+    if (bestStaff) { top = Math.min(top, bestStaff.top - 26); bottom = Math.max(bottom, bestStaff.bottom + 26); mid = (bestStaff.top + bestStaff.bottom) / 2; }
+    if (point.y < top || point.y > bottom) continue;
+    const dx = point.x >= bx.left - 10 && point.x <= bx.right + 10 ? 0 : Math.min(Math.abs(point.x - bx.left), Math.abs(point.x - bx.right));
+    const score = dx + Math.abs(point.y - mid) * 3;
+    if (score < bestScore) { bestScore = score; best = bx.m; }
+  }
+  if (best == null) return null;
+  return Math.min(best, state.groove.measures - 1);
+}
+function foldLabel(list) {
+  if (list.length === 1) return `編輯第 ${list[0] + 1} 小節`;
+  const contig = list.every((m, i) => i === 0 || m === list[i - 1] + 1);
+  return contig ? `編輯第 ${list[0] + 1}～${list[list.length - 1] + 1} 小節` : `編輯第 ${list.map((m) => m + 1).join("、")} 小節`;
+}
+function paintGridFold() {
+  const compact = isTouchCompact();
+  document.body.classList.toggle("touch-compact", compact);
+  const collapsed = gridFolded();
+  document.body.classList.toggle("grid-collapsed", collapsed && !state.groove.viewMode);
+  const partial = !voiceMode && !collapsed && Array.isArray(gridFold);
+  const list = partial ? gridFold.filter((m) => m < state.groove.measures) : [];
+  const grid = $("grid");
+  if (grid) {
+    grid.classList.toggle("gf-partial", partial && list.length > 0);
+    const measures = [...grid.querySelectorAll(".measure")];
+    measures.forEach((sec, i) => sec.classList.toggle("gf-hidden", partial && list.length > 0 && !list.includes(i)));
+    let bar = $("gridFocusBar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "gridFocusBar";
+      bar.className = "noprint";
+      grid.insertBefore(bar, grid.firstChild);
+    }
+    const show = partial && list.length > 0 && isTouchCompact();
+    bar.hidden = !show;
+    if (show) {
+      bar.innerHTML = `<span class="gf-title">${foldLabel(list)}</span>`
+        + `<button type="button" data-action="grid-show-all">展開全部</button>`
+        + `<button type="button" class="gf-collapse" data-action="grid-collapse">收起</button>`;
+    }
+  }
+  const vb = $("gridViewBtn");
+  if (vb) {
+    const off = collapsed;
+    vb.textContent = off ? "🎛 顯示格子" : "📄 只看樂譜";
+    vb.classList.toggle("collapsed", off);
+    vb.setAttribute("aria-pressed", off ? "true" : "false");
+    vb.title = off ? "展開下方格子" : "收起下方圓圈圈格子，只看五線譜";
+  }
+  const rail = $("viewBtn");
+  if (rail && !state.groove.viewMode) rail.innerHTML = collapsed ? "回到<br>編輯" : "只看<br>樂譜";
+  const lb = $("loopEditGridBtn");
+  if (lb) {
+    const sel = normalizedLoopSel(state.groove);
+    lb.hidden = !(compact && !voiceMode && sel && !loopPending && (collapsed || partial));
+  }
+  if (compact) {
+    const nlb = $("noteLenBar");
+    if (nlb && !nlb.hidden) nlb.hidden = true;
+    document.body.classList.remove("note-len-open");
+  }
+}
+function setGridFold(next, { scroll = false } = {}) {
+  gridFoldTouched = true;
+  gridFold = next;
+  if (state.groove.viewMode) {
+    state.groove = M.cloneGroove(state.groove);
+    state.groove.viewMode = false;
+  }
+  paint();
+  writeUrl();
+  if (scroll && Array.isArray(next)) {
+    requestAnimationFrame(() => { const bar = $("gridFocusBar"); if (bar && !bar.hidden) bar.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+  }
+}
+function toggleGridFold() {
+  if (voiceMode) return;
+  if (gridFolded()) setGridFold(null);
+  else setGridFold("none");
+}
+function touchFocusMeasure(point) {
+  if (!isTouchCompact() || voiceMode || state.groove.split || state.perm.kind !== "none") return;
+  if (state.loopSelecting || loopPending) return;
+  const m = sheetMeasureAtPoint(point);
+  if (m == null) return;
+  if (gridFold === null && !state.groove.viewMode) return; // 已展開全部時維持全部
+  setGridFold([m], { scroll: true });
+}
+function touchFocusLoop() {
+  if (!isTouchCompact() || voiceMode) return;
+  const sel = normalizedLoopSel(state.groove);
+  if (!sel) return;
+  const list = gridMeasuresOfLoop(sel);
+  if (!list.length) return;
+  if (gridFold === null && !state.groove.viewMode) return;
+  setGridFold(list);
+}
+function initGridFold() {
+  if (isTouchCompact() && !voiceMode && !state.groove.viewMode && !gridFoldTouched) {
+    gridFold = "none";
+  }
+  let wasCompact = isTouchCompact();
+  window.addEventListener("resize", () => {
+    const now = isTouchCompact();
+    if (now !== wasCompact) {
+      wasCompact = now;
+      if (!now && gridFold !== null) { gridFold = null; }
+      else if (now && !gridFoldTouched && gridFold === null) { gridFold = "none"; }
+      paint();
+    } else {
+      paintGridFold();
+    }
+  });
+}
+
 function paint() {
   document.body.classList.toggle("viewing", state.groove.viewMode);
   // 只看樂譜：拿掉編輯時固定的譜面高度，整頁滿版往下排，不會出現譜面旁的捲軸。
@@ -191,6 +357,7 @@ function paint() {
   paintNoteLenBar();
   paintBanner();
   scheduleNotation();
+  try { paintGridFold(); } catch (e) { console.warn(e); }
 }
 
 function paintChrome() {
@@ -645,6 +812,8 @@ function applyLoopSel(sel) {
       : "已清除框選，回到整段循環",
     3200
   );
+  if (sel) touchFocusLoop();
+  else { try { paintGridFold(); } catch { /* ignore */ } }
 }
 
 // 點選起訖：第一點只記起點（旗標＋提示變第2步），第二點才完成。
@@ -1864,6 +2033,7 @@ function bindSheetLoopSelect() {
       if (!cancelled && !drag.scrolled && tapMoved < LOOP_TAP_MAX_PX) {
         if (gpEditActive()) gpClickAt({ x: drag.startX, y: drag.startY, shiftKey: !!(event && event.shiftKey) });
         else editSheetNoteAt({ x: drag.startX, y: drag.startY });
+        touchFocusMeasure({ x: drag.startX, y: drag.startY });
       }
       return;
     }
@@ -2903,6 +3073,13 @@ function gpShortDurLabel(dur) {
 function paintNoteLenBar() {
   const bar = $("noteLenBar");
   if (!bar) return;
+  // 20261223e：手機／平板不顯示底部 GP8 輸入工具列（直接點下方圓圈圈編輯）
+  if (isTouchCompact()) {
+    bar.hidden = true;
+    document.body.classList.remove("note-len-open");
+    try { paintGpOverlays(); } catch { /* ignore */ }
+    return;
+  }
   const g = state.groove;
   if (gpEditActive() && M.gpHasAny(g)) {
     const range = gpSelRange(g);
@@ -4353,6 +4530,11 @@ function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
     voiceMode = false;
     voicePrev = null;
     document.body.classList.remove("voice-mode");
+    // 20261223e：手機／平板關閉 Vocal 模式後回到預設「收起圓圈圈」，不突然展開全部格子
+    if (isTouchCompact()) {
+      gridFold = "none";
+      gridFoldTouched = true;
+    }
     if (state.groove.metronome !== prev.metronome) {
       const next = M.cloneGroove(state.groove);
       next.metronome = prev.metronome;
@@ -4693,7 +4875,17 @@ function handleAction(el, event) {
   } else if (action === "print-go") {
     closeFloaters();
     printChart(el.dataset.orient);
-  } else if (action === "view") {
+  } else if (action === "view" || action === "grid-view-toggle") {
+    if (voiceMode) setVoiceMode(false, { quiet: true });
+    toggleGridFold();
+  } else if (action === "grid-show-all") {
+    setGridFold(null);
+  } else if (action === "grid-collapse") {
+    setGridFold("none");
+  } else if (action === "grid-edit-loop") {
+    const list = gridMeasuresOfLoop(normalizedLoopSel(state.groove));
+    if (list.length) setGridFold(list, { scroll: true });
+  } else if (action === "__view_old") {
     if (voiceMode) setVoiceMode(false, { quiet: true });
     state.groove = M.cloneGroove(state.groove);
     state.groove.viewMode = !state.groove.viewMode;
@@ -5138,6 +5330,8 @@ function boot() {
     if (startVoiceSound) setVocalBeatSound(startVoiceSound);
     setVoiceMode(true, { quiet: true });
   }
+  initGridFold();
+  paint();
   // 用瀏覽器選單（Ctrl+P／⌘P）列印時，也用紙張版面重畫（方向由列印視窗決定）。
   window.addEventListener("beforeprint", () => {
     if (printing) return;

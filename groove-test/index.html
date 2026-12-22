@@ -22,8 +22,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261223d" />
-    <link rel="stylesheet" href="css/theme.css?v=20261223d" />
+    <link rel="stylesheet" href="css/app.css?v=20261223e" />
+    <link rel="stylesheet" href="css/theme.css?v=20261223e" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -298,6 +298,25 @@ body.note-len-open #toast{bottom:60px}
   #noteLenBar.gp-slim .gp-act-btn{padding:0 5px;font-size:13px}
 }
 
+/* 20261223e：上方顯眼「只看樂譜／顯示格子」切換鈕＋手機／平板按需展開格子 */
+#gridViewBtn{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 12px;border:2px solid #1f6feb;border-radius:999px;background:#1f6feb;color:#fff;font:inherit;font-size:15px;font-weight:800;line-height:1;cursor:pointer;white-space:nowrap;touch-action:manipulation;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+#gridViewBtn.collapsed{background:#fff;color:#1f6feb}
+body.viewing #gridViewBtn{display:inline-flex!important}
+body.voice-mode #gridViewBtn{display:none!important}
+body.grid-collapsed:not(.voice-mode) #grid,body.grid-collapsed:not(.voice-mode) #splitter,body.grid-collapsed:not(.voice-mode) #meta{display:none!important}
+#gridFocusBar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 8px;padding:6px 8px;background:#eef4ff;border:1.5px solid #bcd3fb;border-radius:10px;color:#1d3f7a;font-weight:800;font-size:14px}
+#gridFocusBar[hidden]{display:none}
+#gridFocusBar .gf-title{margin-right:auto}
+#gridFocusBar button{min-height:32px;padding:0 10px;border:1.5px solid #1f6feb;border-radius:999px;background:#fff;color:#1f6feb;font:inherit;font-size:13px;font-weight:800;cursor:pointer;touch-action:manipulation}
+#gridFocusBar button.gf-collapse{background:#1f6feb;color:#fff}
+#grid .measure.gf-hidden{display:none!important}
+#grid.gf-partial .add-measure{display:none!important}
+#loopSelBar .loop-edit-grid{flex:none;min-height:30px;padding:0 10px;border:1.5px solid #1f6feb;border-radius:999px;background:#fff;color:#1f6feb;font:inherit;font-size:13px;font-weight:800;cursor:pointer;touch-action:manipulation}
+#loopSelBar .loop-edit-grid[hidden]{display:none}
+@media (max-width:520px){
+  #gridViewBtn{min-height:34px;padding:0 11px;font-size:14px}
+}
+
     </style>
 </head>
   <body>
@@ -354,6 +373,7 @@ body.note-len-open #toast{bottom:60px}
           <button type="button" id="metroOptions" data-action="metro-options">選項</button>
         </div>
         <button type="button" id="voiceBtn" data-action="voice-toggle" aria-pressed="false" title="Vocal 模式：五線譜照常顯示，隱藏鼓組三排格子，留一排拍點圓圈加歌詞。點圓圈標記要唱的拍點，五線譜同步出現音符、播放只出獨立旋律拍點音色與節拍器、不放鼓">🎤 Vocal 模式：關</button>
+        <button type="button" id="gridViewBtn" data-action="grid-view-toggle" aria-pressed="false" title="收起下方圓圈圈格子，只看五線譜">📄 只看樂譜</button>
         <nav class="top-links">
           <button type="button" data-action="permutations">排列練習</button>
           <button type="button" data-action="grooves">節奏庫</button>
@@ -399,6 +419,7 @@ body.note-len-open #toast{bottom:60px}
               <option value="mute">靜音</option>
             </select>
           </label>
+          <button type="button" id="loopEditGridBtn" class="loop-edit-grid" data-action="grid-edit-loop" hidden>編輯這段格子</button>
           <button type="button" id="loopSelClear" data-action="loop-select-clear" hidden>清除框選</button>
           <button type="button" id="loopSelCancel" data-action="loop-select-cancel" hidden>取消</button>
         </section>
@@ -544,9 +565,9 @@ body.note-len-open #toast{bottom:60px}
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261223d"></script>
-    <script src="js/audio.js?v=20261223d"></script>
-    <script src="js/import.js?v=20261223d"></script>
-    <script src="js/app.js?v=20261223d"></script>
+    <script src="js/model.js?v=20261223e"></script>
+    <script src="js/audio.js?v=20261223e"></script>
+    <script src="js/import.js?v=20261223e"></script>
+    <script src="js/app.js?v=20261223e"></script>
   </body>
 </html>

@@ -21,8 +21,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261222a" />
-    <link rel="stylesheet" href="css/theme.css?v=20261222a" />
+    <link rel="stylesheet" href="css/app.css?v=20261223a" />
+    <link rel="stylesheet" href="css/theme.css?v=20261223a" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -56,167 +56,184 @@
 .back-links .learn-back{display:inline-flex;align-items:center;color:inherit;text-decoration:none;white-space:nowrap;font-weight:700;font-size:15px;opacity:.95}
 @media(min-width:521px){.back-links{flex-direction:row;align-items:center;gap:16px}}
 @media(max-width:520px){.back-links .learn-back,.back-links .home-back{font-size:13px!important;height:auto!important;padding:4px 10px!important;line-height:1.3}}
-/* 設定區（匯入譜面＋MP3 同步）：排在譜面、格子、工具列下方，預設收合，不擋閱讀；標題列用深色底＋大字，一眼看得出可以點開 */
-#settingsZone{order:7;margin-top:16px}
-#settingsToggle{width:100%;display:flex;align-items:center;gap:10px;padding:14px 16px;min-height:56px;background:var(--player-bg,#2f6b4a);color:var(--player-text,#f4fbf6);border:2px solid var(--player-bg,#2f6b4a);border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.22);cursor:pointer;font:inherit;font-weight:800;font-size:17px;letter-spacing:.02em;text-align:left}
-#settingsToggle:hover{filter:brightness(1.12)}
-#settingsToggle:focus-visible{outline:3px solid var(--accent,#e07a3d);outline-offset:2px}
-#settingsToggle .sz-hint{font-size:12.5px;font-weight:700;background:rgba(255,255,255,.18);border-radius:999px;padding:3px 10px;white-space:nowrap}
-#settingsToggle .sz-arrow{margin-left:auto;flex:0 0 auto;width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;font-size:20px;line-height:1;background:rgba(255,255,255,.18);border-radius:999px;transition:transform .15s ease}
+/* 設定區（匯入譜面＋MP3 同步）：排在譜面、格子、工具列下方，預設收合，不擋閱讀 */
+#settingsZone{order:7;margin-top:10px}
+#settingsToggle{width:100%;display:flex;align-items:center;gap:8px;padding:12px 14px;background:rgba(0,0,0,.10);border:0;border-top:2px solid rgba(0,0,0,.35);cursor:pointer;font:inherit;font-weight:800;font-size:16px;color:inherit;text-align:left}
+#sheet svg{max-width:100%;transform-origin:top left}
+html,body{overflow-x:hidden}
+#settingsToggle .sz-arrow{margin-left:auto;transition:transform .15s ease}
 #settingsZone.open #settingsToggle .sz-arrow{transform:rotate(180deg)}
 #settingsBody{display:flex;flex-direction:column;gap:10px;padding-bottom:12px}
 #importPanel input[type="number"]{width:64px}
 #importPanel .imp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 #mp3Panel .mp3-clock{font-variant-numeric:tabular-nums;white-space:nowrap}
 #mp3Jump{width:110px}
-/* 練習速度百分比快捷＋音樂／鼓聲音量 */
-.mp3-pcts{display:inline-flex;gap:4px}
-.mp3-pcts button{border:1px solid #999;border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:700;font-size:13.5px;padding:5px 12px;cursor:pointer;min-height:32px}
-.mp3-pcts button.on{background:var(--player-bg,#2f6b4a);color:var(--player-text,#f4fbf6);border-color:var(--player-bg,#2f6b4a)}
-.mp3-vol{display:grid;grid-template-columns:auto minmax(90px,150px) 44px;align-items:center;gap:8px;font-size:13.5px;font-weight:700;white-space:nowrap}
-.mp3-vol input[type="range"]{width:100%}
-.mp3-vol output{font-variant-numeric:tabular-nums;text-align:right}
-/* MP3 同步三步驟（2026-12-15）：拉入→試聽→大按鈕標記；下一步永遠是畫面上最明顯的那顆 */
-#mp3Panel .mp3-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#mp3Panel .mp3-head b{font-size:17px}
-#mp3Panel .mp3-link-badge{font-size:12.5px;font-weight:800;background:var(--player-bg,#2f6b4a);color:var(--player-text,#f4fbf6);border-radius:999px;padding:3px 12px;white-space:nowrap}
-#mp3Panel .mp3-sync-toggle{margin-left:auto;font-size:13.5px;font-weight:700;white-space:nowrap;cursor:pointer}
-.mp3-steps{margin:10px 0 4px;padding-left:22px;line-height:1.65;font-size:14.5px}
-.mp3-steps li::marker{font-weight:800;color:var(--accent,#e07a3d)}
-.mp3-status{margin:10px 0;padding:10px 14px;border:2px dashed var(--accent,#e07a3d);border-radius:10px;font-size:15px;font-weight:700;line-height:1.55}
-.mp3-status.done{border-style:solid;border-color:var(--player-bg,#2f6b4a)}
-.mp3-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
-.mp3-file-btn{display:inline-flex;align-items:center;gap:6px;border:2px solid var(--player-bg,#2f6b4a);border-radius:10px;padding:11px 18px;cursor:pointer;font-weight:800;font-size:15.5px;min-height:48px;box-sizing:border-box}
-.mp3-file-btn:hover{background:var(--player-bg,#2f6b4a);color:var(--player-text,#f4fbf6)}
-#mp3Panel.dragover{outline:3px dashed var(--accent,#e07a3d);outline-offset:-6px}
-.mp3-preview{font:inherit;font-weight:800;font-size:15.5px;padding:11px 22px;min-height:48px;border-radius:10px;border:2px solid var(--player-bg,#2f6b4a);background:transparent;color:inherit;cursor:pointer}
-.mp3-preview:disabled{opacity:.4;cursor:default}
-.mp3-mark{display:block;width:100%;margin-top:12px;padding:18px 16px;min-height:68px;border:0;border-radius:14px;background:#c9c9c9;color:#555;font:inherit;font-weight:900;font-size:20px;line-height:1.35;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.25)}
-.mp3-mark small{display:block;font-size:13.5px;font-weight:700;margin-top:2px}
-.mp3-mark:disabled{cursor:default;box-shadow:none}
-.mp3-mark.ready{background:var(--accent,#e07a3d);color:var(--accent-text,#fffdf8)}
-.mp3-mark.done{background:var(--player-bg,#2f6b4a);color:var(--player-text,#f4fbf6);font-size:17px}
-.mp3-mark:active:not(:disabled){transform:translateY(1px)}
-@keyframes mp3Pulse{0%,100%{box-shadow:0 0 0 0 rgba(224,122,61,.55)}50%{box-shadow:0 0 0 12px rgba(224,122,61,0)}}
-.mp3-mark.playing,.mp3-preview.next{animation:mp3Pulse 1.1s ease-in-out infinite}
-@media(prefers-reduced-motion:reduce){.mp3-mark.playing,.mp3-preview.next{animation:none;outline:3px solid var(--accent,#e07a3d);outline-offset:2px}}
-.mp3-fine{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px}
-.mp3-pcts button.dim{opacity:.45}
-/* 音色測試（空間感＋真人化）：黏在播放列下方，播放中也能隨手 A/B 切換 */
-#fxPanel{position:sticky;top:calc(var(--top,42px) + var(--player,64px));z-index:16;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;margin-bottom:10px;background:var(--player-bg,#111);color:var(--player-text,#f4fbf6);border-radius:10px}
-#fxPanel .fx-title{font-weight:800;font-size:14px;white-space:nowrap}
-.fx-toggle{display:inline-flex;background:rgba(255,255,255,.14);border-radius:999px;padding:2px;gap:2px}
-.fx-toggle button{border:0;background:transparent;color:inherit;font:inherit;font-weight:700;font-size:13px;padding:5px 12px;border-radius:999px;cursor:pointer;white-space:nowrap;min-height:32px}
-.fx-toggle button.on{background:#ffe08a;color:#1b3a2c}
-.fx-slider{display:grid;grid-template-columns:auto minmax(90px,170px) 44px;align-items:center;gap:8px;font-size:13px;font-weight:700;white-space:nowrap}
-.fx-slider input[type="range"]{width:100%;accent-color:#ffe08a}
-.fx-slider output{font-variant-numeric:tabular-nums;text-align:right}
-.fx-slider input:disabled{opacity:.35}
-#fxPanel .fx-note{flex:1 1 100%;margin:0;font-size:12px;opacity:.75;line-height:1.45}
-@media(max-width:860px){#fxPanel{top:0}}
-@media(max-width:520px){.fx-slider{grid-template-columns:auto minmax(70px,1fr) 40px;flex:1 1 140px}}
-/* 手機版歪斜修正（2026-12-13）：主因是 #stage 的 max-width:calc(100% - var(--rail)) 在手機版沒被覆蓋，
-   內容欄被限在約 3/4 寬、右邊空一條；頂欄／左欄按鈕列單行不換行，超出就被切一半。
-   以下在 ≤860px 讓內容欄滿版、整頁不橫向捲動；≤520px 按鈕列改換行，不再切到按鈕文字。 */
-@media(max-width:860px){
-  html,body{overflow-x:clip;max-width:100%}
-  #app{max-width:100%}
-  #stage{width:100%!important;max-width:100%!important;margin-left:0!important}
-  #brandbar,#rail,#top,#player{max-width:100%;box-sizing:border-box}
-  #fxPanel,#sheetWrap,#grid,#meta,#toolbar,#settingsZone,#permPanel,#mp3Panel,#importPanel{max-width:100%;box-sizing:border-box}
-  #sheet svg{width:100%!important;max-width:100%!important;height:auto}
-  .measures{max-width:100%}
-}
-@media(max-width:520px){
-  html[data-school] #top{flex-wrap:wrap;height:auto!important;min-height:0;overflow:visible;row-gap:4px;padding-top:4px;padding-bottom:8px}
-  html[data-school] #top .top-links{margin-left:0}
-  html[data-school] #rail{flex-wrap:wrap;height:auto!important;min-height:42px;overflow:visible;padding-top:6px;padding-bottom:6px}
-  #grid .measure{min-width:0}
-}
-/* 框選循環（2026-12-22）：點選起訖為主。播放列大按鈕＋步驟提示列＋框內橘色、框外變淡；
-   第一個點有藍色「起點」旗標，點完終點整段框起。 */
-#loopSelBtn{flex:none;border:2px solid #555;border-radius:999px;background:#2a2a2a;color:#ddd;font:inherit;font-weight:800;font-size:14.5px;padding:10px 16px;min-height:48px;cursor:pointer;white-space:nowrap}
-#loopSelBtn:hover{filter:brightness(1.15)}
-#loopSelBtn.on{background:var(--accent,#e07a3d);border-color:var(--accent,#e07a3d);color:var(--accent-text,#fffdf8)}
-#loopSelBar{order:-1;position:sticky;top:calc(var(--brand-h,56px) + var(--top,42px) + var(--player,64px));z-index:17;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:#fff3e6;color:#5a3410;border-bottom:3px solid var(--accent,#e07a3d);box-shadow:0 4px 14px rgba(0,0,0,.16);font-weight:800;font-size:15px;line-height:1.45}
+
+/* ===== 還原版新增（只加這四件，其餘回到官網版 20261215a）=====
+   1 框選循環 2 手機播放列凍結置頂 3 人聲一行拍點 4 音符加減長度列 */
+/* 人聲鍵：節拍器列明顯大按鈕 */
+#voiceBtn{flex:none;border:2px solid rgba(255,255,255,.85);border-radius:999px;background:rgba(255,255,255,.18);color:#fff;font:inherit;font-weight:900;font-size:16px;padding:7px 18px;min-height:40px;cursor:pointer;white-space:nowrap}
+#voiceBtn:hover{background:rgba(255,255,255,.32)}
+#voiceBtn.on{background:#e07a3d;border-color:#fff;color:#fffdf8;box-shadow:0 0 0 2px rgba(255,255,255,.7)}
+#voiceBtn:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+/* 框選鍵：播放列 */
+#loopSelBtn{flex:none;border:2px solid #555;border-radius:999px;background:#2a2a2a;color:#ddd;font:inherit;font-weight:800;font-size:14.5px;padding:9px 16px;min-height:44px;cursor:pointer;white-space:nowrap}
+#loopSelBtn:hover{filter:brightness(1.2)}
+#loopSelBtn.on{background:#e07a3d;border-color:#e07a3d;color:#fffdf8}
+#loopSelBtn.selecting{background:#2563eb;border-color:#2563eb;color:#fff}
+/* 框選提示列 */
+#loopSelBar{order:-1;position:sticky;top:calc(var(--brand-h,56px) + var(--top,42px) + var(--player,64px));z-index:17;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:#fff3e6;color:#5a3410;border-bottom:3px solid #e07a3d;box-shadow:0 4px 14px rgba(0,0,0,.16);font-weight:800;font-size:15px;line-height:1.45}
 #loopSelBar[hidden]{display:none}
-#loopSelBar button{border:2px solid var(--accent,#e07a3d);border-radius:999px;background:#fff;color:#8a4a12;font:inherit;font-weight:800;font-size:15px;padding:6px 16px;min-height:40px;cursor:pointer;white-space:nowrap}
-#loopSelBar button:hover{background:var(--accent,#e07a3d);color:var(--accent-text,#fffdf8)}
+#loopSelBar button{border:2px solid #e07a3d;border-radius:999px;background:#fff;color:#8a4a12;font:inherit;font-weight:800;font-size:15px;padding:6px 16px;min-height:40px;cursor:pointer;white-space:nowrap}
+#loopSelBar button:hover{background:#e07a3d;color:#fffdf8}
 #loopSelText{flex:1 1 240px}
+#voiceSoundBtns{display:inline-flex;flex-wrap:wrap;gap:6px}
+#voiceSoundBtns[hidden]{display:none}
+#voiceSoundBtns button.on{background:#e07a3d;color:#fffdf8}
 #grid.loop-armed{cursor:pointer}
-#grid .col.loop-sel{background:rgba(224,122,61,.30);box-shadow:inset 0 3px 0 #e07a3d,inset 0 -3px 0 #e07a3d}
-#grid .col.loop-sel.loop-sel-start{box-shadow:inset 3px 0 0 #e07a3d,inset 0 3px 0 #e07a3d,inset 0 -3px 0 #e07a3d}
-#grid .col.loop-sel.loop-sel-end{box-shadow:inset -3px 0 0 #e07a3d,inset 0 3px 0 #e07a3d,inset 0 -3px 0 #e07a3d}
-#grid .col.loop-sel.loop-sel-start.loop-sel-end{box-shadow:inset 3px 0 0 #e07a3d,inset -3px 0 0 #e07a3d,inset 0 3px 0 #e07a3d,inset 0 -3px 0 #e07a3d}
+html.loop-armed #grid,html.loop-armed #sheetWrap{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#grid .col.loop-sel{background:rgba(37,99,235,.22);box-shadow:inset 0 3px 0 #2563eb,inset 0 -3px 0 #2563eb}
+#grid .col.loop-sel.loop-sel-start{box-shadow:inset 3px 0 0 #2563eb,inset 0 3px 0 #2563eb,inset 0 -3px 0 #2563eb}
+#grid .col.loop-sel.loop-sel-end{box-shadow:inset -3px 0 0 #2563eb,inset 0 3px 0 #2563eb,inset 0 -3px 0 #2563eb}
+#grid .col.loop-sel.loop-sel-start.loop-sel-end{box-shadow:inset 3px 0 0 #2563eb,inset -3px 0 0 #2563eb,inset 0 3px 0 #2563eb,inset 0 -3px 0 #2563eb}
 #grid .col.loop-sel.now{background:rgba(64,190,140,.55)}
 #grid .col.loop-out{opacity:.42}
 #grid .col.loop-pending{background:rgba(37,99,235,.38)!important;box-shadow:inset 0 0 0 3px #2563eb!important;opacity:1!important}
 #grid .col.loop-pending::after{content:"起點";position:absolute;top:2px;left:50%;transform:translateX(-50%);z-index:7;background:#2563eb;color:#fff;font-size:11px;font-weight:900;line-height:1.3;padding:2px 7px;border-radius:999px;white-space:nowrap;pointer-events:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
-@media(max-width:520px){#loopSelBtn{font-size:13.5px;padding:9px 12px;min-height:48px}#loopSelBar{font-size:14.5px;padding:8px 10px}#loopSelBar button{font-size:14.5px;padding:6px 14px;min-height:40px}}
-/* 五線譜框選（2026-12-22）：點選起訖為主、拖藍框為次。框好的範圍在譜面上留藍色底，
-   第一個點有「起點」旗標；框選模式下譜面有藍色虛線框＋步驟提示，點選不捲頁。 */
+/* 五線譜框選藍色範圍 */
 #sheetWrap{position:relative}
 #sheet{position:relative}
-#sheetWrap{cursor:pointer}
 #sheetWrap.loop-selecting{outline:3px dashed #2563eb;outline-offset:-3px}
-/* 手機拖框雙保險（2026-12-22 修）：框選模式下譜面內每個元素都 touch-action:none，
-   不讓橫向捲動容器或 SVG 子元素把拖曳吃掉；iOS 另靠 JS touch 事件 preventDefault。 */
 html.loop-dragging #sheetWrap *,html.loop-dragging #grid *{touch-action:none!important;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-/* SVG 音符元素本身也要明確吃到 touch-action:none，pointermove 才不會被捲動手勢吃掉 */
 html.loop-dragging #sheetWrap #sheet svg,html.loop-dragging #sheetWrap #sheet svg *{touch-action:none!important}
 #sheetLoopHint{position:absolute;top:6px;right:8px;z-index:8;pointer-events:none;background:#2563eb;color:#fff;font-weight:900;font-size:15px;line-height:1.35;padding:9px 16px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);max-width:calc(100% - 16px);text-align:center}
 #sheetLoopHint[hidden]{display:none}
+#sheetLoopHint.edit-hint{background:#e07a3d}
+.sheet-note-seg{position:absolute;background:rgba(224,122,61,.20);border:3px solid #e07a3d;border-radius:6px;box-sizing:border-box}
+.sheet-note-flag{position:absolute;top:2px;left:2px;background:#e07a3d;color:#fff;font-size:12px;font-weight:900;line-height:1.3;padding:2px 8px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+html:not(.loop-armed) #sheetWrap{cursor:pointer}
 #sheetLoopOverlay{position:absolute;inset:0;z-index:6;pointer-events:none}
 .sheet-loop-seg{position:absolute;background:rgba(37,99,235,.16);border:2px solid rgba(37,99,235,.65);border-radius:6px;box-sizing:border-box}
 .sheet-loop-seg.pending{background:rgba(37,99,235,.30);border:3px solid #2563eb}
 .sheet-loop-flag{position:absolute;top:2px;left:2px;background:#2563eb;color:#fff;font-size:12px;font-weight:900;line-height:1.3;padding:2px 8px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 .sheet-loop-rect{position:absolute;background:rgba(37,99,235,.22);border:2px solid #2563eb;border-radius:4px;box-sizing:border-box}
+/* 五線譜播放游標：跟著播放拍位移動的指示線（一般／人聲模式共用），顏色對齊格子 .now 高亮 */
+#sheetPlayCursor{position:absolute;z-index:7;width:4px;border-radius:2px;background:#14946b;box-shadow:0 0 0 1px rgba(255,255,255,.85),0 0 10px rgba(20,148,107,.55);pointer-events:none}
+#sheetPlayCursor::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:22px;transform:translateX(-50%);background:rgba(64,190,140,.22);border-radius:4px}
+#sheetPlayCursor[hidden]{display:none}
 html.loop-dragging,html.loop-dragging body{overscroll-behavior:none}
 html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid{touch-action:none!important;user-select:none;-webkit-user-select:none}
-@media print{#sheetLoopOverlay,#sheetLoopHint{display:none!important}}
-/* 手機／平板：播放列 sticky 凍結置頂，往下滑到格子或譜面框選後不用捲回去就能直接播放。
-   桌機播放列本來就是 fixed，不受影響。--playerH 由程式量測播放列實際高度後寫入，
-   音色測試列與捲動定位跟著避開播放列，不被蓋住。 */
+@media print{#sheetLoopOverlay,#sheetLoopHint,#loopSelBar,#noteLenBar,#sheetPlayCursor,.sheet-note-seg{display:none!important}}
+/* 音符加減長度列（底部大顆 ＋／－） */
+#noteLenBar{position:fixed;left:8px;right:8px;bottom:calc(8px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:60;display:flex;align-items:center;gap:10px;max-width:640px;margin:0 auto;padding:10px 12px;background:#fff3e6;color:#5a3410;border:3px solid #e07a3d;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.35);font-weight:800;font-size:15px;line-height:1.35}
+#noteLenBar[hidden]{display:none}
+#noteLenText{flex:1 1 auto;min-width:0}
+#noteLenText small{display:block;font-weight:700;font-size:12.5px;opacity:.85}
+#noteLenBar .nl-btn{flex:none;width:56px;height:56px;border:2px solid #e07a3d;border-radius:999px;background:#fff;color:#8a4a12;font:inherit;font-weight:900;font-size:30px;line-height:1;cursor:pointer;touch-action:manipulation}
+#noteLenBar .nl-btn:hover,#noteLenBar .nl-btn:active{background:#e07a3d;color:#fffdf8}
+#noteLenVal{flex:none;min-width:64px;text-align:center;font-size:16px}
+#noteLenVal b{display:block;font-size:22px;line-height:1.1}
+#noteLenClose{flex:none;width:40px;height:40px;border:0;border-radius:999px;background:transparent;color:#8a4a12;font:inherit;font-weight:900;font-size:20px;cursor:pointer}
+body.note-len-open{padding-bottom:104px}
+#grid .cell.note-sel{box-shadow:inset 0 0 0 3px #e07a3d,0 0 0 2px #fff3e6;border-radius:8px}
+/* 人聲模式：五線譜照常顯示，只隱藏 Hi-hat／小鼓／大鼓三排格子，
+   留一排可點的拍點圓圈＋圓圈上方歌詞。
+   通鼓/Stickings 格子一併藏起來（資料不刪，關閉就回來）；歌詞、貼整句、拍號數字照常可用。 */
+.voice-dot,.voice-spacer,.voice-hint{display:none}
+body.voice-mode #warnings,
+body.voice-mode #splitter,
+body.voice-mode #noteLenBar,
+body.voice-mode #legendBtn,
+body.voice-mode #grid .mix-key,
+body.voice-mode #grid .hint,
+body.voice-mode #grid .labels > button,
+body.voice-mode #grid .track,
+body.voice-mode #grid .break-measure,
+body.voice-mode #grid .col > .cell,
+body.voice-mode #toolbar [data-action="toms"],
+body.voice-mode #toolbar [data-action="stickings-menu"],
+body.voice-mode #toolbar [data-action="feet-menu"],
+body.voice-mode #toolbar [data-action="toggle-split"]{display:none!important}
+body.voice-mode.note-len-open{padding-bottom:0}
+body.voice-mode .voice-spacer{display:flex;height:64px;flex:none;align-items:center;justify-content:flex-end;padding:0 8px 0 0;font-size:15px;font-weight:800;color:#8a4a12}
+body.voice-mode .voice-hint{display:block;margin:0;padding:10px 12px 2px;color:#5a3410;font-size:14.5px;font-weight:700;line-height:1.55}
+body.voice-mode #grid .col > .lyric{border-bottom:2px dashed rgba(0,0,0,.28);border-radius:0}
+body.voice-mode #grid .col.voice-marked > .lyric{color:#8a4a12;border-bottom-color:#e07a3d}
+body.voice-mode .voice-dot{display:flex;align-items:center;justify-content:center;width:100%;height:64px;flex:none;margin:0;padding:0;border:0;background:transparent;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+body.voice-mode .voice-dot span{display:block;width:min(32px,86%);aspect-ratio:1;border-radius:50%;border:3px solid #a8a8a8;background:#fff;box-sizing:border-box;transition:transform .08s ease,background .08s ease,border-color .08s ease}
+body.voice-mode #grid .col:has(> .beat-subdiv) .voice-dot span{width:min(44px,94%);border-width:4px;border-color:#7d7d7d}
+body.voice-mode .voice-dot:hover span{border-color:#e07a3d}
+body.voice-mode .voice-dot:active span{transform:scale(.92)}
+body.voice-mode .voice-dot:focus-visible{outline:3px solid #e07a3d;outline-offset:-3px;border-radius:12px}
+body.voice-mode .voice-dot.on span{background:#e07a3d;border-color:#c85f22;box-shadow:inset 0 0 0 3px #fff3e6,0 2px 8px rgba(200,95,34,.45)}
+body.voice-mode #grid .col.now{background:rgba(64,190,140,.35)}
+body.voice-mode #grid .col.now .voice-dot span{transform:scale(1.28);border-color:#1d9e75;box-shadow:0 0 0 6px rgba(64,190,140,.35)}
+body.voice-mode #grid .col.now .voice-dot.on span{background:#e07a3d;border-color:#1d9e75}
+body.voice-mode #grid .col.loop-sel .voice-dot span{border-color:#2563eb}
+body.voice-mode #grid .col.loop-sel{background:rgba(37,99,235,.30)}
+/* 人聲框選中：拍點整欄與五線譜不讓捲動搶觸控，圓圈放大好點 */
+html.loop-armed body.voice-mode #grid .col,html.loop-armed body.voice-mode #grid .col *,html.loop-armed body.voice-mode #sheetWrap,html.loop-armed body.voice-mode #sheetWrap *{touch-action:none!important}
+html.loop-armed body.voice-mode #grid .col{cursor:pointer}
+html.loop-armed body.voice-mode .voice-dot span{width:min(30px,96%)}
+/* 提示浮框只顯示、不擋手指：之前它蓋住中間拍點，點完起點馬上點終點會點在浮框上、框不起來 */
+#toast{pointer-events:none}
 @media(max-width:860px){
+  /* 人聲模式手機：一小節一排（4 拍 × 4 格＝16 格同排），不拆兩行、不橫滑。
+     左欄標籤、拍間距、圓圈跟著縮，16 格平均分手機寬度。 */
+  body.voice-mode #grid .labels{width:48px}
+  body.voice-mode #grid .lyric-spacer{font-size:15px;padding-right:4px}
+  body.voice-mode #grid .lyric-paste-btn{font-size:10px;padding:3px 4px}
+  body.voice-mode .voice-spacer{font-size:13px;padding-right:4px}
+  body.voice-mode #grid .measures{gap:4px;overflow-x:visible}
+  body.voice-mode #grid .measure{flex:1 1 0;min-width:0}
+  body.voice-mode #grid .add-measure{width:32px}
+  body.voice-mode #grid .columns{flex-wrap:nowrap}
+  body.voice-mode #grid .beat-group{flex:1 1 0;min-width:0}
+  body.voice-mode #grid .group-gap{width:4px;min-width:4px}
+  body.voice-mode #grid .col{flex:1 1 0;min-width:0}
+  body.voice-mode #grid .col > *{min-width:0}
+  body.voice-mode #grid .lyric,body.voice-mode #grid .lyric:focus{font-size:15px}
+  body.voice-mode .voice-dot{height:48px}
+  body.voice-mode .voice-spacer{height:48px}
+  body.voice-mode .voice-dot span{width:min(22px,92%);border-width:2px}
+  body.voice-mode #grid .col:has(> .beat-subdiv) .voice-dot span{width:min(24px,96%);border-width:3px}
+}
+/* 手機/平板：播放列凍結置頂，往下滑框選或點格子後不用捲回去就能直接播放。
+   overflow-x 用 clip（不是 hidden）sticky 才黏得住。 */
+@media(max-width:860px){
+  html,body{overflow-x:clip;max-width:100%}
+  /* 手機滿版：內容欄不被左欄寬度扣掉一截（基準版手機右側留白的修正，只改寬度） */
+  #app{max-width:100%}
+  #stage{width:100%!important;max-width:100%!important;margin-left:0!important}
+  #brandbar,#rail,#top,#player{max-width:100%;box-sizing:border-box}
+  #sheetWrap,#grid,#meta,#toolbar,#settingsZone{max-width:100%;box-sizing:border-box}
+  #sheet svg{max-width:100%!important}
+  .measures{max-width:100%}
   html[data-school] #player{position:sticky;top:0;z-index:40;box-shadow:0 4px 14px rgba(0,0,0,.30)}
-  /* 框選中：步驟提示列黏在播放列下方，往下滑點格子也看得到現在第幾步、隨時可取消。
-     overflow-x:clip（不是 hidden）才不會讓 sticky 失效。 */
   #stage{overflow-x:clip}
   #loopSelBar{top:var(--playerH,92px);z-index:38}
-  /* 音色測試列在手機不再 sticky：跟著頁面捲走，才不會蓋住譜面；桌機維持黏在播放列下方。 */
-  #fxPanel{position:relative;top:auto}
-  /* 「第 N 小節」浮動標籤改停在播放列下方，不蓋住播放鍵與框選按鈕。 */
-  #barNow.float{top:calc(var(--playerH,92px) + var(--loopBarH,54px) + 6px);z-index:37}
-  /* 新增小節「＋」原本 sticky 在 top:8px，播放列＋框選提示列凍結後會滑到它們底下、
-     看不到也點不到（2026-12-22 使用者回報沒辦法新增小節）。改停在兩列下方；
-     #grid 的 overflow-x:auto 會讓 sticky 失效（變成捲動容器），改 clip 才黏得住，
-     小節區自己的橫向捲動在 .measures，不受影響。 */
+  #barNow.float{top:calc(var(--playerH,92px) + var(--loopBarH,0px) + 6px);z-index:37}
   #grid{overflow-x:clip}
-  .add-measure{top:calc(var(--playerH,92px) + var(--loopBarH,54px) + 8px)}
+  .add-measure{top:calc(var(--playerH,92px) + var(--loopBarH,0px) + 8px)}
   #sheetWrap,#grid{scroll-margin-top:calc(var(--playerH,92px) + 8px)}
 }
-/* 手機播放列收緊：框選按鈕和音色狀態跟播放鍵同一列，sticky 時不佔太多畫面。 */
 @media(max-width:520px){
+  /* 節拍器列換行：人聲鍵不用橫滑就看得到 */
+  html[data-school] #top{flex-wrap:wrap;height:auto!important;min-height:0;overflow:visible;row-gap:4px;padding-top:4px;padding-bottom:8px}
+  html[data-school] #top .top-links{margin-left:0}
+  #voiceBtn{font-size:15px;padding:6px 14px;min-height:38px}
   #player{grid-template-columns:40px 40px auto minmax(0,1fr);grid-template-areas:"play loop loopSel status" "sliders sliders sliders sliders"}
-  #loopSelBtn{grid-area:loopSel;align-self:center}
+  #loopSelBtn{grid-area:loopSel;align-self:center;font-size:13.5px;padding:8px 12px;min-height:44px}
   #sampleStatus{grid-area:status;align-self:center;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #loopSelBar{font-size:14.5px;padding:8px 10px}
+  #loopSelBar button{font-size:14.5px;padding:6px 14px}
+  body.voice-mode .voice-dot{height:56px}
+  body.voice-mode .voice-spacer{height:56px;font-size:13px}
+  #noteLenBar{gap:6px;padding:8px 10px;font-size:14px}
+  #noteLenBar .nl-btn{width:48px;height:48px;font-size:26px}
+  #noteLenVal{min-width:48px}
+  #noteLenClose{width:34px}
 }
-/* 五線譜區新增小節「＋」（2026-12-22）：跟下方格子區的「＋」同一功能
-   （data-action="add-measure"），放在譜面下方右側。按鈕被譜面框選的 excluded
-   排除，點它只新增小節、不會變成框選起點。手機 sticky 停在凍結播放列＋框選
-   提示列下方，不被擋住；#sheetWrap 改 overflow-x:clip sticky 才黏得住，
-   譜面橫向捲動在 #sheet 自己，不受影響（跟 #grid 同一作法）。 */
-.sheet-add-row{display:flex;justify-content:flex-end;padding:2px 8px 10px;scroll-margin-top:calc(var(--brand-h,56px) + var(--top,42px) + var(--player,64px) + 8px)}
-.sheet-add-row[hidden]{display:none}
-.sheet-add-measure{display:inline-flex;align-items:center;gap:6px;min-width:48px;min-height:48px;padding:10px 20px;border:0;border-radius:999px;background:var(--accent,#e07a3d);color:var(--accent-text,#fffdf8);font:inherit;font-weight:900;font-size:17px;line-height:1.2;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18);touch-action:manipulation}
-.sheet-add-measure:hover{filter:brightness(1.08)}
-.sheet-add-measure:active{transform:translateY(1px)}
-.sheet-add-measure:focus-visible{outline:3px solid var(--player-bg,#2f6b4a);outline-offset:2px}
-@media(max-width:860px){
-  #sheetWrap{overflow-x:clip}
-  .sheet-add-row{position:sticky;top:calc(var(--playerH,92px) + var(--loopBarH,54px) + 8px);z-index:18;scroll-margin-top:calc(var(--playerH,92px) + var(--loopBarH,54px) + 8px)}
-}
-@media print{.sheet-add-row{display:none!important}}
 </style>
 </head>
   <body>
@@ -272,6 +289,7 @@ html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid
           <button type="button" data-metro="16">16分</button>
           <button type="button" id="metroOptions" data-action="metro-options">選項</button>
         </div>
+        <button type="button" id="voiceBtn" data-action="voice-toggle" aria-pressed="false" title="人聲模式：五線譜照常顯示，只隱藏 Hi-hat、小鼓、大鼓三排格子，留一排拍點圓圈加歌詞。點圓圈標記要唱的拍點，五線譜同一拍位同步出現音符、歌詞在音符下方，播放只出拍點聲（人聲數拍／鋼琴／木魚／節拍音可選）、不放鼓">🎤 人聲：關</button>
         <nav class="top-links">
           <button type="button" data-action="permutations">排列練習</button>
           <button type="button" data-action="grooves">節奏庫</button>
@@ -286,7 +304,7 @@ html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid
         <button type="button" id="loopBtn" data-action="loop" aria-label="Loop" class="on" title="Loop">
           <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
         </button>
-        <button type="button" id="loopSelBtn" data-action="loop-select" aria-pressed="false" title="現在直接點音符或格子就框選循環；按這裡改成點格子寫音符">✏️ 編輯格子</button>
+        <button type="button" id="loopSelBtn" data-action="loop-select" aria-pressed="false" title="目前是框選循環：直接點五線譜音符或格子，點起點→點終點。按這裡切到編輯音符">目前：框選循環</button>
         <p id="sampleStatus" class="sample-status">載入音色中</p>
         <div class="sliders">
           <label class="slider tempo-row">
@@ -305,28 +323,30 @@ html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid
       </section>
 
       <main id="stage">
-        <section id="loopSelBar" class="noprint" aria-label="框選循環">
-          <span id="loopSelText" role="status">框選循環：直接點音符或格子，點起點→點終點，只播框內。要寫音符按播放列「編輯格子」。</span>
+        <section id="loopSelBar" class="noprint" aria-label="框選循環" hidden>
+          <span id="loopSelText" role="status"></span>
+          <span id="voiceSoundBtns" role="group" aria-label="人聲模式拍點音色" hidden>
+            <button type="button" data-action="voice-sound" data-sound="voice" aria-pressed="true">🎤 人聲數拍</button>
+            <button type="button" data-action="voice-sound" data-sound="piano" aria-pressed="false">鋼琴</button>
+            <button type="button" data-action="voice-sound" data-sound="wood" aria-pressed="false">木魚</button>
+            <button type="button" data-action="voice-sound" data-sound="click" aria-pressed="false">節拍音</button>
+          </span>
           <button type="button" id="loopSelClear" data-action="loop-select-clear" hidden>清除框選</button>
           <button type="button" id="loopSelCancel" data-action="loop-select-cancel" hidden>取消</button>
         </section>
-        <section id="fxPanel" class="noprint edit-only" aria-label="音色測試：空間感與真人化">
-          <span class="fx-title">音色測試</span>
-          <span class="fx-toggle" role="group" aria-label="音色模式">
-            <button type="button" id="fxOff">原版</button>
-            <button type="button" id="fxOn" class="on">空間＋真人化</button>
-          </span>
-          <label class="fx-slider"><span>殘響量</span><input id="fxReverb" type="range" min="0" max="100" value="30" aria-label="殘響量" /><output id="fxReverbOut">30%</output></label>
-          <label class="fx-slider"><span>真人化</span><input id="fxHuman" type="range" min="0" max="100" value="100" aria-label="真人化程度" /><output id="fxHumanOut">100%</output></label>
-          <p class="fx-note">空間＋真人化：加教室殘響，每一下音量在 ±1.5 dB、時間在 ±4 ms 內隨機微差。跟原曲 MP3 一起播時，時間微差會自動縮小，才不會跟原曲對不齊。</p>
+        <section id="noteLenBar" class="noprint" aria-label="音符長度" hidden>
+          <span id="noteLenText" role="status"></span>
+          <button type="button" class="nl-btn" data-action="note-len" data-delta="-1" aria-label="音符縮短一格">－</button>
+          <span id="noteLenVal"><b id="noteLenCells">1 格</b>長度</span>
+          <button type="button" class="nl-btn" data-action="note-len" data-delta="1" aria-label="音符延長一格">＋</button>
+          <button type="button" id="noteLenClose" data-action="note-len-close" aria-label="關閉音符長度列">×</button>
         </section>
         <section id="permPanel" class="noprint" hidden></section>
         <p id="banner" class="banner noprint" hidden></p>
         <div id="sheetWrap" class="paper">
           <div id="barNowWrap" class="noprint"><div id="barNow" role="status" aria-live="polite">第 <b id="barNowNum">1</b> 小節<span id="barNowTotal"></span></div></div>
-          <div id="sheet" aria-label="五線譜：按住拖曳可框選要循環播放的音符範圍"></div>
-          <div id="sheetAddRow" class="sheet-add-row edit-only noprint"><button type="button" id="sheetAddMeasure" class="sheet-add-measure" data-action="add-measure" aria-label="新增小節" title="新增小節">＋ 新增小節</button></div>
-          <div id="sheetLoopHint" class="noprint" hidden>第1步：點第一個音符或格子</div>
+          <div id="sheet" aria-label="五線譜"></div>
+          <div id="sheetLoopHint" class="noprint">框選中：第1步點起點</div>
           <div id="legend" hidden></div>
         </div>
         <p id="warnings" class="noprint" hidden></p>
@@ -339,7 +359,6 @@ html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid
           <button type="button" id="legendBtn" data-action="legend" title="記號說明">圖例</button>
         </div>
 
-
         <div id="grid" class="paper edit-only"></div>
 
         <div id="toolbar" class="noprint">
@@ -348,66 +367,61 @@ html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid
           <button type="button" class="tool" data-action="stickings-menu"><b>手法</b><small>Stickings</small></button>
           <button type="button" class="tool" data-action="download-menu"><b>下載</b><small>Download</small></button>
           <button type="button" class="tool edit-only" data-action="feet-menu" id="feetBtn"><b>腳部</b><small>Feet</small></button>
-          <button type="button" class="tool edit-only" data-action="toggle-split" id="splitBtn" aria-pressed="false" title="同一行五線譜分兩個聲部：手（Hi-hat、小鼓、銅鈸、通鼓）符桿朝上，腳（大鼓、踩鈸腳踩）符桿朝下，跟 Guitar Pro 一樣"><b>上下分行</b><small>Split</small></button>
+          <button type="button" class="tool edit-only" data-action="toggle-split" id="splitBtn" aria-pressed="false" title="譜面分成上下兩行：上面手（Hi-hat、小鼓、銅鈸、通鼓），下面腳（大鼓、踩鈸腳踩）"><b>上下分行</b><small>Split</small></button>
+          <button type="button" class="tool" data-action="print-menu"><b>列印</b><small>Print</small></button>
           <button type="button" class="tool" data-action="share"><b>分享</b><small>Share</small></button>
         </div>
 
         <section id="settingsZone" class="paper noprint" aria-label="設定區">
           <button type="button" id="settingsToggle" aria-expanded="false" aria-controls="settingsBody">
             <span>設定區：匯入譜面・MP3 同步對拍</span>
-            <span class="sz-hint">點開</span>
             <span class="sz-arrow" aria-hidden="true">▾</span>
           </button>
           <div id="settingsBody" hidden>
         <section id="mp3Panel" class="paper noprint" aria-label="MP3 同步">
-          <div class="mp3-head">
-            <b>MP3 同步對拍</b>
-            <span class="mp3-link-badge">速度連動：預設開啟</span>
-            <label class="mp3-sync-toggle"><input type="checkbox" id="mp3Sync" checked /> 連動開關</label>
-          </div>
-          <ol class="mp3-steps">
-            <li>先把上方「速度」調到原曲的速度（標記時的速度就是原曲 100%）。</li>
-            <li>拉入整首 MP3（不用剪歌），按「試聽原曲」找第一小節的第一拍。</li>
-            <li>第一拍響起的那一瞬間，馬上按下面橘色大按鈕標記。也可以先暫停、拖進度停在那一拍再按。</li>
-          </ol>
-          <p class="mp3-status" id="mp3Info" role="status">第 1 步：拉入整首 MP3（點按鈕選檔，或直接把檔案拖到這一區）。</p>
-          <div class="mp3-row">
-            <label class="mp3-file-btn">① 拉入整首 MP3<input id="mp3File" type="file" accept="audio/*" hidden /></label>
-            <button type="button" id="mp3Preview" class="mp3-preview" disabled>② 試聽原曲</button>
-            <span class="mp3-clock" id="mp3Now">0:00 / 0:00</span>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <b>MP3 同步</b>
+            <label style="border:1px solid #999;border-radius:8px;padding:6px 10px;cursor:pointer">整首 MP3 拉入<input id="mp3File" type="file" accept="audio/*" hidden /></label>
+            <button type="button" id="mp3Preview">試聽原曲</button>
+            <button type="button" id="mp3Mark">在目前位置標記第一拍</button>
+            <label><input type="checkbox" id="mp3Sync" checked /> 播放時同步</label>
+            <span id="mp3Info">尚未載入 MP3，老師不用剪歌</span>
           </div>
           <input id="mp3Seek" type="range" min="0" max="1000" value="0" style="width:100%" aria-label="原曲進度" />
-          <div class="mp3-row" style="margin-top:0">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
+            <span class="mp3-clock" id="mp3Now">0:00 / 0:00</span>
             <button type="button" id="mp3Back10">« 10秒</button>
             <button type="button" id="mp3Fwd10">10秒 »</button>
             <label>跳到 <input id="mp3Jump" type="text" inputmode="numeric" placeholder="4:32 或 272" aria-label="跳到指定時間" /></label>
             <button type="button" id="mp3Go">跳轉</button>
-            <span>第一拍在 1 分鐘、4 分多後面都沒關係，先跳過去再試聽。</span>
+            <span>第一拍在 1 分鐘、4 分多後面都沒關係，跳過去試聽再按標記</span>
           </div>
-          <button type="button" id="mp3Mark" class="mp3-mark" disabled>③ 就是現在！標記第一拍<small>先拉入 MP3，這顆按鈕才會亮起來</small></button>
-          <div class="mp3-fine">
-            <span>標記後微調第一拍位置：</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span>第一拍位置</span>
             <button type="button" id="mp3Minus">−0.05秒</button>
             <output id="mp3OffsetOut">0.00 秒</output>
             <span class="mp3-clock" id="mp3OffsetClock"></span>
             <button type="button" id="mp3Plus">+0.05秒</button>
             <span id="mp3TempoInfo"></span>
           </div>
-          <div class="mp3-row">
-            <span>練習速度</span>
-            <span class="mp3-pcts" role="group" aria-label="速度百分比快捷">
-              <button type="button" data-pct="50">50%</button>
-              <button type="button" data-pct="75">75%</button>
-              <button type="button" data-pct="90">90%</button>
-              <button type="button" data-pct="100">100%</button>
-            </span>
-            <span>標記完成後，調慢或調快上方速度，音樂會自動跟著同比例變速（音高不變），不用另外開開關。</span>
-          </div>
-          <div style="display:flex;gap:8px 18px;align-items:center;flex-wrap:wrap">
-            <label class="mp3-vol"><span>音樂音量</span><input id="mp3MusicVol" type="range" min="0" max="100" value="100" aria-label="音樂音量" /><output id="mp3MusicVolOut">100%</output></label>
-            <label class="mp3-vol"><span>鼓聲音量</span><input id="mp3DrumVol" type="range" min="0" max="100" value="100" aria-label="鼓聲音量" /><output id="mp3DrumVolOut">100%</output></label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span>MP3 速度</span>
+            <button type="button" data-mp3-rate="50">50%</button>
+            <button type="button" data-mp3-rate="75">75%</button>
+            <button type="button" data-mp3-rate="90">90%</button>
+            <button type="button" data-mp3-rate="100">100%</button>
+            <label>音樂音量 <input id="musicVolume" type="range" min="0" max="100" value="100" /></label>
+            <label>鼓聲音量 <input id="drumVolume" type="range" min="0" max="150" value="100" /></label>
           </div>
           <audio id="mp3Audio" preload="auto"></audio>
+        </section>
+        <section id="soundPanel" class="paper noprint" aria-label="鼓聲測試">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <b>鼓聲測試</b>
+            <button type="button" id="soundAB" data-on="0">鼓聲：A（原本）</button>
+            <label>空間感 <input id="reverbAmt" type="range" min="0" max="100" value="35" /></label>
+            <label>真人化 <input id="humanizeAmt" type="range" min="0" max="100" value="50" /></label>
+          </div>
         </section>
         <section id="importPanel" class="paper noprint" aria-label="匯入譜面">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
@@ -440,7 +454,6 @@ html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid
             });
           })();
         </script>
-
         <!-- 2026-12-04：「顯示 ABC 記譜」按鈕拿掉（那是譜面背後的 ABC 文字格式，老師用不到）；文字框留著給程式用，不顯示。 -->
         <textarea id="abc" hidden aria-hidden="true"></textarea>
       </main>
@@ -457,9 +470,9 @@ html.loop-dragging #sheetWrap,html.loop-dragging #sheet,html.loop-dragging #grid
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261222a"></script>
-    <script src="js/audio.js?v=20261222a"></script>
-    <script src="js/import.js?v=20261222a"></script>
-    <script src="js/app.js?v=20261222a"></script>
+    <script src="js/model.js?v=20261223a"></script>
+    <script src="js/audio.js?v=20261223a"></script>
+    <script src="js/import.js?v=20261223a"></script>
+    <script src="js/app.js?v=20261223a"></script>
   </body>
 </html>

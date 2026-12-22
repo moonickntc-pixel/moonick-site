@@ -527,7 +527,8 @@ function paintLoopSel(previewSel) {
   document.documentElement.classList.toggle("loop-armed", state.loopSelecting || !!loopPending);
   const sheetHint = $("sheetLoopHint");
   if (sheetHint) {
-    sheetHint.hidden = false;
+    // 20261223d：GP8 編輯模式（非框選循環、非 Vocal 標記）不顯示橘色提示條，避免壓住五線譜
+    sheetHint.hidden = !(state.loopSelecting || loopPending || voiceMode);
     sheetHint.classList.toggle("edit-hint", !state.loopSelecting && !loopPending);
     sheetHint.textContent = loopPending
       ? voiceMode ? "第2步：點終點" : "第2步：點最後一個音符"
@@ -2548,11 +2549,8 @@ function paintGpOverlays() {
     box.style.width = `${Math.max(40, mr.right - mr.left)}px`;
     box.style.top = `${mr.top - sheetRect.top + sheet.scrollTop}px`;
     box.style.height = `${Math.max(28, mr.bottom - mr.top)}px`;
-    const badge = document.createElement("span");
-    badge.className = "gp-bar-warn-badge";
-    const emptyNote = !(g.gpMeasures[mr.m] && g.gpMeasures[mr.m].length) ? "空小節・" : "";
-    badge.textContent = `第 ${mr.m + 1} 小節：${emptyNote}${st.label}`;
-    box.appendChild(badge);
+    // 20261223d：只留細紅框，不再壓紅色差拍文字標籤
+    box.title = `第 ${mr.m + 1} 小節：${st.label}`;
     overlay.appendChild(box);
   }
 
@@ -2896,57 +2894,50 @@ function gpMoveCursor(dir) {
   return true;
 }
 
+function gpShortDurLabel(dur) {
+  const base = { 4: 6, 9: 6, 8: 12, 18: 12, 16: 24, 36: 24, 72: 48 }[dur] || dur;
+  const lab = M.gpDurLabel(base);
+  return lab === "全音符" ? "全" : lab;
+}
+
 function paintNoteLenBar() {
   const bar = $("noteLenBar");
   if (!bar) return;
   const g = state.groove;
   if (gpEditActive() && M.gpHasAny(g)) {
     const range = gpSelRange(g);
-    const pill = $("gpBarDiffPill");
     if (!range) {
       bar.hidden = true;
       document.body.classList.remove("note-len-open");
-      if (pill) pill.hidden = true;
       try { paintGpOverlays(); } catch { /* ignore */ }
       return;
     }
     const first = range.items[0];
     const last = range.items[range.items.length - 1];
     const st = M.gpMeasureStatus(g, first.m);
-    if (range.items.length === 1) {
-      $("noteLenText").innerHTML =
-        `第 ${first.m + 1} 小節第 ${first.b + 1} 拍｜${gpBeatSummary(first.beat)}` +
-        `<small>Enter 輸入／切換・Del 刪拍位・R 變休止符・上下左右鍵移動</small>`;
-    } else {
-      $("noteLenText").innerHTML =
-        `已框選 ${range.items.length} 拍（第 ${first.m + 1} 小節 ${first.b + 1} 拍 ～ 第 ${last.m + 1} 小節 ${last.b + 1} 拍）` +
-        `<small>可批次刪除、變休止符、複製或改時值</small>`;
-    }
-    $("noteLenCells").textContent = M.gpDurLabel(first.beat.dur);
-    if (pill) {
-      pill.hidden = st.diff === 0;
-      pill.textContent = st.diff === 0 ? "" : `第 ${first.m + 1} 小節：${st.label}`;
-    }
+    // 20261223d：極簡單行編輯列，不顯示標題、教學文字、鼓名列與差拍紅字
+    bar.classList.add("gp-slim");
+    const multi = range.items.length > 1;
+    bar.classList.toggle("gp-multi", multi);
+    bar.setAttribute("aria-label", multi
+      ? `已框選 ${range.items.length} 拍`
+      : `第 ${first.m + 1} 小節第 ${first.b + 1} 拍｜${gpBeatSummary(first.beat)}`);
+    $("noteLenCells").textContent = gpShortDurLabel(first.beat.dur);
+    $("noteLenVal").title = `目前時值：${M.gpDurLabel(first.beat.dur)}`;
     const dotBtn = $("gpDotBtn");
     if (dotBtn) dotBtn.classList.toggle("on", [9, 18, 36, 72].includes(first.beat.dur));
     const tripBtn = $("gpTripBtn");
     if (tripBtn) tripBtn.classList.toggle("on", [4, 8, 16].includes(first.beat.dur));
-    const pasteBtn = $("gpPasteBtn");
-    if (pasteBtn) pasteBtn.disabled = !(state.gpClip && state.gpClip.length);
     const curLane = gpCurrentLane(g);
     const focusBeat = (g.gpMeasures[range.focus.m] && g.gpMeasures[range.focus.m][range.focus.b]) || first.beat;
     const hasCurDrum = gpBeatHasLane(focusBeat, curLane);
     const enterBtn = $("gpEnterBtn");
     if (enterBtn) {
-      enterBtn.textContent = hasCurDrum ? `移除 ${curLane.label} (Enter)` : `輸入 ${curLane.label} (Enter)`;
+      enterBtn.textContent = "輸入";
+      enterBtn.hidden = multi;
+      enterBtn.title = (hasCurDrum ? `移除 ${curLane.label}` : `輸入 ${curLane.label}`) + "（鍵盤 Enter）";
     }
-    const picker = $("gpDrumPicker");
-    if (picker) {
-      picker.innerHTML = `<span class="gp-drum-picker-label">目前鼓位：${curLane.label}</span>` +
-        gpDrumLanes(g).map((l) =>
-          `<button type="button" class="gp-drum-chip${l.id === curLane.id ? " on" : ""}" data-action="gp-drum" data-drum="${l.id}">${l.label}</button>`
-        ).join("");
-    }
+
     bar.hidden = false;
     document.body.classList.add("note-len-open");
     try { paintGpOverlays(); } catch { /* ignore */ }

@@ -82,6 +82,7 @@ const state = {
   // 點選的音符 { inst, index }（相容舊格子點選）與 GP8 五線譜拍位選取
   noteSel: null,
   gpSel: null,
+  gpDrum: "snare",
   gpClip: null,
   speed: { on: false, bpm: 5, minutes: 2, keep: true, base: null, anchor: 0, applied: null },
   rotate: "1",
@@ -534,7 +535,7 @@ function paintLoopSel(previewSel) {
         ? "框選中：第1步點起點"
         : voiceMode
           ? "✏️ 標記中：點五線譜或圓圈標記／取消"
-          : "✏️ GP8 編輯：單點／拖曳框選、Del 刪拍位、R 變休止符";
+          : "✏️ GP8 編輯：單點選取、上下左右鍵移動、Enter 輸入、Del 刪拍位";
   }
   const bar = $("loopSelBar");
   if (bar) {
@@ -580,9 +581,20 @@ function paintLoopSel(previewSel) {
 }
 
 function setLoopSelecting(on) {
+  if (sheetDrag) cancelSheetDrag(false);
   state.loopSelecting = on;
   loopPending = null;
   loopDrag = null;
+  if (!on && voiceMode) {
+    // 20261223c：切到「標記拍點」時自動取消既有循環框選，避免藍框殘留干擾
+    if (state.loopSel) {
+      state.loopSel = null;
+      if (transport.playing) {
+        transport.retime();
+        lastFrame = null;
+      }
+    }
+  }
   if (!on && !voiceMode && !state.groove.viewMode && !state.groove.split) {
     if (!M.gpHasAny(state.groove)) {
       const next = M.ensureGpMeasures(state.groove);
@@ -603,8 +615,8 @@ function setLoopSelecting(on) {
         ? "框選循環：直接點拍點圓圈或五線譜音符，點起點→點終點"
         : "框選循環：直接點五線譜音符或格子，點起點→點終點"
       : voiceMode
-        ? "✏️ 標記拍點：點圓圈或五線譜位置標記要唱的拍點，再點一次取消"
-        : "✏️ GP8 編輯模式：單點或拖曳框選音符與休止符，Delete 刪除、R 變休止符、＋／－ 調時值、左右鍵移動續寫",
+        ? "✏️ 標記拍點：已清除循環框選；點圓圈或五線譜位置標記要唱的拍點"
+        : "✏️ GP8 編輯模式：單點選取拍位與鼓位、上下左右鍵移動、Enter 輸入／切換音符、Delete 刪除",
     3400
   );
 }
@@ -2335,6 +2347,84 @@ function gpEditActive() {
   return !state.loopSelecting && !voiceMode && !state.groove.viewMode && !state.groove.split && state.perm.kind === "none";
 }
 
+function gpDrumLanes(g = state.groove) {
+  const lanes = [{ id: "hh", inst: "hh", label: "Hi-hat", step: 9 }];
+  if (g.showToms >= 1) lanes.push({ id: "tom1", inst: "tom1", label: "Tom 1", step: 7 });
+  if (g.showToms >= 2) lanes.push({ id: "tom2", inst: "tom2", label: "Tom 2", step: 6 });
+  lanes.push({ id: "snare", inst: "snare", label: "小鼓", step: 5 });
+  if (g.showToms >= 3) lanes.push({ id: "tom3", inst: "tom3", label: "落地通鼓", step: 3 });
+  lanes.push({ id: "kick", inst: "kick", label: "大鼓", step: 1 });
+  lanes.push({ id: "hh-foot", inst: "hh", footOnly: true, label: "踩鈸", step: -1 });
+  return lanes;
+}
+
+function gpCurrentLane(g = state.groove) {
+  const lanes = gpDrumLanes(g);
+  return lanes.find((l) => l.id === state.gpDrum) || lanes.find((l) => l.id === "snare") || lanes[0];
+}
+
+function gpSetDrum(id) {
+  const lanes = gpDrumLanes(state.groove);
+  const found = lanes.find((l) => l.id === id);
+  if (!found) return;
+  state.gpDrum = found.id;
+  paintNoteLenBar();
+  paintGpOverlays();
+}
+
+function gpMoveDrum(delta) {
+  if (!gpEditActive()) return false;
+  gpEnsureCurrentGroove();
+  if (!state.gpSel && state.groove.gpMeasures && state.groove.gpMeasures[0] && state.groove.gpMeasures[0].length) {
+    state.gpSel = { anchor: { m: 0, b: 0 }, focus: { m: 0, b: 0 } };
+  }
+  const lanes = gpDrumLanes(state.groove);
+  const cur = gpCurrentLane(state.groove);
+  const idx = lanes.findIndex((l) => l.id === cur.id);
+  const nextIdx = Math.max(0, Math.min(lanes.length - 1, idx + delta));
+  state.gpDrum = lanes[nextIdx].id;
+  paintNoteLenBar();
+  paintGpOverlays();
+  return true;
+}
+
+function gpBeatHasLane(beat, lane) {
+  if (!beat || !beat.notes) return false;
+  if (lane.footOnly) return beat.notes.hh === "foot_only";
+  if (lane.inst === "hh") return Boolean(beat.notes.hh && beat.notes.hh !== "foot_only");
+  return Boolean(beat.notes[lane.inst]);
+}
+
+function gpToggleCursorDrum() {
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  const lane = gpCurrentLane(g);
+  const next = M.ensureGpMeasures(g);
+  const allHave = range.items.every((it) => gpBeatHasLane(next.gpMeasures[it.m] && next.gpMeasures[it.m][it.b], lane));
+  const touched = new Set();
+  const val = lane.footOnly ? "foot_only" : defaultOn(lane.inst);
+  for (const it of range.items) {
+    const beat = next.gpMeasures[it.m] && next.gpMeasures[it.m][it.b];
+    if (!beat) continue;
+    if (allHave) {
+      delete beat.notes[lane.inst];
+    } else {
+      beat.notes[lane.inst] = val;
+    }
+    touched.add(it.m);
+  }
+  for (const m of touched) M.syncGpMeasureToGrid(next, m);
+  if (!allHave) preview(lane.inst, val);
+  commit(next);
+  const posText = range.items.length === 1
+    ? `第 ${range.focus.m + 1} 小節第 ${range.focus.b + 1} 拍`
+    : `${range.items.length} 個拍位`;
+  toast(`${allHave ? "已移除" : "已輸入"} ${lane.label}（${posText}）`, 2000);
+  return true;
+}
+
 function gpCmpPos(a, b) {
   return a.m !== b.m ? a.m - b.m : a.b - b.b;
 }
@@ -2484,6 +2574,18 @@ function paintGpOverlays() {
     box.style.width = `${Math.max(18, db.right - db.left + padX * 2)}px`;
     box.style.top = `${db.top - sheetRect.top + sheet.scrollTop}px`;
     box.style.height = `${Math.max(24, db.bottom - db.top)}px`;
+    if (key === focusKey) {
+      const lane = gpCurrentLane(g);
+      const stepPx = Math.max(1, (db.staffBottom - db.staffTop) / 8);
+      const laneY = db.staffBottom - lane.step * stepPx;
+      const relY = Math.max(4, Math.min(Math.max(20, db.bottom - db.top - 4), laneY - db.top));
+      const marker = document.createElement("div");
+      marker.className = "gp-drum-cursor";
+      marker.dataset.drum = lane.id;
+      marker.title = `目前游標鼓位：${lane.label}（Enter 輸入／切換，上下鍵換鼓）`;
+      marker.style.top = `${relY}px`;
+      box.appendChild(marker);
+    }
     overlay.appendChild(box);
   }
 }
@@ -2529,14 +2631,18 @@ function gpClickAt(point) {
   const hit = gpNearestBeatAtPoint(point);
   if (!hit) return;
   const g = state.groove;
+  const stepPx = Math.max(1, (hit.staffBottom - hit.staffTop) / 8);
+  const step = Math.max(-2, Math.min(13, Math.round((hit.staffBottom - point.y) / stepPx)));
+  const clickedLane = sheetRowInst(step, false);
+  state.gpDrum = clickedLane;
+
   if (hit.emptyMeasure) {
-    // Clicking an empty measure inserts a beat with default duration
     const next = M.ensureGpMeasures(g);
     next.gpMeasures[hit.m].push({ dur: 24, notes: {}, lyric: "" });
     M.syncGpMeasureToGrid(next, hit.m);
     state.gpSel = { anchor: { m: hit.m, b: 0 }, focus: { m: hit.m, b: 0 } };
     commit(next);
-    toast(`已在第 ${hit.m + 1} 小節新增拍位`, 2000);
+    toast(`已選取第 ${hit.m + 1} 小節（鼓位：${gpCurrentLane(next).label}，按 Enter 輸入音符）`, 2200);
     return;
   }
   const pos = { m: hit.m, b: hit.b };
@@ -2546,37 +2652,9 @@ function gpClickAt(point) {
     paintGpOverlays();
     return;
   }
-  const curRange = gpSelRange(g);
-  const sameSingle = curRange && curRange.items.length === 1 && curRange.start.m === pos.m && curRange.start.b === pos.b;
-  if (sameSingle) {
-    // Second click on the same selected beat: toggle the drum at clicked vertical staff line
-    const stepPx = Math.max(1, (hit.staffBottom - hit.staffTop) / 8);
-    const step = Math.max(-2, Math.min(13, Math.round((hit.staffBottom - point.y) / stepPx)));
-    const target = sheetRowInst(step, false);
-    const inst = target === "hh-foot" ? "hh" : target;
-    const next = M.ensureGpMeasures(g);
-    const beat = next.gpMeasures[pos.m][pos.b];
-    if (!beat) return;
-    const val = target === "hh-foot" ? "foot_only" : defaultOn(inst);
-    if (beat.notes[inst]) {
-      delete beat.notes[inst];
-      toast(`已移除 ${NOTE_INST_LABEL[inst] || inst}（第 ${pos.m + 1} 小節第 ${pos.b + 1} 拍）`, 2000);
-    } else {
-      beat.notes[inst] = val;
-      preview(inst, val);
-      toast(`已加上 ${NOTE_INST_LABEL[inst] || inst}（第 ${pos.m + 1} 小節第 ${pos.b + 1} 拍）`, 2000);
-    }
-    M.syncGpMeasureToGrid(next, pos.m);
-    commit(next);
-    return;
-  }
+  // 20261223c GP8 手感：單點永遠只做「選取拍位＋鼓位」，絕不直接加音或刪音；按 Enter 才輸入／切換，Delete 才刪除。
   state.gpSel = { anchor: pos, focus: pos };
   state.noteSel = null;
-  const beat = g.gpMeasures[pos.m][pos.b];
-  if (beat && beat.notes) {
-    const firstInst = M.GP_DRUM_KEYS.find((k) => beat.notes[k]);
-    if (firstInst) preview(firstInst, beat.notes[firstInst]);
-  }
   paintNoteLenBar();
   paintGpOverlays();
 }
@@ -2838,7 +2916,7 @@ function paintNoteLenBar() {
     if (range.items.length === 1) {
       $("noteLenText").innerHTML =
         `第 ${first.m + 1} 小節第 ${first.b + 1} 拍｜${gpBeatSummary(first.beat)}` +
-        `<small>Del 刪拍位・R 變休止符・左右鍵移動續寫</small>`;
+        `<small>Enter 輸入／切換・Del 刪拍位・R 變休止符・上下左右鍵移動</small>`;
     } else {
       $("noteLenText").innerHTML =
         `已框選 ${range.items.length} 拍（第 ${first.m + 1} 小節 ${first.b + 1} 拍 ～ 第 ${last.m + 1} 小節 ${last.b + 1} 拍）` +
@@ -2855,6 +2933,20 @@ function paintNoteLenBar() {
     if (tripBtn) tripBtn.classList.toggle("on", [4, 8, 16].includes(first.beat.dur));
     const pasteBtn = $("gpPasteBtn");
     if (pasteBtn) pasteBtn.disabled = !(state.gpClip && state.gpClip.length);
+    const curLane = gpCurrentLane(g);
+    const focusBeat = (g.gpMeasures[range.focus.m] && g.gpMeasures[range.focus.m][range.focus.b]) || first.beat;
+    const hasCurDrum = gpBeatHasLane(focusBeat, curLane);
+    const enterBtn = $("gpEnterBtn");
+    if (enterBtn) {
+      enterBtn.textContent = hasCurDrum ? `移除 ${curLane.label} (Enter)` : `輸入 ${curLane.label} (Enter)`;
+    }
+    const picker = $("gpDrumPicker");
+    if (picker) {
+      picker.innerHTML = `<span class="gp-drum-picker-label">目前鼓位：${curLane.label}</span>` +
+        gpDrumLanes(g).map((l) =>
+          `<button type="button" class="gp-drum-chip${l.id === curLane.id ? " on" : ""}" data-action="gp-drum" data-drum="${l.id}">${l.label}</button>`
+        ).join("");
+    }
     bar.hidden = false;
     document.body.classList.add("note-len-open");
     try { paintGpOverlays(); } catch { /* ignore */ }
@@ -3689,7 +3781,8 @@ async function togglePlay() {
     await transport.toggle(buildLoop, { skipLoad: synthOnly });
     startMp3Sync();
     setSampleStatus("");
-  } catch {
+  } catch (err) {
+    console.error("togglePlay failed:", err);
     setSampleStatus("音色載入失敗");
   } finally {
     playStarting = false;
@@ -4245,6 +4338,7 @@ function paintVoiceBtn() {
 }
 function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
   if (on === voiceMode) { paintVoiceBtn(); return; }
+  if (sheetDrag) cancelSheetDrag(false);
   state.loopSelecting = true;
   loopPending = null;
   loopDrag = null;
@@ -4644,6 +4738,8 @@ function handleAction(el, event) {
   } else if (action === "loop-select-cancel") {
     cancelLoopPending();
   } else if (action === "note-len") adjustSelectedNoteLen(Number(el.dataset.delta));
+  else if (action === "gp-enter") gpToggleCursorDrum();
+  else if (action === "gp-drum") gpSetDrum(el.dataset.drum);
   else if (action === "gp-dur") gpAdjustDurSelected(Number(el.dataset.delta));
   else if (action === "gp-dot") gpToggleDotSelected();
   else if (action === "gp-triplet") gpToggleTripletSelected();
@@ -5314,6 +5410,14 @@ function boot() {
     } else if (!typing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
       event.preventDefault();
       redo();
+    } else if (!typing && gpEditActive() && event.key === "Enter") {
+      if (state.gpSel) { event.preventDefault(); gpToggleCursorDrum(); }
+    } else if (!typing && gpEditActive() && event.key === "ArrowUp") {
+      event.preventDefault();
+      gpMoveDrum(-1);
+    } else if (!typing && gpEditActive() && event.key === "ArrowDown") {
+      event.preventDefault();
+      gpMoveDrum(1);
     } else if (!typing && gpEditActive() && (event.key === "Delete" || event.key === "Backspace")) {
       if (state.gpSel) { event.preventDefault(); gpDeleteSelected(); }
     } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "r") {

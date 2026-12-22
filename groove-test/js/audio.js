@@ -130,14 +130,35 @@ function createKit() {
     } catch {
       cache = null;
     }
-    let response = cache ? await cache.match(url) : null;
+    let fromCache = false;
+    let response = null;
+    try {
+      response = cache ? await cache.match(url) : null;
+      if (response) fromCache = true;
+    } catch {
+      response = null;
+    }
     if (!response) {
       response = await fetch(url);
       if (!response.ok) throw new Error(`Missing drum sample ${kit}/${voice}`);
-      if (cache) await cache.put(url, response.clone());
+      if (cache) {
+        try { await cache.put(url, response.clone()); } catch { /* ignore cache write error */ }
+      }
     }
-    const raw = await response.arrayBuffer();
-    return context.decodeAudioData(raw.slice(0));
+    try {
+      const raw = await response.arrayBuffer();
+      return await context.decodeAudioData(raw.slice(0));
+    } catch (decodeErr) {
+      if (!fromCache) throw decodeErr;
+      // Stale/corrupt cache entry: re-fetch once
+      const fresh = await fetch(url);
+      if (!fresh.ok) throw new Error(`Missing drum sample ${kit}/${voice}`);
+      if (cache) {
+        try { await cache.put(url, fresh.clone()); } catch { /* ignore */ }
+      }
+      const raw2 = await fresh.arrayBuffer();
+      return await context.decodeAudioData(raw2.slice(0));
+    }
   }
 
   function load(id) {
@@ -526,6 +547,7 @@ function createKit() {
   return {
     ensure,
     play,
+    playVocalBeat,
     setSound(next) {
       Object.assign(sound, next || {});
       if (wetGain) wetGain.gain.value = sound.enabled ? sound.reverb * 0.5 : 0;
@@ -590,6 +612,9 @@ function createTransport(kit) {
   async function start(buildLoop, { skipLoad = false } = {}) {
     if (!skipLoad) await kit.load(kit.current);
     const ctx = kit.ensure();
+    if (ctx && ctx.state === "suspended") {
+      try { await ctx.resume(); } catch { /* ignore */ }
+    }
     if (timer) clearInterval(timer);
     playing = true;
     prevLoop = null;
@@ -659,7 +684,12 @@ function createTransport(kit) {
       scheduledUntil = start + Math.max(0.05, plan.duration);
     };
 
-    pump();
+    try {
+      pump();
+    } catch (err) {
+      stop(false);
+      throw err;
+    }
     timer = setInterval(() => {
       if (!playing) return;
       const now = kit.context.currentTime;

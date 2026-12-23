@@ -22,8 +22,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261223f" />
-    <link rel="stylesheet" href="css/theme.css?v=20261223f" />
+    <link rel="stylesheet" href="css/app.css?v=20261223g" />
+    <link rel="stylesheet" href="css/theme.css?v=20261223g" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -342,7 +342,44 @@ body.note-len-open #toast{bottom:calc(56px + env(safe-area-inset-bottom,0px))!im
   #loopSelBar button{min-height:30px;padding:0 10px;font-size:13px}
 }
 
-    </style>
+    
+/* 20261223g：Vocal 簡譜旋律 */
+#vocalMelodyWrap{display:none}
+body.voice-mode #vocalMelodyWrap{display:inline-flex!important;align-items:center;gap:6px;flex:none}
+body.voice-mode #loopSelBar{flex-wrap:wrap;max-height:none;row-gap:4px}
+.vocal-key-wrap{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700;color:#5a3410;white-space:nowrap}
+#vocalKeySel{padding:2px 4px;border:1.5px solid #e07a3d;border-radius:8px;background:#fff;color:#3d240c;font-size:13px;font-weight:700;max-width:150px;cursor:pointer}
+#vocalPastePitchBtn{border:1.5px solid #e07a3d;border-radius:999px;background:#e07a3d;color:#fffdf8;font:inherit;font-weight:800;font-size:13px;min-height:30px;padding:0 10px;cursor:pointer;white-space:nowrap}
+#vocalPastePitchBtn[aria-expanded="true"]{background:#fff;color:#8a4a12}
+#vocalPitchPaste{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:#fff8ef;border-bottom:2px solid #e07a3d;font-size:13.5px;font-weight:700;color:#5a3410}
+#vocalPitchPaste[hidden]{display:none!important}
+body:not(.voice-mode) #vocalPitchPaste{display:none!important}
+#vocalPitchPaste input{flex:1 1 160px;min-width:0;padding:5px 8px;border:1.5px solid #e07a3d;border-radius:8px;font:inherit;font-size:15px}
+#vocalPitchPaste button{border:1.5px solid #e07a3d;border-radius:999px;background:#fff;color:#8a4a12;font:inherit;font-weight:800;font-size:13px;min-height:32px;padding:0 10px;cursor:pointer;white-space:nowrap}
+#vocalPitchPaste button.primary{background:#e07a3d;color:#fffdf8}
+body.voice-mode .voice-dot{position:relative;flex-direction:column;gap:1px}
+body.voice-mode .voice-pitch{display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 2px;border-radius:6px;font-size:13px;font-weight:900;line-height:1;color:#8a4a12;background:transparent;white-space:nowrap;cursor:pointer}
+body.voice-mode .voice-dot.on .voice-pitch{background:#fff3e6;box-shadow:0 0 0 1px #e07a3d}
+body.voice-mode .voice-dot:not(.on) .voice-pitch{visibility:hidden}
+body.voice-mode .voice-pitch.empty{color:#c9a27e;font-weight:700}
+body.voice-mode .voice-dot span{width:min(26px,80%)}
+@media (max-width:520px){
+  body.voice-mode .voice-dot{height:56px}
+  body.voice-mode .voice-spacer{height:56px}
+  body.voice-mode .voice-dot span{width:min(20px,86%)}
+  body.voice-mode .voice-pitch{font-size:11.5px;height:16px;min-width:14px}
+  #vocalKeySel{max-width:128px;font-size:12.5px}
+}
+#vocalPitchPop{position:fixed;z-index:90;background:#fff;border:2px solid #e07a3d;border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:6px;display:grid;gap:4px;max-width:calc(100vw - 12px)}
+#vocalPitchPop[hidden]{display:none!important}
+#vocalPitchPop .vp-row{display:flex;gap:4px;justify-content:center}
+#vocalPitchPop button{min-width:34px;min-height:34px;border:1.5px solid #d9b48f;border-radius:8px;background:#fff8ef;color:#3d240c;font:inherit;font-weight:800;font-size:15px;cursor:pointer;padding:0 4px;touch-action:manipulation}
+#vocalPitchPop button.on{background:#e07a3d;color:#fffdf8;border-color:#c85f22}
+#vocalPitchPop button.vp-acc.on{background:#2563eb;border-color:#2563eb;color:#fff}
+#vocalPitchPop .vp-title{font-size:12px;font-weight:800;color:#8a4a12;text-align:center}
+#vocalPitchPop .vp-low button{background:#f3f6ff}
+#vocalPitchPop .vp-high button{background:#fff1f1}
+</style>
 </head>
   <body>
     <div id="app">
@@ -446,9 +483,35 @@ body.note-len-open #toast{bottom:calc(56px + env(safe-area-inset-bottom,0px))!im
               <option value="mute">靜音</option>
             </select>
           </label>
+          <!-- 20261223g：Vocal 簡譜旋律（只在 Vocal 模式顯示） -->
+          <span id="vocalMelodyWrap" class="vocal-melody-wrap" hidden>
+            <label class="vocal-key-wrap"><span>調性</span>
+              <select id="vocalKeySel" aria-label="Vocal 簡譜調性">
+            <option value="C">C 大調（A 小調）</option>
+            <option value="G">G 大調（E 小調）</option>
+            <option value="D">D 大調（B 小調）</option>
+            <option value="A">A 大調（F# 小調）</option>
+            <option value="E">E 大調（C# 小調）</option>
+            <option value="B">B 大調（G# 小調）</option>
+            <option value="F#">F# 大調（D# 小調）</option>
+            <option value="F">F 大調（D 小調）</option>
+            <option value="Bb">Bb 大調（G 小調）</option>
+            <option value="Eb">Eb 大調（C 小調）</option>
+            <option value="Ab">Ab 大調（F 小調）</option>
+            <option value="Db">Db 大調（Bb 小調）</option>
+              </select>
+            </label>
+            <button type="button" id="vocalPastePitchBtn" data-action="vocal-paste-pitch" aria-expanded="false">貼簡譜</button>
+          </span>
           <button type="button" id="loopEditGridBtn" class="loop-edit-grid" data-action="grid-edit-loop" hidden>編輯格子</button>
           <button type="button" id="loopSelClear" data-action="loop-select-clear" hidden>清除</button>
           <button type="button" id="loopSelCancel" data-action="loop-select-cancel" hidden>取消</button>
+        </section>
+        <section id="vocalPitchPaste" class="noprint" aria-label="貼簡譜" hidden>
+          <input id="vocalPitchInput" type="text" inputmode="text" autocomplete="off" placeholder="例如 1 2 3 5 6 5 或 6, 7, 1" aria-label="貼上一串簡譜"/>
+          <button type="button" class="primary" data-action="vocal-pitch-apply">套用到拍點</button>
+          <button type="button" data-action="vocal-pitch-clear">清除旋律</button>
+          <button type="button" data-action="vocal-pitch-close" aria-label="收起貼簡譜">收起</button>
         </section>
         <section id="noteLenBar" class="noprint" aria-label="GP8 拍位編輯列" hidden>
           <div class="gp-edit-controls">
@@ -592,9 +655,10 @@ body.note-len-open #toast{bottom:calc(56px + env(safe-area-inset-bottom,0px))!im
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261223f"></script>
-    <script src="js/audio.js?v=20261223f"></script>
-    <script src="js/import.js?v=20261223f"></script>
-    <script src="js/app.js?v=20261223f"></script>
+    <script src="js/model.js?v=20261223g"></script>
+    <script src="js/audio.js?v=20261223g"></script>
+    <script src="js/import.js?v=20261223g"></script>
+    <script src="js/app.js?v=20261223g"></script>
+      <div id="vocalPitchPop" class="noprint" role="dialog" aria-label="選簡譜音高" hidden></div>
   </body>
 </html>

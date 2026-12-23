@@ -22,8 +22,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261223e" />
-    <link rel="stylesheet" href="css/theme.css?v=20261223e" />
+    <link rel="stylesheet" href="css/app.css?v=20261223f" />
+    <link rel="stylesheet" href="css/theme.css?v=20261223f" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -317,6 +317,31 @@ body.grid-collapsed:not(.voice-mode) #grid,body.grid-collapsed:not(.voice-mode) 
   #gridViewBtn{min-height:34px;padding:0 11px;font-size:14px}
 }
 
+/* 20261223f：上方顯眼「↩ 復原」鈕＋「🎯 目前小節」開關（手機／平板／桌機通用） */
+#topUndoBtn,#singleMeasureBtn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:36px;padding:0 12px;border:2px solid rgba(255,255,255,.9);border-radius:999px;font:inherit;font-size:15px;font-weight:800;line-height:1;cursor:pointer;white-space:nowrap;touch-action:manipulation;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+#topUndoBtn{background:#fff;color:#b3470f;border-color:#fff}
+#topUndoBtn:disabled{opacity:.62;cursor:default;background:rgba(255,255,255,.55);color:#3a3a3a;border-color:rgba(255,255,255,.6);box-shadow:none}
+#singleMeasureBtn{background:rgba(255,255,255,.14);color:#fff}
+#singleMeasureBtn.on{background:#1f6feb;border-color:#fff;color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.65)}
+body.voice-mode #singleMeasureBtn{display:none!important}
+@media (max-width:520px){
+  #topUndoBtn,#singleMeasureBtn{min-height:34px;padding:0 10px;font-size:14px}
+}
+
+/* 20261223f：提示不擋譜——隱藏未框選說明、框選列精簡單行、toast 縮小貼底 */
+#sheetLoopHint{display:none!important}
+#loopSelBar{flex-wrap:nowrap;gap:6px;padding:5px 10px;font-size:14px;line-height:1.2;min-height:0;border-bottom-width:2px}
+#loopSelBar #loopSelText{flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
+#loopSelBar button{min-height:32px;padding:0 12px;font-size:13.5px;border-width:1.5px}
+#loopSelBar .vocal-sound-wrap{flex:none;white-space:nowrap;font-size:13px}
+#loopSelBar #vocalSound{padding:2px 6px;font-size:13px}
+#toast{font-size:13px!important;padding:6px 12px!important;border-radius:999px!important;max-width:min(90vw,340px)!important;pointer-events:none;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;line-height:1.35}
+body.note-len-open #toast{bottom:calc(56px + env(safe-area-inset-bottom,0px))!important}
+@media (max-width:520px){
+  #loopSelBar{padding:4px 8px;gap:5px;max-height:50px}
+  #loopSelBar button{min-height:30px;padding:0 10px;font-size:13px}
+}
+
     </style>
 </head>
   <body>
@@ -374,6 +399,8 @@ body.grid-collapsed:not(.voice-mode) #grid,body.grid-collapsed:not(.voice-mode) 
         </div>
         <button type="button" id="voiceBtn" data-action="voice-toggle" aria-pressed="false" title="Vocal 模式：五線譜照常顯示，隱藏鼓組三排格子，留一排拍點圓圈加歌詞。點圓圈標記要唱的拍點，五線譜同步出現音符、播放只出獨立旋律拍點音色與節拍器、不放鼓">🎤 Vocal 模式：關</button>
         <button type="button" id="gridViewBtn" data-action="grid-view-toggle" aria-pressed="false" title="收起下方圓圈圈格子，只看五線譜">📄 只看樂譜</button>
+        <button type="button" id="topUndoBtn" data-action="undo" disabled title="復原上一步（也可以按 Ctrl+Z／⌘Z）" aria-label="復原">↩ 復原</button>
+        <button type="button" id="singleMeasureBtn" data-action="single-measure-toggle" aria-pressed="false" title="下方圓圈圈只顯示目前這一小節；點五線譜其他小節、方向鍵移動或播放時會自動跟著切換">🎯 目前小節</button>
         <nav class="top-links">
           <button type="button" data-action="permutations">排列練習</button>
           <button type="button" data-action="grooves">節奏庫</button>
@@ -419,8 +446,8 @@ body.grid-collapsed:not(.voice-mode) #grid,body.grid-collapsed:not(.voice-mode) 
               <option value="mute">靜音</option>
             </select>
           </label>
-          <button type="button" id="loopEditGridBtn" class="loop-edit-grid" data-action="grid-edit-loop" hidden>編輯這段格子</button>
-          <button type="button" id="loopSelClear" data-action="loop-select-clear" hidden>清除框選</button>
+          <button type="button" id="loopEditGridBtn" class="loop-edit-grid" data-action="grid-edit-loop" hidden>編輯格子</button>
+          <button type="button" id="loopSelClear" data-action="loop-select-clear" hidden>清除</button>
           <button type="button" id="loopSelCancel" data-action="loop-select-cancel" hidden>取消</button>
         </section>
         <section id="noteLenBar" class="noprint" aria-label="GP8 拍位編輯列" hidden>
@@ -565,9 +592,9 @@ body.grid-collapsed:not(.voice-mode) #grid,body.grid-collapsed:not(.voice-mode) 
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261223e"></script>
-    <script src="js/audio.js?v=20261223e"></script>
-    <script src="js/import.js?v=20261223e"></script>
-    <script src="js/app.js?v=20261223e"></script>
+    <script src="js/model.js?v=20261223f"></script>
+    <script src="js/audio.js?v=20261223f"></script>
+    <script src="js/import.js?v=20261223f"></script>
+    <script src="js/app.js?v=20261223f"></script>
   </body>
 </html>

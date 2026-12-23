@@ -247,6 +247,114 @@ function foldLabel(list) {
   const contig = list.every((m, i) => i === 0 || m === list[i - 1] + 1);
   return contig ? `編輯第 ${list[0] + 1}～${list[list.length - 1] + 1} 小節` : `編輯第 ${list.map((m) => m + 1).join("、")} 小節`;
 }
+
+// ---- 20261223f：上方「↩ 復原」鈕＋「🎯 目前小節」開關（手機／平板／桌機通用） ----
+// singleOn：開啟時下方圓圈圈只顯示 singleM 這一小節，並跟著游標／點擊／播放切換。
+let singleOn = false;
+let singleM = 0;
+let lastSheetTapM = null;
+let lastPlayM = null;
+let playFollowAt = 0;
+function clampMeasure(m) {
+  const n = state.groove.measures || 1;
+  m = Number(m);
+  if (!Number.isFinite(m)) return 0;
+  return Math.max(0, Math.min(n - 1, Math.floor(m)));
+}
+function syncTopUndo() {
+  const b = $("topUndoBtn");
+  if (b) b.disabled = state.past.length === 0;
+}
+// 開啟當下的「目前小節」：GP8 游標 → 已展開／選取的小節 → 最近點的小節 → 播放游標 → 第 1 小節
+function pickCurrentMeasure() {
+  if (state.gpSel && state.gpSel.focus && state.gpSel.focus.m != null && !voiceMode) return clampMeasure(state.gpSel.focus.m);
+  if (Array.isArray(gridFold) && gridFold.length) return clampMeasure(gridFold[0]);
+  if (state.noteSel && state.noteSel.index != null) {
+    const g = state.groove;
+    return clampMeasure(Math.floor(state.noteSel.index / (24 * g.top)));
+  }
+  if (lastSheetTapM != null) return clampMeasure(lastSheetTapM);
+  if (lastPlayM != null) return clampMeasure(lastPlayM);
+  return 0;
+}
+function paintSingleBtn() {
+  const b = $("singleMeasureBtn");
+  if (!b) return;
+  b.classList.toggle("on", singleOn);
+  b.setAttribute("aria-pressed", singleOn ? "true" : "false");
+  b.textContent = singleOn ? "🎯 目前小節：開" : "🎯 目前小節";
+  b.title = singleOn
+    ? "目前只顯示一小節的圓圈圈；再按一次展開全部小節"
+    : "下方圓圈圈只顯示目前這一小節；點五線譜其他小節、方向鍵移動或播放時會自動跟著切換";
+}
+function toggleSingleMeasure() {
+  if (voiceMode) return;
+  if (singleOn) {
+    singleOn = false;
+    setGridFold(null);
+    return;
+  }
+  singleM = pickCurrentMeasure();
+  singleOn = true;
+  setGridFold([singleM], { scroll: true });
+}
+// 輕量切換：只改 .gf-hidden 與標題文字，不重畫整個格子（播放時不卡頓）
+function singleFollow(m, { throttle = false } = {}) {
+  if (!singleOn || voiceMode) return;
+  if (!Array.isArray(gridFold)) return; // 使用者按了「只看樂譜」收起時不自動展開
+  m = clampMeasure(m);
+  if (m === singleM && gridFold.length === 1 && gridFold[0] === m) return;
+  if (throttle) {
+    const now = Date.now();
+    if (now - playFollowAt < 120) return;
+    playFollowAt = now;
+  }
+  singleM = m;
+  gridFold = [m];
+  const grid = $("grid");
+  if (!grid) return;
+  grid.classList.add("gf-partial");
+  [...grid.querySelectorAll(".measure")].forEach((sec, i) => sec.classList.toggle("gf-hidden", i !== m));
+  const t = grid.querySelector("#gridFocusBar .gf-title");
+  if (t) t.textContent = foldLabel([m]);
+}
+function singleFollowGpCursor() {
+  if (!singleOn) return;
+  if (state.gpSel && state.gpSel.focus && state.gpSel.focus.m != null) singleFollow(state.gpSel.focus.m);
+}
+function singleFollowPlaySlot(slot) {
+  if (!singleOn || slot == null || slot < 0) return;
+  // slot 是播放格序號，直接找格子所屬小節最準（不受細分／連音影響）
+  const di = M.displayIndex(state.groove, slot);
+  const col = document.querySelector('#grid .col[data-col="' + di + '"]') || document.querySelector('#grid .col[data-col="' + slot + '"]');
+  const sec = col && col.closest('.measure');
+  const m = sec ? clampMeasure([...document.querySelectorAll('#grid .measure')].indexOf(sec)) : clampMeasure(Math.floor(slot / (state.groove.top * state.groove.division / state.groove.bottom)));
+  lastPlayM = m;
+  singleFollow(m, { throttle: true });
+}
+function installSingleMeasureTap() {
+  const wrap = $("sheetWrap") || $("sheet");
+  if (!wrap) return;
+  const onTap = (e) => {
+    if (e.target && e.target.closest && e.target.closest("button, a, input, select")) return;
+    const x = e.clientX, y = e.clientY;
+    if (x == null) return;
+    setTimeout(() => {
+      try {
+        const m = sheetMeasureAtPoint({ x, y });
+        if (m == null) return;
+        lastSheetTapM = m;
+        if (singleOn) singleFollow(m);
+      } catch { /* 譜面還沒畫好 */ }
+    }, 0);
+  };
+  wrap.addEventListener("pointerup", onTap, true);
+  wrap.addEventListener("touchend", (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t) onTap({ target: e.target, clientX: t.clientX, clientY: t.clientY });
+  }, true);
+}
+
 function paintGridFold() {
   const compact = isTouchCompact();
   document.body.classList.toggle("touch-compact", compact);
@@ -266,7 +374,7 @@ function paintGridFold() {
       bar.className = "noprint";
       grid.insertBefore(bar, grid.firstChild);
     }
-    const show = partial && list.length > 0 && isTouchCompact();
+    const show = partial && list.length > 0; // 20261223f：桌機也顯示「編輯第 N 小節｜展開全部｜收起」
     bar.hidden = !show;
     if (show) {
       bar.innerHTML = `<span class="gf-title">${foldLabel(list)}</span>`
@@ -282,12 +390,13 @@ function paintGridFold() {
     vb.setAttribute("aria-pressed", off ? "true" : "false");
     vb.title = off ? "展開下方格子" : "收起下方圓圈圈格子，只看五線譜";
   }
+  try { paintSingleBtn(); syncTopUndo(); } catch { /* ignore */ }
   const rail = $("viewBtn");
   if (rail && !state.groove.viewMode) rail.innerHTML = collapsed ? "回到<br>編輯" : "只看<br>樂譜";
   const lb = $("loopEditGridBtn");
   if (lb) {
     const sel = normalizedLoopSel(state.groove);
-    lb.hidden = !(compact && !voiceMode && sel && !loopPending && (collapsed || partial));
+    lb.hidden = !(!voiceMode && sel && !loopPending); // 20261223f：框選列精簡成「已框 X 拍＋編輯格子＋清除」，桌機也顯示
   }
   if (compact) {
     const nlb = $("noteLenBar");
@@ -297,6 +406,8 @@ function paintGridFold() {
 }
 function setGridFold(next, { scroll = false } = {}) {
   gridFoldTouched = true;
+  if (next === null || next === "none") singleOn = false;
+  else if (singleOn && Array.isArray(next) && next.length) singleM = next[0];
   gridFold = next;
   if (state.groove.viewMode) {
     state.groove = M.cloneGroove(state.groove);
@@ -339,7 +450,7 @@ function initGridFold() {
     const now = isTouchCompact();
     if (now !== wasCompact) {
       wasCompact = now;
-      if (!now && gridFold !== null) { gridFold = null; }
+      if (!now && gridFold !== null && !singleOn) { gridFold = null; }
       else if (now && !gridFoldTouched && gridFold === null) { gridFold = "none"; }
       paint();
     } else {
@@ -371,6 +482,7 @@ function paintChrome() {
   });
   $("viewBtn").innerHTML = g.viewMode ? "回到<br>編輯" : "只看<br>樂譜";
   $("undoBtn").disabled = state.past.length === 0;
+  syncTopUndo();
   $("redoBtn").disabled = state.future.length === 0;
   if (document.activeElement !== $("tempo") && document.activeElement !== $("tempoNum")) {
     $("tempo").value = g.tempo;
@@ -695,7 +807,7 @@ function paintLoopSel(previewSel) {
   const sheetHint = $("sheetLoopHint");
   if (sheetHint) {
     // 20261223d：GP8 編輯模式（非框選循環、非 Vocal 標記）不顯示橘色提示條，避免壓住五線譜
-    sheetHint.hidden = !(state.loopSelecting || loopPending || voiceMode);
+    sheetHint.hidden = true; // 20261223f：未框選前的說明整條不顯示，避免把五線譜往下擠
     sheetHint.classList.toggle("edit-hint", !state.loopSelecting && !loopPending);
     sheetHint.textContent = loopPending
       ? voiceMode ? "第2步：點終點" : "第2步：點最後一個音符"
@@ -707,29 +819,13 @@ function paintLoopSel(previewSel) {
   }
   const bar = $("loopSelBar");
   if (bar) {
-    bar.hidden = !(state.loopSelecting || loopPending || sel || voiceMode);
+    // 20261223f：框選列只在「已完成框選」或 Vocal 模式（要選拍點音色）時出現，框選前／第2步不佔空間
+    bar.hidden = !((sel && !loopPending && !previewSel) || voiceMode);
     bar.classList.toggle("selecting", !!loopPending);
     const text = $("loopSelText");
     if (text) {
-      text.textContent = loopPending
-        ? voiceMode
-          ? "框選循環 第2步：起點已標記（藍色），點終點——再點一個拍點圓圈或五線譜音符就完成。"
-          : "第2步：點最後一個音符或格子就完成（起點已標記，點在起點之前也可以）"
-        : state.loopSelecting
-          ? sel
-            ? voiceMode
-              ? `${loopSelLabel(sel)}，只播框內。再直接點拍點或五線譜音符可重新框選；要標記拍點按播放列「目前：框選循環」切到標記。`
-              : `${loopSelLabel(sel)}，只播框內。再直接點音符或格子可重新框選；要寫音符按播放列「目前：框選循環」切到編輯。`
-            : voiceMode
-              ? "框選循環 第1步：直接點起點——點下方拍點圓圈，或上方五線譜音符（不用先按按鈕）。"
-              : "框選循環 第1步：直接點第一個音符或格子當起點（五線譜或下方格子都可以，不用先按按鈕）"
-          : voiceMode
-            ? sel
-              ? `🎤 Vocal 模式：點圓圈標記拍點、圓圈上方打歌詞，播放不放鼓。${loopSelLabel(sel)}，只播框內。要改範圍按播放列「目前：✏️ 標記拍點」切到框選。`
-              : "🎤 Vocal 模式：點圓圈標記要唱的拍點，歌詞打在圓圈上方，播放只出獨立旋律拍點音色與節拍器、不放鼓。要框選按播放列「目前：✏️ 標記拍點」切到框選。"
-            : sel
-              ? `${loopSelLabel(sel)}，只播框內。✏️ GP8 編輯模式：單點或拖曳框選音符與休止符，按 Delete 刪除、R 變休止符、＋／－ 調時值、左右鍵移動續寫。`
-              : "";
+      // 20261223f：只留極簡「已框 X 拍」
+      text.textContent = sel && !loopPending ? "已框 " + loopBeatsText(sel) + " 拍" : "";
     }
     const vocalWrap = $("vocalSoundWrap");
     if (vocalWrap) {
@@ -806,14 +902,11 @@ function applyLoopSel(sel) {
     lastFrame = null;
     mp3ForceSeek = true;
   }
-  toast(
-    sel
-      ? `${loopSelLabel(sel)}，${transport.playing ? "循環播放中" : "按播放"}，只播框內`
-      : "已清除框選，回到整段循環",
-    3200
-  );
+  // 20261223f：框選完成時上方框選列已顯示狀態，不再彈黑框 toast 蓋住五線譜；清除時只給短提示
+  if (!sel) toast("已清除框選", 1400);
+  else { const t = $("toast"); if (t) { clearTimeout(toast._t); t.hidden = true; } } // 20261223f：框選完成就收掉「起點已標記」提示
   if (sel) touchFocusLoop();
-  else { try { paintGridFold(); } catch { /* ignore */ } }
+  try { paintGridFold(); } catch { /* ignore */ } // 20261223f：更新框選列「編輯格子」鈕
 }
 
 // 點選起訖：第一點只記起點（旗標＋提示變第2步），第二點才完成。
@@ -828,7 +921,7 @@ function loopTapRange(range) {
   }
   loopPending = range;
   paintLoopSel(range);
-  toast(voiceMode ? "起點已標記。第2步：點最後一個拍點圓圈" : "起點已標記。第2步：點最後一個音符或格子", 2600);
+  toast(voiceMode ? "起點已標記，再點終點" : "起點已標記，再點終點", 1600); // 20261223f：縮短提示
 }
 
 function bindLoopSelect() {
@@ -1872,7 +1965,7 @@ function bindSheetLoopSelect() {
       paintLoopSel(preview);
       if (sheetDrag.moved >= LOOP_TAP_MAX_PX) {
         const text = $("loopSelText");
-        if (text) text.textContent = `${loopSelLabel(preview)}，放開就完成`;
+        if (text) text.textContent = "已框 " + loopBeatsText(preview) + " 拍";
       }
     }
   };
@@ -2825,6 +2918,7 @@ function gpClickAt(point) {
   state.noteSel = null;
   paintNoteLenBar();
   paintGpOverlays();
+  singleFollowGpCursor();
 }
 
 function gpDragSelectRange(startPt, curPt) {
@@ -3001,6 +3095,7 @@ function gpPasteAtCursor() {
 
 function gpMoveCursor(dir) {
   if (!gpEditActive()) return false;
+  setTimeout(singleFollowGpCursor, 0);
   const g = gpEnsureCurrentGroove();
   if (!state.gpSel || !state.gpSel.focus) {
     if (g.gpMeasures[0] && g.gpMeasures[0].length) {
@@ -3999,6 +4094,7 @@ transport.onFrame(({ playing, slot, local, countIn, loopDur }) => {
   }
   // 五線譜游標跟格子高亮同一拍位（一般／Vocal 模式都畫；停止或預備拍 slot<0 自動隱藏）。
   try { paintSheetCursor(playing && sameGrid ? slot : -1); } catch { /* 譜面還沒畫好就先不畫游標 */ }
+  if (playing && sameGrid) { try { singleFollowPlaySlot(slot); } catch { /* ignore */ } }
 });
 
 async function preview(inst, value) {
@@ -4878,6 +4974,8 @@ function handleAction(el, event) {
   } else if (action === "view" || action === "grid-view-toggle") {
     if (voiceMode) setVoiceMode(false, { quiet: true });
     toggleGridFold();
+  } else if (action === "single-measure-toggle") {
+    toggleSingleMeasure();
   } else if (action === "grid-show-all") {
     setGridFold(null);
   } else if (action === "grid-collapse") {
@@ -5331,6 +5429,8 @@ function boot() {
     setVoiceMode(true, { quiet: true });
   }
   initGridFold();
+  installSingleMeasureTap();
+  syncTopUndo();
   paint();
   // 用瀏覽器選單（Ctrl+P／⌘P）列印時，也用紙張版面重畫（方向由列印視窗決定）。
   window.addEventListener("beforeprint", () => {

@@ -775,6 +775,40 @@ function addMeasure(g) {
   return next;
 }
 
+// 20261223：往前加一小節。在第 at 小節前面插入 1 個空白小節，後面的小節整批往後挪一格。
+function insertMeasureBefore(g, at) {
+  if (g.measures >= MAX_MEASURES) return g;
+  const next = cloneGroove(g);
+  const npm = notesPerMeasureOf(g);
+  const idx = Math.max(0, Math.min(g.measures, Number.isInteger(at) ? at : g.measures));
+  const pos = idx * npm;
+  for (const key of INSTRUMENTS) {
+    const blank = fill(npm, key === "lyrics" || key === "pitches" ? "" : null);
+    next[key] = next[key].slice(0, pos).concat(blank, next[key].slice(pos));
+  }
+  for (const key of Object.keys(next.mute || {})) next.mute[key].splice(idx, 0, false);
+  if (Array.isArray(next.beatDivs)) {
+    const blankBeats = fill(g.top, defaultCellsPerBeat(g));
+    next.beatDivs.splice(idx * g.top, 0, ...blankBeats);
+  }
+  if (Array.isArray(next.gpMeasures)) {
+    const beatTicks = gpBeatTicks(g);
+    next.gpMeasures.splice(idx, 0, Array.from({ length: g.top }, () => ({ dur: beatTicks, notes: {}, lyric: "" })));
+  }
+  const lens = {};
+  for (const [key, cap] of Object.entries(g.noteLens || {})) {
+    const [voice, atText] = key.split(":");
+    const k = Number(atText);
+    if (!Number.isInteger(k)) continue;
+    lens[`${voice}:${k >= pos ? k + npm : k}`] = cap;
+  }
+  next.noteLens = lens;
+  // 換行跟著原本的小節走：「第 idx 小節後換行」會變成插進來的空白小節後面換行。
+  next.breaks = (g.breaks || []).map((b) => (b >= idx ? b + 1 : b)).filter((b) => b < g.measures);
+  next.measures = g.measures + 1;
+  return next;
+}
+
 function removeMeasure(g, index) {
   if (g.measures <= 1) return g;
   const next = cloneGroove(g);
@@ -797,12 +831,17 @@ function removeMeasure(g, index) {
   return collapseGrooveIfUniform(next);
 }
 
+// 20261223i：老師要求「全部清除」回到 1 小節空白譜（以前只能一節一節刪）。
 function clearNotes(g) {
   const next = cloneGroove(g);
+  next.measures = 1;
+  next.beatDivs = null;
   next.gpMeasures = null;
   next.noteLens = {};
-  const n = stepCount(g);
-  for (const key of INSTRUMENTS) next[key] = fill(n, null);
+  next.breaks = [];
+  const n = notesPerMeasure(next.division, next.top, next.bottom);
+  for (const key of INSTRUMENTS) next[key] = fill(n, key === "lyrics" || key === "pitches" ? "" : null);
+  for (const key of Object.keys(next.mute || {})) next.mute[key] = [false];
   return next;
 }
 
@@ -2052,21 +2091,19 @@ function toAbc(g, { systems = null, voiceMode = false } = {}) {
   // 人聲模式：五線譜改畫標記的拍點（單一聲部），不畫鼓；鼓的資料不動，關閉人聲模式就回來。
   if (voiceMode) return toAbcVoice(g, lines, npm, unit, group, systems);
   if (gpHasAny(g) && !g.split) return toAbcGp(g, systems);
+  if (g.split && gpHasAny(g)) {
+    const li = lines.findIndex((l) => l.startsWith("L:"));
+    if (li >= 0) lines[li] = "L:1/32"; // GP8 拍點時值以 1/32 為單位
+    return toAbcGpSplit(g, lines, systems);
+  }
   if (g.split) return toAbcSplit(g, lines, npm, unit, group, systems);
   if (isSingleBeam32(g)) return toAbcSingleBeam32(g, lines, npm, systems);
   const handsUsed = voiceHasNotes(g, "hands");
   const feetUsed = voiceHasNotes(g, "feet");
   const ctx = { hasHands: true, hasFeet: true };
-  const voices = [];
-  if (handsUsed || feetUsed) {
-    lines.push("%%score (1 2)");
-    voices.push({ id: "1", stem: "up", voice: "hands" });
-    voices.push({ id: "2", stem: "down", voice: "feet" });
-  } else if (feetUsed) {
-    voices.push({ id: "1", stem: "down", voice: "feet" });
-  } else {
-    voices.push({ id: "1", stem: "up", voice: "hands" });
-  }
+  // 20261223 老師確認：沒開上下分行時，手和腳合成單一聲部、共用符桿（全部朝上）；
+  // 按「上下分行」才在同一張五線譜裡分成手朝上、腳朝下兩個聲部（toAbcSplit）。
+  const voices = [{ id: "1", stem: "up", voice: "all" }];
   const barsOf = (v) => {
     const measures = [];
     for (let m = 0; m < g.measures; m++) {
@@ -2123,6 +2160,167 @@ function toAbcVoice(g, lines, npm, unit, group, systems) {
   return lines.join("\n");
 }
 
+// 20261223i：上下分行時也照 GP8 拍點資料輸出，手部 V:1、腳部 V:2 各自依同一個拍點串列的時值畫。
+function gpBeatVoiceToken(beat, voice) {
+  const n = beat.notes || {};
+  const parts = [];
+  if (voice === "feet") {
+    const kick = n.kick;
+    if (kick === "normal" || kick === "both") parts.push(PITCH.kick);
+    if (kick === "splash" || kick === "both" || kick === "foot_open") parts.push(PITCH.foot);
+    if (n.hh === "foot_only") parts.push(PITCH.foot);
+  } else {
+    if (n.tom3) parts.push(PITCH.tom3);
+    if (n.snare) parts.push(snarePitch(n.snare));
+    if (n.tom2) parts.push(PITCH.tom2);
+    if (n.tom1) parts.push(PITCH.tom1);
+    if (n.hh && n.hh !== "foot_only") parts.push(hhPitch(n.hh));
+  }
+  if (!parts.length) return { token: "z", isRest: true };
+  let pre = "";
+  if (voice !== "feet") {
+    if (n.snare === "accent" || (n.hh && n.hh !== "foot_only" && (n.hh === "accent" || n.hh.endsWith("_accent")))) pre += "!>!";
+    if (n.snare === "flam") pre += "{c}";
+    else if (n.snare === "drag") pre += "{cc}";
+  }
+  if (beat.lyric && voice !== "feet") {
+    const safe = String(beat.lyric).replace(/"/g, "'");
+    pre = `"^${safe}"` + pre;
+  }
+  const core = parts.length === 1 ? parts[0] : `[${parts.join("")}]`;
+  return { token: pre + core, isRest: false };
+}
+
+function gpAbcBarVoice(g, beats, voice) {
+  const barUnits = (g.top * 32) / g.bottom;
+  const wholeRest = () => { const n = Math.round(barUnits * 1000) / 1000; return n === 1 ? "z" : `z${n}`; };
+  if (!beats || !beats.length) return wholeRest();
+  if (beats.every((b) => gpBeatVoiceToken(b, voice).isRest)) return wholeRest();
+  const beatTicks = gpBeatTicks(g);
+  const cap = gpBarCapacity(g);
+  const fmt = (len32) => (len32 === 1 ? "" : String(len32));
+  // 含三連音時值：維持逐拍輸出（與合併版相同的三連音寫法）
+  if (beats.some((b) => gpIsTripletDur(b.dur))) {
+    const out = [];
+    let accTicks = 0;
+    let i = 0;
+    while (i < beats.length) {
+      const b = beats[i];
+      if (gpIsTripletDur(b.dur)) {
+        let run = 1;
+        while (run < 3 && i + run < beats.length && beats[i + run].dur === b.dur) run++;
+        const unitLen = (b.dur * 3) / 6;
+        const prefix = run === 3 ? "(3" : `(3:2:${run}`;
+        let chunk = prefix;
+        for (let k = 0; k < run; k++) {
+          const { token } = gpBeatVoiceToken(beats[i + k], voice);
+          chunk += unitLen === 1 ? token : token + unitLen;
+        }
+        out.push(chunk);
+        accTicks += b.dur * run;
+        i += run;
+        if (accTicks % beatTicks === 0) out.push(" ");
+        continue;
+      }
+      const { token, isRest } = gpBeatVoiceToken(b, voice);
+      const len32 = Math.max(1, Math.round(b.dur / 3));
+      const piece = token + fmt(len32);
+      const prevBeat = Math.floor(accTicks / beatTicks);
+      const nextBeat = Math.floor((accTicks + b.dur) / beatTicks);
+      if (isRest || b.dur >= 24) {
+        if (out.length && out[out.length - 1] !== " ") out.push(" ");
+        out.push(piece, " ");
+      } else {
+        out.push(piece);
+        if (nextBeat > prevBeat && (accTicks + b.dur) % beatTicks === 0) out.push(" ");
+      }
+      accTicks += b.dur;
+      i++;
+    }
+    return out.join("").trim() || wholeRest();
+  }
+  // 20261223i：一般時值照格子鼓譜的寫法——音符延長到同聲部下一個音或拍尾，中間的空拍合併成休止符，
+  // 並在每一拍之間留空白，腳部譜表不會出現一連串 16 分休止符。
+  const evs = [];
+  let t = 0;
+  for (const b of beats) {
+    const dur = Number(b.dur) || 0;
+    if (dur <= 0) continue;
+    const { token, isRest } = gpBeatVoiceToken(b, voice);
+    evs.push({ start: t, end: t + dur, token, isRest });
+    t += dur;
+  }
+  const barEnd = Math.max(t, 0);
+  const pieces = [];
+  const pushRest = (from, to) => {
+    let a = from;
+    while (a < to - 1e-6) {
+      const beatEnd = Math.min(to, (Math.floor(a / beatTicks) + 1) * beatTicks);
+      pieces.push({ start: a, text: "z" + fmt(Math.max(1, Math.round((beatEnd - a) / 3))), rest: true });
+      a = beatEnd;
+    }
+  };
+  let cursor = 0;
+  for (let i = 0; i < evs.length; i++) {
+    const e = evs[i];
+    if (e.isRest) continue;
+    if (e.start > cursor + 1e-6) pushRest(cursor, e.start);
+    let end = e.end;
+    let j = i + 1;
+    while (j < evs.length && evs[j].isRest) { end = evs[j].end; j++; }
+    if (j >= evs.length) end = Math.max(end, Math.min(cap, barEnd) > end ? end : end);
+    const beatEnd = (Math.floor(e.start / beatTicks) + 1) * beatTicks;
+    const limit = Math.min(end, beatEnd);
+    const noteEnd = Math.max(e.end, limit);
+    // 音符本身若跨拍（例如二分音符），照原時值寫
+    const finalEnd = e.end > beatEnd ? e.end : noteEnd;
+    pieces.push({ start: e.start, text: e.token + fmt(Math.max(1, Math.round((finalEnd - e.start) / 3))), rest: false });
+    cursor = finalEnd;
+    if (end > finalEnd + 1e-6 && j < evs.length) { pushRest(finalEnd, end); cursor = end; }
+    i = j - 1;
+  }
+  if (barEnd > cursor + 1e-6) pushRest(cursor, barEnd);
+  // 每拍之間空白
+  const out = [];
+  let prevBeat = null;
+  for (const p of pieces) {
+    const bIdx = Math.floor(p.start / beatTicks);
+    if (prevBeat != null && bIdx !== prevBeat && out.length && out[out.length - 1] !== " ") out.push(" ");
+    out.push(p.text);
+    prevBeat = bIdx;
+  }
+  return out.join("").trim() || wholeRest();
+}
+
+function toAbcGpSplit(g, lines, systems) {
+  lines.push("%%score (1 2)");
+  lines.push("V:1 perc stem=up");
+  lines.push("V:2 perc stem=down");
+  const voices = ["hands", "feet"];
+  const bars = voices.map((voice) => {
+    const out = [];
+    for (let m = 0; m < g.measures; m++) {
+      const beats = Array.isArray(g.gpMeasures[m]) ? g.gpMeasures[m] : measureToGpBeats(g, m);
+      let bar = gpAbcBarVoice(g, beats, voice);
+      // 20261223 同一張五線譜：腳部休止符改隱形，避免和手部音符、符桿擠在一起。
+      if (voice === "feet" && beats && beats.some((b) => !gpBeatVoiceToken(b, "hands").isRest)) {
+        bar = bar.replace(/(^|[\s(])z/g, "$1x");
+      }
+      out.push(bar);
+    }
+    return out;
+  });
+  const plan = systems || [g.measures];
+  let at = 0;
+  for (const count of plan) {
+    voices.forEach((v, k) => {
+      lines.push(`[V:${k + 1}] ` + bars[k].slice(at, at + count).map((bar) => bar + "|").join(""));
+    });
+    at += count;
+  }
+  return lines.join("\n");
+}
+
 /** 上下分行：上面手、下面腳，兩個譜表用大括號連在一起；各自畫自己的休止符，換行時兩行一起換。 */
 function toAbcSplit(g, lines, npm, unit, group, systems) {
   const ctx = { hasHands: true, hasFeet: true, split: true };
@@ -2139,9 +2337,15 @@ function toAbcSplit(g, lines, npm, unit, group, systems) {
     }
     return out;
   };
-  lines.push("%%score {1 | 2}");
+  lines.push("%%score (1 2)");
   for (const v of voices) lines.push(`V:${v.id} perc stem=${v.stem}`);
   const bars = voices.map(barsOf);
+  // 20261223 同一張五線譜：腳部整小節沒音時改用隱形休止符，不要在手部音符旁多畫休止符。
+  for (let m = 0; m < bars[1].length; m++) {
+    if (/^x\d*$/.test(bars[1][m]) || /^z\d*$/.test(bars[1][m])) {
+      if (!/^z\d*$/.test(bars[0][m])) bars[1][m] = bars[1][m].replace(/^z/, "x");
+    }
+  }
   const plan = systems || [g.measures];
   let at = 0;
   for (const count of plan) {
@@ -2178,7 +2382,7 @@ function restCells32(n) {
 function sustainBar32(g, m, npm, ctx, voice = "all") {
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
-  const whole = wholeBarRest(tokens);
+  const whole = wholeBarRest(tokens, g, 32);
   if (whole) return whole;
   const onsets = [];
   tokens.forEach((t, i) => { if (!/z$/.test(t)) onsets.push(i); });
@@ -2456,17 +2660,21 @@ function abcUnitFor(g) {
 
 /** 整小節所有格子都沒有音：畫一個全休止符 (Z)；這個聲部沒音但別的聲部有音就用隱形的 (X)。
  *  格子上有歌詞或手法標記時不合併，免得標記消失。 */
-function wholeBarRest(tokens) {
+// 20261223i：不用多小節休止符 Z／X（abcjs 會在上方多畫一個數字「1」），改畫一般全休止符，長度＝整小節。
+function wholeBarRest(tokens, g, unit) {
   if (!tokens.length) return null;
-  if (tokens.every((t) => t === "z")) return "Z";
-  if (tokens.every((t) => t === "x")) return "X";
-  return null;
+  const glyph = tokens.every((t) => t === "z") ? "z" : tokens.every((t) => t === "x") ? "x" : null;
+  if (!glyph) return null;
+  const units = g && unit ? (g.top * unit) / g.bottom : 0;
+  if (!(units > 0)) return glyph === "z" ? "Z" : "X";
+  const n = Math.round(units * 1000) / 1000;
+  return n === 1 ? glyph : glyph + n;
 }
 
 function layoutUniformBar(g, m, npm, group, voice, ctx) {
   const tokens = [];
   for (let i = 0; i < npm; i++) tokens.push(abcToken(g, m * npm + i, voice, ctx));
-  const whole = wholeBarRest(tokens);
+  const whole = wholeBarRest(tokens, g, abcUnitFor(g));
   if (whole) return whole;
   // group / (division/4) is 1 in x/4 (a quarter-note beat) and 1.5 in 6/8, 9/8,
   // 12/8 (a dotted-quarter group of straight 8ths — not a triplet).
@@ -2491,7 +2699,7 @@ function layoutMixedBar(g, m, unit, voice, ctx) {
     all.push(...tokens);
     beats.push(layoutCustomBeat(tokens, cells, unit, caps.some((c) => c != null) ? caps : null));
   }
-  const whole = wholeBarRest(all);
+  const whole = wholeBarRest(all, g, unit);
   if (whole) return whole;
   return beats.join(" ");
 }
@@ -2879,7 +3087,7 @@ function abcToken(g, idx, voice = "all", ctx = null) {
   // 同時有手和腳兩個聲部時，腳的聲部一律不畫休止符（避免上下各畫一個）。
   const otherVoiceName = voice === "hands" ? "feet" : voice === "feet" ? "hands" : null;
   const otherSounding = otherVoiceName ? abcVoiceParts(g, idx, otherVoiceName).length > 0 : false;
-  const restGlyph = isVoice ? "z" : ctx && ctx.split ? "z" : otherSounding || (voice === "feet" && ctx && ctx.hasHands && ctx.hasFeet) ? "x" : "z";
+  const restGlyph = isVoice ? "z" : otherSounding || (voice === "feet" && ctx && ctx.hasHands && ctx.hasFeet) ? "x" : "z";
   let token = parts.length === 0 ? restGlyph : parts.length === 1 ? parts[0] : `[${parts.join("")}]`;
   if (voice !== "feet" && !isVoice) {
     const decos = [];
@@ -3915,5 +4123,5 @@ function loadPreset(query) {
   return fromQuery(query.startsWith("?") ? query : `?${query}`);
 }
 
-return { MAX_MEASURES, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, DIVISIONS, LEGACY_DIVISIONS, HH_ARTICULATIONS, SNARE_ARTICULATIONS, KICK_ARTICULATIONS, TOM_ARTICULATIONS, STICK_ARTICULATIONS, STICK_FILL_PATTERNS, stickPatternFits, stickingFillOptions, PERM_SECTIONS, isTripletDivision, notesPerMeasure, canUseDivision, groupSize, minCellWidthForCount, minCellWidth, measureMinWidth, groupGapWidth, wrapLayout, measuresPerRow, emptyGroove, cloneGroove, defaultGroove, stepCount, notesPerBeat, BEAT_SUBDIV_OPTIONS, TICKS_PER_BEAT, hasBeatDivs, defaultCellsPerBeat, isTickGrid, storedTicksPerBeat, notesPerMeasureOf, cellsPerBeatAt, cellsPerBeat, isTupletCells, visibleCellsInMeasure, tickIndex, displayIndex, isVisibleIndex, forEachVisible, setBeatSubdiv, encodeBeatDivs, parseBeatDivs, cellDurationQuarters, slotTimeQuarters, scaleNotes, setDivision, setTimeSignature, addMeasure, removeMeasure, clearNotes, measureRange, fillMeasure, isBeatDownbeat, isBeatEighthUp, eighthSlots, hasEighths, toggleEighths, CYMBAL_FILL_SOUNDS, CYMBAL_FILL_PATTERNS, patternSlots, isExactSixteenth, fillCymbal, CYMBAL_FILL_COMBOS, fillCymbalCombo, CYMBAL_FILL_DYNAMICS, CYMBAL_ACCENT_KINDS, downUpPair, fillCymbalDownUp, fillDoubleShuffle, FOOT_FILLS, fillFeet, toggleMute, cycleSticking, reverseStickings, toQuery, lyricsToParam, lyricsFromParam, tokenizeLyrics, lyricAlignSlots, applyLyricsToSlots, alignPastedLyrics, VOCAL_KEYS, VOCAL_KEY_LABELS, normalizePitch, pitchToMidi, pitchToFreq, tokenizePitches, applyPitchesToVoiceMarks, setPitchAt, clearPitches, ensurePitches, queryHasGroove, breakList, hasBreakAfter, toggleBreak, fromQuery, toCompact, fromCompact, countSyllable, writtenNoteLen, adjustNoteLen, abcHeader, barWeight, planSystems, toAbc, abcUnit, abcUnitFor, staffMarks, swingExtraQuarters, hitsForGroove, VOX_SYLLABLES, voxFor, metronomeHits, voiceMarkHits, offsetChoices, offsetShiftSlots, nextRotateOffset, encodeMidi, buildPermutation, GP_DUR_LADDER, GP_DUR_LABELS, GP_DRUM_KEYS, cloneGpBeat, cloneGpMeasures, gpBarCapacity, gpBeatTicks, gpHasAny, gpMeasureSum, gpMeasureStatus, gpDurLabel, gpStepDur, gpToggleDot, gpToggleTriplet, measureToGpBeats, ensureGpMeasures, syncGpMeasureToGrid, PRESETS, loadPreset };
+return { MAX_MEASURES, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, DIVISIONS, LEGACY_DIVISIONS, HH_ARTICULATIONS, SNARE_ARTICULATIONS, KICK_ARTICULATIONS, TOM_ARTICULATIONS, STICK_ARTICULATIONS, STICK_FILL_PATTERNS, stickPatternFits, stickingFillOptions, PERM_SECTIONS, isTripletDivision, notesPerMeasure, canUseDivision, groupSize, minCellWidthForCount, minCellWidth, measureMinWidth, groupGapWidth, wrapLayout, measuresPerRow, emptyGroove, cloneGroove, defaultGroove, stepCount, notesPerBeat, BEAT_SUBDIV_OPTIONS, TICKS_PER_BEAT, hasBeatDivs, defaultCellsPerBeat, isTickGrid, storedTicksPerBeat, notesPerMeasureOf, cellsPerBeatAt, cellsPerBeat, isTupletCells, visibleCellsInMeasure, tickIndex, displayIndex, isVisibleIndex, forEachVisible, setBeatSubdiv, encodeBeatDivs, parseBeatDivs, cellDurationQuarters, slotTimeQuarters, scaleNotes, setDivision, setTimeSignature, addMeasure, insertMeasureBefore, removeMeasure, clearNotes, measureRange, fillMeasure, isBeatDownbeat, isBeatEighthUp, eighthSlots, hasEighths, toggleEighths, CYMBAL_FILL_SOUNDS, CYMBAL_FILL_PATTERNS, patternSlots, isExactSixteenth, fillCymbal, CYMBAL_FILL_COMBOS, fillCymbalCombo, CYMBAL_FILL_DYNAMICS, CYMBAL_ACCENT_KINDS, downUpPair, fillCymbalDownUp, fillDoubleShuffle, FOOT_FILLS, fillFeet, toggleMute, cycleSticking, reverseStickings, toQuery, lyricsToParam, lyricsFromParam, tokenizeLyrics, lyricAlignSlots, applyLyricsToSlots, alignPastedLyrics, VOCAL_KEYS, VOCAL_KEY_LABELS, normalizePitch, pitchToMidi, pitchToFreq, tokenizePitches, applyPitchesToVoiceMarks, setPitchAt, clearPitches, ensurePitches, queryHasGroove, breakList, hasBreakAfter, toggleBreak, fromQuery, toCompact, fromCompact, countSyllable, writtenNoteLen, adjustNoteLen, abcHeader, barWeight, planSystems, toAbc, abcUnit, abcUnitFor, staffMarks, swingExtraQuarters, hitsForGroove, VOX_SYLLABLES, voxFor, metronomeHits, voiceMarkHits, offsetChoices, offsetShiftSlots, nextRotateOffset, encodeMidi, buildPermutation, GP_DUR_LADDER, GP_DUR_LABELS, GP_DRUM_KEYS, cloneGpBeat, cloneGpMeasures, gpBarCapacity, gpBeatTicks, gpHasAny, gpMeasureSum, gpMeasureStatus, gpDurLabel, gpStepDur, gpToggleDot, gpToggleTriplet, measureToGpBeats, ensureGpMeasures, syncGpMeasureToGrid, PRESETS, loadPreset };
 })();

@@ -510,6 +510,23 @@ function paintChrome() {
     btn.classList.toggle("on", M.hasEighths(g, btn.dataset.eighths));
   });
   paintVoiceBtn();
+  paintSpeedBadge();
+}
+
+// 20261223：Auto speed up 開啟後在速度列旁一直顯示提示，不然最短要等 1 分鐘才看得到加速，容易以為沒反應。
+function paintSpeedBadge() {
+  const row = document.querySelector(".slider.tempo-row");
+  if (!row) return;
+  let badge = document.getElementById("speedBadge");
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.id = "speedBadge";
+    badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:#ffe08a;color:#1b3a2c;font-size:12px;font-weight:800;white-space:nowrap;";
+    row.appendChild(badge);
+  }
+  const sp = state.speed;
+  badge.hidden = !sp.on;
+  badge.textContent = sp.on ? `自動加速：每 ${sp.minutes} 分鐘 +${sp.bpm}` : "";
 }
 
 // Only swap the play/stop icon when it really changes. Rewriting it on every
@@ -647,6 +664,7 @@ function paintGrid() {
       .join("");
     html += `<section class="measure">
       <span class="measure-no">${m + 1}</span>
+      ${g.measures < M.MAX_MEASURES ? `<button type="button" class="insert-before" data-action="insert-measure-before" data-m="${m}" title="在第 ${m + 1} 小節前面插入一個空白小節" aria-label="在第 ${m + 1} 小節前插入一小節"><span aria-hidden="true">＋</span><span class="ib-long">前插小節</span><span class="ib-short">前插</span></button>` : ""}
       ${g.measures > 1 ? `<button type="button" class="close-measure" data-action="close-measure" data-m="${m}" aria-label="Remove measure ${m + 1}">×</button>` : ""}
       ${m < g.measures - 1 ? `<button type="button" class="break-measure${M.hasBreakAfter(g, m) ? " on" : ""}" data-action="toggle-break" data-m="${m}" aria-pressed="${M.hasBreakAfter(g, m) ? "true" : "false"}" title="在第 ${m + 1} 小節後面換行（上方的五線譜從下一小節換到新的一行）" aria-label="在第 ${m + 1} 小節後換行"><span class="br-icon" aria-hidden="true">↵</span><span class="br-long">在這小節後換行</span><span class="br-short">換行</span></button>` : ""}
       <div class="staff-row">
@@ -860,7 +878,7 @@ function setLoopSelecting(on) {
       }
     }
   }
-  if (!on && !voiceMode && !state.groove.viewMode && !state.groove.split) {
+  if (!on && !voiceMode && !state.groove.viewMode) {
     if (!M.gpHasAny(state.groove)) {
       const next = M.ensureGpMeasures(state.groove);
       commit(next, { history: false });
@@ -2609,7 +2627,8 @@ function noteVoiceOf(inst, index) {
 
 // ---- 20261223b：真正 GP8 五線譜編輯模式（拍位串列、拖曳框選、刪休止符、未滿拍紅框、鍵盤續寫） ----
 function gpEditActive() {
-  return !state.loopSelecting && !voiceMode && !state.groove.viewMode && !state.groove.split && state.perm.kind === "none";
+  // 20261223i：上下分行時也保留 GP8 編輯（選取、Delete／Backspace 刪除）。
+  return !state.loopSelecting && !voiceMode && !state.groove.viewMode && state.perm.kind === "none";
 }
 
 function gpDrumLanes(g = state.groove) {
@@ -2744,7 +2763,12 @@ function gpCollectDomBeats() {
   };
   for (let m = 0; m < g.measures; m++) {
     const gpBeats = g.gpMeasures[m] || [];
-    const els = [...sheet.querySelectorAll(`g.abcjs-note.abcjs-mm${m}, g.abcjs-rest.abcjs-mm${m}`)];
+    let els = [...sheet.querySelectorAll(`g.abcjs-note.abcjs-mm${m}, g.abcjs-rest.abcjs-mm${m}`)];
+    // 20261223i：上下分行時同一拍點在手、腳兩個譜表各畫一次；只取手部聲部（v0），拍點序號才對得上。
+    if (g.split) {
+      const v0 = els.filter((el) => /(^|\s)abcjs-v0(\s|$)/.test(el.getAttribute("class") || ""));
+      if (v0.length) els = v0;
+    }
     let minL = Infinity, maxR = -Infinity, staffRef = null;
     for (let b = 0; b < gpBeats.length; b++) {
       const el = els[b];
@@ -3461,6 +3485,30 @@ function updateBarNow() {
   else n = currentBarFromSheet();
   n = Math.max(1, Math.min(total, n));
   $("barNowNum").textContent = String(n);
+  {
+    // 20261223：手機預設收合格子，五線譜上方「第 N 小節」旁也放「＋前插小節」，插在目前小節前面。
+    const wrap = $("barNowWrap");
+    let top = document.getElementById("insertBeforeNow");
+    if (wrap && !top) {
+      wrap.style.display = "flex";
+      wrap.style.alignItems = "center";
+      wrap.style.gap = "8px";
+      top = document.createElement("button");
+      top.type = "button";
+      top.id = "insertBeforeNow";
+      top.className = "insert-before-now noprint";
+      top.dataset.action = "insert-measure-before";
+      top.style.cssText = "height:28px;padding:0 10px;border:1.5px solid #8a6d1f;border-radius:14px;background:#fff;color:#5a4710;font:inherit;font-size:13px;font-weight:800;line-height:1;white-space:nowrap;cursor:pointer;touch-action:manipulation;";
+      wrap.appendChild(top);
+    }
+    if (top) {
+      top.dataset.m = String(Math.max(0, n - 1));
+      top.textContent = "＋前插小節";
+      top.title = `在目前的第 ${n} 小節前面插入一個空白小節`;
+      top.setAttribute("aria-label", top.title);
+      top.hidden = state.groove.measures >= M.MAX_MEASURES;
+    }
+  }
   $("barNowTotal").textContent = ` / 共 ${total} 小節`;
   bar.dataset.bar = String(n);
 }
@@ -3503,7 +3551,10 @@ function addFirstBarNumber(svg) {
   text.setAttribute("x", "5.25");
   text.setAttribute("y", String(box.y - 5.53));
   text.textContent = "1";
-  (ref ? ref.parentNode : svg).appendChild(text);
+  // 20261223i：手機一行一小節時，第 2 小節的小節號在第二行；第 1 小節的標籤要放進第一行，
+  // 否則防重疊位移第二行時會把「第1小節」一起帶走，並在第一、二行之間撐出大空白。
+  const firstWrap = svg.querySelector(":scope > g.abcjs-staff-wrapper");
+  (firstWrap || (ref ? ref.parentNode : svg)).appendChild(text);
 }
 
 // 譜面小節號改成「第N小節」加底色標籤，和拍號（4/4）明顯不同；只加在譜面外，不影響音符。
@@ -5090,7 +5141,16 @@ function handleAction(el, event) {
   else if (action === "about") openHelp("about");
   else if (action === "clear") {
     clearDraft();
+    // 20261223i：全部清除＝回到 1 小節空白譜；commit 會先把完整狀態存進 Undo，按一次復原即可還原。
     commit(M.clearNotes(state.groove));
+    state.loopSel = null;
+    loopPending = null;
+    state.gpSel = null;
+    state.noteSel = null;
+    lastSheetTapM = 0;
+    lastPlayM = null;
+    if (Array.isArray(gridFold)) gridFold = [0];
+    paint();
   }
   else if (action === "toms") {
     const next = M.cloneGroove(state.groove);
@@ -5157,6 +5217,16 @@ function handleAction(el, event) {
   } else if (action === "save-abc") {
     downloadBlob(`${fileStem()}.abc`, new Blob([$("abc").value], { type: "text/plain" }));
   } else if (action === "add-measure") commit(M.addMeasure(state.groove));
+  else if (action === "insert-measure-before") {
+    const at = Number(el.dataset.m);
+    if (state.groove.measures >= M.MAX_MEASURES) { toast(`最多 ${M.MAX_MEASURES} 小節`); return; }
+    commit(M.insertMeasureBefore(state.groove, at));
+    state.loopSel = null;
+    loopPending = null;
+    state.gpSel = null;
+    state.noteSel = null;
+    toast(`已在第 ${at + 1} 小節前插入一個空白小節，按「復原」可還原`);
+  }
   else if (action === "close-measure") commit(M.removeMeasure(state.groove, Number(el.dataset.m)));
   else if (action === "toggle-split") {
     const next = M.cloneGroove(state.groove);
@@ -5210,11 +5280,14 @@ function handleAction(el, event) {
     state.speed.keep = $("keepGoing").checked;
     state.speed.base = null;
     closeModal();
-    toast(`Speed will climb ${state.speed.bpm} bpm every ${state.speed.minutes} min.`);
+    paintChrome();
+    toast(`已開啟自動加速：播放時每 ${state.speed.minutes} 分鐘加快 ${state.speed.bpm}，速度列旁會顯示提示`);
   } else if (action === "speed-off") {
     state.speed.on = false;
     state.speed.base = null;
     closeModal();
+    paintChrome();
+    toast("已關閉自動加速");
   } else if (action === "articulate") {
     const inst = el.dataset.inst;
     const index = Number(el.dataset.i);
@@ -5268,9 +5341,52 @@ function openShare(compact) {
   field.select();
 }
 
-function shortenUrl(longUrl) {
-  // 預覽版修正：不把譜面內容送去第三方縮網址服務，直接使用本站 Compact 短連結。
-  return Promise.resolve(longUrl);
+// 20261223i：真正縮網址。主方案 is.gd（JSONP，不受跨網域限制），失敗或逾時改用 tinyurl；兩家都失敗就丟錯，不假裝已縮短。
+function shortenViaIsGd(longUrl, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const cb = `__isgdCb_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+    const script = document.createElement("script");
+    let done = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      try { delete window[cb]; } catch { window[cb] = undefined; }
+      script.remove();
+    };
+    const timer = setTimeout(() => { if (!done) { done = true; cleanup(); reject(new Error("is.gd timeout")); } }, timeoutMs);
+    window[cb] = (data) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      const u = data && typeof data.shorturl === "string" ? data.shorturl.trim() : "";
+      if (/^https?:\/\/is\.gd\/\S+$/.test(u)) resolve(u.replace(/^http:/, "https:"));
+      else reject(new Error("is.gd failed"));
+    };
+    script.onerror = () => { if (!done) { done = true; cleanup(); reject(new Error("is.gd error")); } };
+    script.src = `https://is.gd/create.php?format=json&callback=${encodeURIComponent(cb)}&url=${encodeURIComponent(longUrl)}`;
+    document.head.appendChild(script);
+  });
+}
+
+async function shortenViaTinyurl(longUrl, timeoutMs = 8000) {
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = setTimeout(() => ctrl && ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`, ctrl ? { signal: ctrl.signal } : {});
+    if (!res.ok) throw new Error("tinyurl http");
+    const text = (await res.text()).trim();
+    if (!/^https?:\/\/tinyurl\.com\/\S+$/.test(text)) throw new Error("tinyurl failed");
+    return text.replace(/^http:/, "https:");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function shortenUrl(longUrl) {
+  try {
+    return await shortenViaIsGd(longUrl);
+  } catch {
+    return await shortenViaTinyurl(longUrl);
+  }
 }
 
 async function makeShortLink() {
@@ -5283,7 +5399,17 @@ async function makeShortLink() {
     btn.textContent = "產生中…";
   }
   try {
-    const short = await shortenUrl(compact);
+    let short;
+    try {
+      short = await shortenUrl(compact);
+    } catch {
+      field.value = compact;
+      if ($("compactBox")) $("compactBox").checked = true;
+      field.focus();
+      field.select();
+      toast("短網址服務暫時忙碌，已先提供完整分享連結", 4200);
+      return;
+    }
     field.value = short;
     if ($("compactBox")) $("compactBox").checked = true;
     if ($("embedBox")) $("embedBox").checked = false;
@@ -6354,25 +6480,37 @@ function layoutStaffText(svg) {
   if (!svg) return;
   const wrappers = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
   if (!wrappers.length) return;
+  // 20261223i：同一個 system（abcjs-lN）若拆成多個 staff-wrapper（例如上下分行的手、腳譜表），
+  // 視為同一組一起計算、一起位移，不把手部與腳部譜表拆散。
+  const groups = [];
+  for (const w of wrappers) {
+    const lm = /(?:^|\s)abcjs-l(\d+)(?:\s|$)/.exec(w.getAttribute("class") || "");
+    const key = lm ? lm[1] : null;
+    const last = groups[groups.length - 1];
+    if (last && key != null && last.key === key) last.list.push(w);
+    else groups.push({ key, list: [w] });
+  }
   const gap = 4;
   let prevBottom = null;
-  for (const w of wrappers) {
-    const staff = w.querySelector(".abcjs-staff");
+  for (const grpItem of groups) {
+    const grp = grpItem.list;
+    const w = grp[0];
+    const staff = grp.map((x) => x.querySelector(".abcjs-staff")).find(Boolean);
     if (!staff) continue;
     let sb;
     try { sb = staff.getBBox(); } catch { continue; }
     const staffMid = sb.y + sb.height / 2;
-    const tempo = [...w.querySelectorAll(".abcjs-tempo"), ...w.querySelectorAll(".abcjs-tempo *")];
-    const labels = [...w.querySelectorAll("text.abcjs-bar-number, .bar-label-bg")];
-    const pitches = [...w.querySelectorAll(".vp-staff")];
-    const annos = [...w.querySelectorAll("text.abcjs-annotation")];
+    const tempo = grp.flatMap((x) => [...x.querySelectorAll(".abcjs-tempo"), ...x.querySelectorAll(".abcjs-tempo *")]);
+    const labels = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-bar-number, .bar-label-bg")]);
+    const pitches = grp.flatMap((x) => [...x.querySelectorAll(".vp-staff")]);
+    const annos = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-annotation")]);
     const lyricAbove = [], lyricBelow = [];
     for (const a of annos) {
       let b; try { b = a.getBBox(); } catch { continue; }
       (b.y + b.height / 2 < staffMid ? lyricAbove : lyricBelow).push(a);
     }
     const special = new Set([...tempo, ...labels, ...pitches, ...annos]);
-    const body = [...w.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle")].filter((el) => {
+    const body = grp.flatMap((x) => [...x.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle")]).filter((el) => {
       if (special.has(el)) return false;
       if (el.closest(".abcjs-tempo") || el.closest("text.abcjs-annotation")) return false;
       return true;
@@ -6405,9 +6543,11 @@ function layoutStaffText(svg) {
     }
     let dyW = 0;
     if (prevBottom != null) dyW = prevBottom + gap * 2 - topLocal;
-    if (Math.abs(dyW) > 0.01) w.setAttribute("transform", `translate(0 ${Math.round(dyW * 100) / 100})`);
-    else w.removeAttribute("transform");
-    w.dataset.layDy = String(dyW);
+    for (const gw of grp) {
+      if (Math.abs(dyW) > 0.01) gw.setAttribute("transform", `translate(0 ${Math.round(dyW * 100) / 100})`);
+      else gw.removeAttribute("transform");
+      gw.dataset.layDy = String(dyW);
+    }
     prevBottom = bottomLocal + dyW;
   }
   refitStaffViewBox(svg);

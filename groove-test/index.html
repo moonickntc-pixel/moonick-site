@@ -22,8 +22,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261223g" />
-    <link rel="stylesheet" href="css/theme.css?v=20261223g" />
+    <link rel="stylesheet" href="css/app.css?v=20261223h" />
+    <link rel="stylesheet" href="css/theme.css?v=20261223h" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -379,6 +379,41 @@ body.voice-mode .voice-dot span{width:min(26px,80%)}
 #vocalPitchPop .vp-title{font-size:12px;font-weight:800;color:#8a4a12;text-align:center}
 #vocalPitchPop .vp-low button{background:#f3f6ff}
 #vocalPitchPop .vp-high button{background:#fff1f1}
+
+/* 20261223h：手機 Vocal 模式一列一小節、目前小節膠囊不蓋格子、隱藏大段說明、工具列對齊 */
+body.voice-mode .voice-hint{display:none!important}
+@media (max-width:768px){
+  body.voice-mode #grid .editor-row{flex-direction:column;align-items:stretch}
+  body.voice-mode #grid .measures{flex-direction:column;flex-wrap:nowrap;gap:12px;width:100%;overflow-x:visible}
+  body.voice-mode #grid .measure{flex:1 1 100%;width:100%;min-width:0;max-width:100%;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"no close" "staff staff";align-items:center;column-gap:8px;padding:8px 10px 10px;border:1.5px solid #ecd9c2;border-radius:14px;background:#fffdf9;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  body.voice-mode #grid .measure .measure-no{position:static;grid-area:no;justify-self:start;display:inline-flex;align-items:center;height:30px;line-height:30px;padding:0 12px;font-size:20px;white-space:nowrap}
+  body.voice-mode #grid .measure .close-measure{position:static;grid-area:close;justify-self:end;width:36px;height:36px;font-size:26px;border-radius:50%;background:#f3ece3;line-height:1}
+  body.voice-mode #grid .measure .staff-row{grid-area:staff;margin-top:6px}
+  body.voice-mode #grid .labels{width:52px}
+  body.voice-mode #grid .lyric-paste-btn{font-size:12px;padding:4px 6px}
+  body.voice-mode #grid .lyric-spacer{font-size:15px}
+  body.voice-mode #grid .group-gap{width:8px;min-width:8px}
+  body.voice-mode #grid .lyric,body.voice-mode #grid .lyric:focus{font-size:17px}
+  body.voice-mode .voice-dot{height:64px}
+  body.voice-mode .voice-spacer{height:64px;font-size:15px;padding-right:6px}
+  body.voice-mode .voice-dot span{width:min(36px,80%);border-width:3px}
+  body.voice-mode #grid .col:has(> .beat-subdiv) .voice-dot span{width:min(42px,86%);border-width:4px}
+  body.voice-mode .voice-pitch{font-size:15px;height:20px;min-width:20px}
+  body.voice-mode #grid .add-measure{position:static;align-self:stretch;width:100%;height:46px;margin:12px 0 0;border:2px dashed #e07a3d;border-radius:12px;background:#fff8ef;font-size:18px;font-weight:800;gap:6px}
+  body.voice-mode #grid .add-measure::after{content:"新增小節";font-size:16px}
+  body.voice-mode .lyric-paste-bar{padding:8px 4px 6px;gap:6px 10px}
+  body.voice-mode .lyric-paste-hint{font-size:13px;line-height:1.4}
+  /* Vocal 工具列：標籤靠左整齊 */
+  body.voice-mode #loopSelBar{justify-content:flex-start;align-items:center;column-gap:8px;row-gap:6px;padding:6px 10px}
+  body.voice-mode #loopSelBar #loopSelText:empty{display:none}
+  body.voice-mode #vocalSoundWrap{display:grid!important;grid-template-columns:4.2em minmax(0,1fr);align-items:center;gap:6px;flex:1 1 100%;margin:0}
+  body.voice-mode #vocalSoundWrap[hidden]{display:none!important}
+  body.voice-mode #vocalSound{width:100%;min-width:0;max-width:220px;justify-self:start;min-height:32px}
+  body.voice-mode #vocalMelodyWrap{display:grid!important;grid-template-columns:4.2em minmax(0,auto) auto;align-items:center;gap:6px;flex:1 1 100%}
+  body.voice-mode .vocal-key-wrap{display:contents}
+  body.voice-mode #vocalKeySel{max-width:190px;min-height:32px;justify-self:start}
+  body.voice-mode #vocalPastePitchBtn{justify-self:start;min-height:32px}
+}
 </style>
 </head>
   <body>
@@ -655,10 +690,10 @@ body.voice-mode .voice-dot span{width:min(26px,80%)}
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261223g"></script>
-    <script src="js/audio.js?v=20261223g"></script>
-    <script src="js/import.js?v=20261223g"></script>
-    <script src="js/app.js?v=20261223g"></script>
+    <script src="js/model.js?v=20261223h"></script>
+    <script src="js/audio.js?v=20261223h"></script>
+    <script src="js/import.js?v=20261223h"></script>
+    <script src="js/app.js?v=20261223h"></script>
       <div id="vocalPitchPop" class="noprint" role="dialog" aria-label="選簡譜音高" hidden></div>
   </body>
 </html>

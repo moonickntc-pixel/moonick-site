@@ -114,7 +114,9 @@ const PERM_SECTIONS = [
   { id: 15, group: "Quads", label: "Quads" },
 ];
 
-const INSTRUMENTS = ["hh", "snare", "kick", "tom1", "tom2", "tom3", "sticking", "lyrics", "voiceMarks"];
+const INSTRUMENTS = ["hh", "snare", "kick", "tom1", "tom2", "tom3", "sticking", "lyrics", "voiceMarks", "pitches"];
+// 文字類陣列（空值用 ""）：歌詞與 Vocal 簡譜音高
+const TEXT_KEYS = new Set(["lyrics", "pitches"]);
 
 function isTripletDivision(division) {
   return division % 12 === 0;
@@ -286,6 +288,8 @@ function emptyGroove(partial = {}) {
     lyrics: fill(n, ""),
     // 人聲模式拍點標記：點圓圈標「這裡要唱」，跟大小鼓資料分開存，關閉人聲模式不動鼓譜。
     voiceMarks: fill(n, null),
+    pitches: fill(n, ""),
+    vocalKey: VOCAL_KEYS.includes(partial.vocalKey) ? partial.vocalKey : "C",
     gpMeasures: Array.isArray(partial.gpMeasures) ? cloneGpMeasures(partial.gpMeasures) : null,
     mute: {
       hh: fill(measures, false),
@@ -318,6 +322,7 @@ function cloneGroove(g) {
     sticking: g.sticking.slice(),
     lyrics: (g.lyrics || fill(stepCount(g), "")).slice(),
     voiceMarks: (g.voiceMarks || fill(stepCount(g), null)).slice(),
+    pitches: (g.pitches || fill(stepCount(g), "")).slice(),
     gpMeasures: g.gpMeasures ? cloneGpMeasures(g.gpMeasures) : null,
     mute: {
       hh: g.mute.hh.slice(),
@@ -559,7 +564,7 @@ function setBeatSubdiv(g, measureIndex, beatInMeasure, cells) {
   const start = m * tpb * g.top + b * tpb;
   if (oldCells !== newCells) {
     for (const key of INSTRUMENTS) {
-      const empty = key === "lyrics" ? "" : null;
+      const empty = TEXT_KEYS.has(key) ? "" : null;
       resampleBeatTicks(next[key], start, oldCells, newCells, empty);
     }
   }
@@ -672,7 +677,7 @@ function setDivision(g, division) {
       next[key] = scaled || resampleByTicks(g[key], g.measures, fromNpm, toNpm, g.top);
     }
   } else {
-    for (const key of INSTRUMENTS) next[key] = fill(toNpm * g.measures, key === "lyrics" ? "" : null);
+    for (const key of INSTRUMENTS) next[key] = fill(toNpm * g.measures, TEXT_KEYS.has(key) ? "" : null);
     applyDefaults(next);
   }
   if (!["1", "&", "a", "e", "rotate"].includes(next.offset)) next.offset = "1";
@@ -733,6 +738,7 @@ function defaultBeat(slots, beatIndex, division) {
     sticking: fill(slots, null),
     lyrics: fill(slots, ""),
     voiceMarks: fill(slots, null),
+    pitches: fill(slots, ""),
   };
   if (beatIndex % 2 === 1) beat.snare[0] = "accent";
   if (beatIndex % 2 === 0) beat.kick[0] = "normal";
@@ -1143,7 +1149,7 @@ function fillDoubleShuffle(g, { sound = "normal", scope = "all", measureIndex = 
     next.division = target;
     next.beatDivs = null;
     for (const key of INSTRUMENTS) {
-      const empty = key === "lyrics" ? "" : null;
+      const empty = TEXT_KEYS.has(key) ? "" : null;
       const arr = new Array(beats * toPer).fill(empty);
       for (let i = 0; i < beats * per; i++) {
         const b = Math.floor(i / per);
@@ -1345,11 +1351,148 @@ function toQuery(g, { viewMode } = {}) {
   if (g.voiceMarks && g.voiceMarks.some(Boolean)) {
     parts.push(`VM=${barWrap(encodeLine(g.voiceMarks, { on: "o" }), npm)}`);
   }
+  if (g.vocalKey && g.vocalKey !== "C" && VOCAL_KEYS.includes(g.vocalKey)) parts.push(`VK=${encodeURIComponent(g.vocalKey)}`);
+  const vp = pitchesToParam(g.pitches);
+  if (vp) parts.push(`Vp=${vp}`);
   const nl = encodeNoteLens(g);
   if (nl) parts.push(`NL=${nl}`);
   const gp = gpToParam(g);
   if (gp) parts.push(`GP=${gp}`);
   return parts.join("&");
+}
+
+
+// ---- 20261223g：Vocal 簡譜旋律 ----
+const VOCAL_KEYS = ["C", "G", "D", "A", "E", "B", "F#", "F", "Bb", "Eb", "Ab", "Db"];
+// 老師定案：關係大小調寫法（大調在前、小調括號）
+const VOCAL_KEY_LABELS = {
+  C: "C 大調（A 小調）", G: "G 大調（E 小調）", D: "D 大調（B 小調）", A: "A 大調（F# 小調）",
+  E: "E 大調（C# 小調）", B: "B 大調（G# 小調）", "F#": "F# 大調（D# 小調）", F: "F 大調（D 小調）",
+  Bb: "Bb 大調（G 小調）", Eb: "Eb 大調（C 小調）", Ab: "Ab 大調（F 小調）", Db: "Db 大調（Bb 小調）",
+};
+// 各大調主音 1 的 MIDI：C～F 放在 C4 以上，F#～B 放在低八度，讓 5,～5' 都落在舒服的中音域。
+const VOCAL_KEY_TONIC = { C: 60, Db: 61, D: 62, Eb: 63, E: 64, F: 65, "F#": 54, G: 55, Ab: 56, A: 57, Bb: 58, B: 59 };
+const JIANPU_STEPS = { 1: 0, 2: 2, 3: 4, 4: 5, 5: 7, 6: 9, 7: 11 };
+
+function normalizePitch(text) {
+  let s = String(text == null ? "" : text).trim();
+  if (!s) return "";
+  s = s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[♯＃]/g, "#").replace(/[♭]/g, "b").replace(/[’′]/g, "'").replace(/[，、]/g, ",");
+  const m = /^([#b]?)([1-7])('*|,*)$/.exec(s);
+  if (!m) return "";
+  const oct = m[3].slice(0, 2);
+  return m[1] + m[2] + oct;
+}
+
+function pitchToMidi(vocalKey, pitchStr) {
+  const p = normalizePitch(pitchStr);
+  if (!p) return null;
+  const m = /^([#b]?)([1-7])(.*)$/.exec(p);
+  const tonic = VOCAL_KEY_TONIC[VOCAL_KEYS.includes(vocalKey) ? vocalKey : "C"];
+  let midi = tonic + JIANPU_STEPS[m[2]];
+  if (m[1] === "#") midi += 1;
+  if (m[1] === "b") midi -= 1;
+  for (const ch of m[3]) midi += ch === "'" ? 12 : -12;
+  return midi;
+}
+
+function pitchToFreq(vocalKey, pitchStr) {
+  const midi = pitchToMidi(vocalKey, pitchStr);
+  return midi == null ? null : 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function pitchesToParam(pitches = []) {
+  const sparse = {};
+  (pitches || []).forEach((text, index) => {
+    const clean = normalizePitch(text);
+    if (clean) sparse[index] = clean;
+  });
+  return Object.keys(sparse).length ? encodeURIComponent(JSON.stringify(sparse)) : "";
+}
+
+function pitchesFromParam(value, length) {
+  const out = fill(length, "");
+  if (!value) return out;
+  try {
+    const sparse = JSON.parse(value);
+    for (const [key, text] of Object.entries(sparse)) {
+      const index = Number(key);
+      if (Number.isInteger(index) && index >= 0 && index < length && typeof text === "string") out[index] = normalizePitch(text);
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
+
+/** 拆貼上的簡譜：回傳 [{pitch}] 或 [{skip:true}]（0 或 - ＝該拍點留空）。容錯全形、空格、換行、逗號分隔。 */
+function tokenizePitches(text) {
+  const chars = Array.from(String(text || "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[♯＃]/g, "#").replace(/[♭]/g, "b").replace(/[’′]/g, "'").replace(/[，、]/g, ","));
+  const out = [];
+  let i = 0;
+  const isDigit = (c) => c >= "0" && c <= "9";
+  while (i < chars.length) {
+    const ch = chars[i];
+    if (ch === "0" || ch === "-" || ch === "－" || ch === "—" || ch === "–") { out.push({ skip: true }); i++; continue; }
+    let acc = "";
+    if ((ch === "#" || ch === "b") && i + 1 < chars.length && /[1-7]/.test(chars[i + 1])) { acc = ch; i++; }
+    const d = chars[i];
+    if (d && /[1-7]/.test(d)) {
+      let tok = acc + d;
+      i++;
+      while (i < chars.length && (chars[i] === "'" || chars[i] === ",")) {
+        // 逗號後面直接接數字（例如 1,2,3）視為分隔符號，不是低八度點
+        if (chars[i] === "," && i + 1 < chars.length && (isDigit(chars[i + 1]) || chars[i + 1] === "#" || chars[i + 1] === "b")) break;
+        tok += chars[i];
+        i++;
+      }
+      out.push({ pitch: normalizePitch(tok) });
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
+function ensurePitches(g) {
+  const n = g.hh.length;
+  if (!Array.isArray(g.pitches) || g.pitches.length !== n) {
+    const old = Array.isArray(g.pitches) ? g.pitches : [];
+    g.pitches = Array.from({ length: n }, (_, i) => normalizePitch(old[i]));
+  }
+  return g;
+}
+
+/** 依序把簡譜套到已標記的 Vocal 拍點（照時間順序）。 */
+function applyPitchesToVoiceMarks(g, tokens) {
+  const next = cloneGroove(g);
+  ensurePitches(next);
+  const slots = [];
+  for (let i = 0; i < next.hh.length; i++) {
+    if (next.voiceMarks && next.voiceMarks[i] && (!hasBeatDivs(next) || isVisibleIndex(next, i))) slots.push(i);
+  }
+  let applied = 0;
+  const list = tokens || [];
+  for (let k = 0; k < Math.min(list.length, slots.length); k++) {
+    next.pitches[slots[k]] = list[k].skip ? "" : (list[k].pitch || "");
+    applied++;
+  }
+  return { groove: next, applied, slots, extra: Math.max(0, list.length - slots.length) };
+}
+
+function setPitchAt(g, index, pitch) {
+  const next = cloneGroove(g);
+  ensurePitches(next);
+  if (Number.isInteger(index) && index >= 0 && index < next.pitches.length) next.pitches[index] = normalizePitch(pitch);
+  return next;
+}
+
+function clearPitches(g) {
+  const next = cloneGroove(g);
+  next.pitches = fill(next.hh.length, "");
+  return next;
 }
 
 function lyricsToParam(lyrics = []) {
@@ -1532,6 +1675,10 @@ function fromQuery(query) {
   }
   const gpParam = param(query, "GP", null);
   if (gpParam) g.gpMeasures = gpFromParam(gpParam, measures);
+  const len = g.hh.length;
+  const vk = param(query, "VK", null);
+  g.vocalKey = vk && VOCAL_KEYS.includes(vk) ? vk : "C";
+  g.pitches = pitchesFromParam(param(query, "Vp", null), len);
   return g;
 }
 
@@ -1633,6 +1780,8 @@ function fromQueryBase(query) {
       flat.sticking = g.sticking.slice(0, short);
       flat.lyrics = g.lyrics.slice(0, short);
       flat.voiceMarks = (g.voiceMarks || []).slice(0, short);
+      flat.pitches = (g.pitches || []).slice(0, short);
+      flat.vocalKey = g.vocalKey;
       const expanded = expandGrooveToTicks(flat);
       expanded.beatDivs = parsedSub;
       expanded.showToms = g.showToms;
@@ -1686,6 +1835,8 @@ function toCompact(g) {
   const lyrics = lyricsToParam(g.lyrics);
   if (lyrics) bits.push("W", utf8ToB64(decodeURIComponent(lyrics)));
   if (g.voiceMarks && g.voiceMarks.some(Boolean)) bits.push("VM", rle(encodeLine(g.voiceMarks, { on: "o" })));
+  if (g.vocalKey && g.vocalKey !== "C" && VOCAL_KEYS.includes(g.vocalKey)) bits.push("VK", encodeURIComponent(g.vocalKey));
+  { const vp = pitchesToParam(g.pitches); if (vp) bits.push("VP", utf8ToB64(decodeURIComponent(vp))); }
   const brk = breakList(g);
   if (brk.length) bits.push("BR", brk.map((b) => b + 1).join("."));
   const nl = encodeNoteLens(g);
@@ -1755,6 +1906,8 @@ function fromCompact(compact) {
   if (fields.B) query.push(`Sub=${fields.B}`);
   if (fields.W) query.push(`Ly=${encodeURIComponent(b64ToUtf8(fields.W))}`);
   if (fields.VM) query.push(`VM=|${unrle(fields.VM)}|`);
+  if (fields.VK) query.push(`VK=${fields.VK}`);
+  if (fields.VP) query.push(`Vp=${encodeURIComponent(b64ToUtf8(fields.VP))}`);
   if (fields.BR) query.push(`Br=${fields.BR.replace(/\./g, ",")}`);
   if (fields.SP) query.push("Split=1");
   if (fields.NL) query.push(`NL=${fields.NL}`);
@@ -3057,7 +3210,15 @@ function voiceMarkHits(g, { vocalSound = "piano" } = {}) {
     if (!g.voiceMarks[i]) continue;
     if (hasBeatDivs(g) && !isVisibleIndex(g, i)) continue;
     const q = slotTimeQuarters(g, i);
-    hits.push({ time: q * spq, q, vocalBeat: vocalSound, voiceMark: true });
+    // 20261223g：有設簡譜音高就帶頻率；dur 先記到下一個拍點的秒數（最後一個到譜尾），上限 1.2 秒
+    const pitch = g.pitches ? normalizePitch(g.pitches[i]) : "";
+    const freq = pitch ? pitchToFreq(g.vocalKey || "C", pitch) : null;
+    hits.push({ time: q * spq, q, vocalBeat: vocalSound, voiceMark: true, index: i, pitch, freq });
+  }
+  const totalQ = g.measures * g.top * (4 / g.bottom);
+  for (let k = 0; k < hits.length; k++) {
+    const nextQ = k + 1 < hits.length ? hits[k + 1].q : Math.max(totalQ, hits[k].q + 1);
+    hits[k].dur = Math.max(0.12, Math.min(1.2, (nextQ - hits[k].q) * spq));
   }
   return hits;
 }
@@ -3754,5 +3915,5 @@ function loadPreset(query) {
   return fromQuery(query.startsWith("?") ? query : `?${query}`);
 }
 
-return { MAX_MEASURES, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, DIVISIONS, LEGACY_DIVISIONS, HH_ARTICULATIONS, SNARE_ARTICULATIONS, KICK_ARTICULATIONS, TOM_ARTICULATIONS, STICK_ARTICULATIONS, STICK_FILL_PATTERNS, stickPatternFits, stickingFillOptions, PERM_SECTIONS, isTripletDivision, notesPerMeasure, canUseDivision, groupSize, minCellWidthForCount, minCellWidth, measureMinWidth, groupGapWidth, wrapLayout, measuresPerRow, emptyGroove, cloneGroove, defaultGroove, stepCount, notesPerBeat, BEAT_SUBDIV_OPTIONS, TICKS_PER_BEAT, hasBeatDivs, defaultCellsPerBeat, isTickGrid, storedTicksPerBeat, notesPerMeasureOf, cellsPerBeatAt, cellsPerBeat, isTupletCells, visibleCellsInMeasure, tickIndex, displayIndex, isVisibleIndex, forEachVisible, setBeatSubdiv, encodeBeatDivs, parseBeatDivs, cellDurationQuarters, slotTimeQuarters, scaleNotes, setDivision, setTimeSignature, addMeasure, removeMeasure, clearNotes, measureRange, fillMeasure, isBeatDownbeat, isBeatEighthUp, eighthSlots, hasEighths, toggleEighths, CYMBAL_FILL_SOUNDS, CYMBAL_FILL_PATTERNS, patternSlots, isExactSixteenth, fillCymbal, CYMBAL_FILL_COMBOS, fillCymbalCombo, CYMBAL_FILL_DYNAMICS, CYMBAL_ACCENT_KINDS, downUpPair, fillCymbalDownUp, fillDoubleShuffle, FOOT_FILLS, fillFeet, toggleMute, cycleSticking, reverseStickings, toQuery, lyricsToParam, lyricsFromParam, tokenizeLyrics, lyricAlignSlots, applyLyricsToSlots, alignPastedLyrics, queryHasGroove, breakList, hasBreakAfter, toggleBreak, fromQuery, toCompact, fromCompact, countSyllable, writtenNoteLen, adjustNoteLen, abcHeader, barWeight, planSystems, toAbc, abcUnit, abcUnitFor, staffMarks, swingExtraQuarters, hitsForGroove, VOX_SYLLABLES, voxFor, metronomeHits, voiceMarkHits, offsetChoices, offsetShiftSlots, nextRotateOffset, encodeMidi, buildPermutation, GP_DUR_LADDER, GP_DUR_LABELS, GP_DRUM_KEYS, cloneGpBeat, cloneGpMeasures, gpBarCapacity, gpBeatTicks, gpHasAny, gpMeasureSum, gpMeasureStatus, gpDurLabel, gpStepDur, gpToggleDot, gpToggleTriplet, measureToGpBeats, ensureGpMeasures, syncGpMeasureToGrid, PRESETS, loadPreset };
+return { MAX_MEASURES, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, DIVISIONS, LEGACY_DIVISIONS, HH_ARTICULATIONS, SNARE_ARTICULATIONS, KICK_ARTICULATIONS, TOM_ARTICULATIONS, STICK_ARTICULATIONS, STICK_FILL_PATTERNS, stickPatternFits, stickingFillOptions, PERM_SECTIONS, isTripletDivision, notesPerMeasure, canUseDivision, groupSize, minCellWidthForCount, minCellWidth, measureMinWidth, groupGapWidth, wrapLayout, measuresPerRow, emptyGroove, cloneGroove, defaultGroove, stepCount, notesPerBeat, BEAT_SUBDIV_OPTIONS, TICKS_PER_BEAT, hasBeatDivs, defaultCellsPerBeat, isTickGrid, storedTicksPerBeat, notesPerMeasureOf, cellsPerBeatAt, cellsPerBeat, isTupletCells, visibleCellsInMeasure, tickIndex, displayIndex, isVisibleIndex, forEachVisible, setBeatSubdiv, encodeBeatDivs, parseBeatDivs, cellDurationQuarters, slotTimeQuarters, scaleNotes, setDivision, setTimeSignature, addMeasure, removeMeasure, clearNotes, measureRange, fillMeasure, isBeatDownbeat, isBeatEighthUp, eighthSlots, hasEighths, toggleEighths, CYMBAL_FILL_SOUNDS, CYMBAL_FILL_PATTERNS, patternSlots, isExactSixteenth, fillCymbal, CYMBAL_FILL_COMBOS, fillCymbalCombo, CYMBAL_FILL_DYNAMICS, CYMBAL_ACCENT_KINDS, downUpPair, fillCymbalDownUp, fillDoubleShuffle, FOOT_FILLS, fillFeet, toggleMute, cycleSticking, reverseStickings, toQuery, lyricsToParam, lyricsFromParam, tokenizeLyrics, lyricAlignSlots, applyLyricsToSlots, alignPastedLyrics, VOCAL_KEYS, VOCAL_KEY_LABELS, normalizePitch, pitchToMidi, pitchToFreq, tokenizePitches, applyPitchesToVoiceMarks, setPitchAt, clearPitches, ensurePitches, queryHasGroove, breakList, hasBreakAfter, toggleBreak, fromQuery, toCompact, fromCompact, countSyllable, writtenNoteLen, adjustNoteLen, abcHeader, barWeight, planSystems, toAbc, abcUnit, abcUnitFor, staffMarks, swingExtraQuarters, hitsForGroove, VOX_SYLLABLES, voxFor, metronomeHits, voiceMarkHits, offsetChoices, offsetShiftSlots, nextRotateOffset, encodeMidi, buildPermutation, GP_DUR_LADDER, GP_DUR_LABELS, GP_DRUM_KEYS, cloneGpBeat, cloneGpMeasures, gpBarCapacity, gpBeatTicks, gpHasAny, gpMeasureSum, gpMeasureStatus, gpDurLabel, gpStepDur, gpToggleDot, gpToggleTriplet, measureToGpBeats, ensureGpMeasures, syncGpMeasureToGrid, PRESETS, loadPreset };
 })();

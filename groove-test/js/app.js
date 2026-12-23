@@ -629,7 +629,7 @@ function paintGrid() {
           cells += `<div class="beat-no"></div>`;
         }
         const marked = !!(g.voiceMarks && g.voiceMarks[i]);
-        cells += `<button type="button" class="voice-dot${marked ? " on" : ""}" data-action="voice-mark" data-i="${i}" aria-pressed="${marked ? "true" : "false"}" aria-label="第 ${m + 1} 小節第 ${b + 1} 拍${c ? `第 ${c + 1} 格` : ""}拍點${marked ? "，已標記，再點一次取消" : "，點一下標記"}"><span aria-hidden="true"></span></button>`;
+        cells += `<button type="button" class="voice-dot${marked ? " on" : ""}" data-action="voice-mark" data-i="${i}" aria-pressed="${marked ? "true" : "false"}" aria-label="第 ${m + 1} 小節第 ${b + 1} 拍${c ? `第 ${c + 1} 格` : ""}拍點${marked ? "，已標記，再點一次取消" : "，點一下標記"}">${voiceMode && marked ? (() => { const vp = M.normalizePitch(g.pitches && g.pitches[i]); return `<i class="voice-pitch${vp ? "" : " empty"}" aria-hidden="true" title="點這裡選簡譜音高">${vp || "♪"}</i>` })() : ""}<span aria-hidden="true"></span></button>`;
         if (showStick) cells += cellHtml("sticking", i, g.sticking[i], true);
         for (const [inst, , shown] of rows) {
           cells += cellHtml(inst, i, g[inst][i], shown);
@@ -830,6 +830,7 @@ function paintLoopSel(previewSel) {
     const vocalWrap = $("vocalSoundWrap");
     if (vocalWrap) {
       vocalWrap.hidden = !voiceMode;
+      paintVocalMelody();
       const selEl = $("vocalSound");
       if (selEl && selEl.value !== vocalBeatSound()) selEl.value = vocalBeatSound();
     }
@@ -3397,6 +3398,7 @@ function renderNotation() {
   // 人聲音符不是鼓，不畫幽靈音／開鈸等鼓記號上去。
   if (!state.abcDirty && !voiceStaff) paintRockschoolMarks(sourceGroove());
   shrinkShortLastLine();
+  layoutAllStaffText();
   try { paintSheetLoopSel(state.perm.kind === "none" ? loopPending || normalizedLoopSel() : null, null, true); } catch { /* 對位失敗就不畫藍底，格子上的框選仍在 */ }
   try { paintSheetNoteSel(); paintGpOverlays(); } catch { /* 對位失敗就不畫橘框，格子上的選取仍在 */ }
   requestAnimationFrame(fitWritingArea);
@@ -5034,6 +5036,14 @@ function handleAction(el, event) {
     paintNoteLenBar();
   } else if (action === "voice-toggle") {
     setVoiceMode(!voiceMode);
+  } else if (action === "vocal-paste-pitch") {
+    togglePitchPaste();
+  } else if (action === "vocal-pitch-apply") {
+    applyPitchPaste();
+  } else if (action === "vocal-pitch-clear") {
+    clearPitchAll();
+  } else if (action === "vocal-pitch-close") {
+    togglePitchPaste(false);
   } else if (action === "voice-mark") {
     toggleVoiceMark(Number(el.dataset.i));
   } else if (action === "metro-options") openMetroOptions(event);
@@ -5421,6 +5431,7 @@ function boot() {
   kit.load(rememberedKit()).then(() => setSampleStatus("")).catch(() => setSampleStatus("音色載入失敗"));
   bindSheetGridSplit();
   bindBarNow();
+  bindVocalMelody();
   bindLoopSelect();
   bindSheetLoopSelect();
   bindStickyPlayer();
@@ -6102,3 +6113,394 @@ function impLoaded(song, name) {
     if (el) el.addEventListener("input", applySound);
   }
 })();
+
+
+// ---- 20261223g：Vocal 簡譜旋律 ----
+var pitchPopIndex = null;
+var pitchPopAcc = "";
+function vocalPitchAt(i) {
+  const g = state.groove;
+  return M.normalizePitch(g.pitches && g.pitches[i]);
+}
+function paintVocalMelody() {
+  const wrap = $("vocalMelodyWrap");
+  if (wrap) wrap.hidden = !voiceMode;
+  const sel = $("vocalKeySel");
+  const key = state.groove.vocalKey || "C";
+  if (sel && sel.value !== key) sel.value = key;
+  const panel = $("vocalPitchPaste");
+  if (panel && !voiceMode) panel.hidden = true;
+  if (!voiceMode) closePitchPop();
+}
+function setVocalKey(key) {
+  if (!M.VOCAL_KEYS.includes(key)) return;
+  if ((state.groove.vocalKey || "C") === key) return;
+  const next = M.cloneGroove(state.groove);
+  next.vocalKey = key;
+  commit(next);
+  retimeSoon();
+  const f = M.pitchToFreq(key, "1");
+  previewPitchFreq(f);
+  toast("簡譜調性：" + (M.VOCAL_KEY_LABELS[key] || key), 2000);
+}
+function previewPitchFreq(freq) {
+  const sound = vocalBeatSound();
+  if (transport.playing || sound === "mute" || sound === "clap") return;
+  try {
+    const ctx = kit.ensure();
+    kit.playVocalBeat(sound, ctx.currentTime + 0.01, freq || 0, 0);
+  } catch { /* ignore */ }
+}
+function togglePitchPaste(force) {
+  const panel = $("vocalPitchPaste");
+  if (!panel) return;
+  const open = force != null ? force : panel.hidden;
+  panel.hidden = !open;
+  const btn = $("vocalPastePitchBtn");
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) { const inp = $("vocalPitchInput"); if (inp) inp.focus(); }
+}
+function applyPitchPaste() {
+  const inp = $("vocalPitchInput");
+  const tokens = M.tokenizePitches(inp ? inp.value : "");
+  if (!tokens.length) { toast("請先貼上一串簡譜，例如 1 2 3 5 6 5", 2400); return; }
+  const res = M.applyPitchesToVoiceMarks(state.groove, tokens);
+  if (!res.slots.length) { toast("還沒有標記的拍點：請先點圓圈標記要唱的拍點", 3000); return; }
+  commit(res.groove);
+  retimeSoon();
+  toast("已把 " + res.applied + " 個簡譜音對到拍點" + (res.extra ? "（多出 " + res.extra + " 個沒有拍點可放）" : res.applied < res.slots.length ? "（後面 " + (res.slots.length - res.applied) + " 個拍點沒有填）" : ""), 2600);
+}
+function clearPitchAll() {
+  if (!(state.groove.pitches || []).some((p) => M.normalizePitch(p))) { toast("目前沒有簡譜旋律", 1800); return; }
+  commit(M.clearPitches(state.groove));
+  retimeSoon();
+  toast("已清除簡譜旋律（可按上方「↩ 復原」救回）", 2400);
+}
+function closePitchPop() {
+  const pop = $("vocalPitchPop");
+  if (pop) pop.hidden = true;
+  pitchPopIndex = null;
+}
+function openPitchPop(index, anchor) {
+  const pop = $("vocalPitchPop");
+  if (!pop) return;
+  pitchPopIndex = index;
+  const cur = vocalPitchAt(index);
+  pitchPopAcc = cur.startsWith("#") ? "#" : cur.startsWith("b") ? "b" : "";
+  renderPitchPop();
+  pop.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let left = r.left + r.width / 2 - pw / 2;
+  left = Math.max(6, Math.min(window.innerWidth - pw - 6, left));
+  let top = r.bottom + 6;
+  if (top + ph > window.innerHeight - 6) top = Math.max(6, r.top - ph - 6);
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+}
+function renderPitchPop() {
+  const pop = $("vocalPitchPop");
+  const cur = pitchPopIndex == null ? "" : vocalPitchAt(pitchPopIndex);
+  const curAcc = cur.startsWith("#") ? "#" : cur.startsWith("b") ? "b" : "";
+  const curBase = cur.replace(/^[#b]/, "");
+  const btn = (p, cls = "") => '<button type="button" class="' + cls + (curBase === p && curAcc === pitchPopAcc ? " on" : "") + '" data-pitch="' + pitchPopAcc + p + '">' + pitchPopAcc + p + "</button>";
+  pop.innerHTML = '<div class="vp-title">簡譜音高（' + (M.VOCAL_KEY_LABELS[state.groove.vocalKey || "C"] || "") + "）</div>"
+    + '<div class="vp-row vp-low">' + ["5,", "6,", "7,"].map((p) => btn(p)).join("") + "</div>"
+    + '<div class="vp-row">' + ["1", "2", "3", "4", "5", "6", "7"].map((p) => btn(p)).join("") + "</div>"
+    + '<div class="vp-row vp-high">' + ["1'", "2'", "3'", "4'", "5'"].map((p) => btn(p)).join("") + "</div>"
+    + '<div class="vp-row"><button type="button" class="vp-acc' + (pitchPopAcc === "#" ? " on" : "") + '" data-acc="#">♯ 升</button>'
+    + '<button type="button" class="vp-acc' + (pitchPopAcc === "b" ? " on" : "") + '" data-acc="b">♭ 降</button>'
+    + '<button type="button" data-pitch="">清除</button></div>';
+}
+function choosePitch(pitch) {
+  if (pitchPopIndex == null) return;
+  const i = pitchPopIndex;
+  const clean = M.normalizePitch(pitch);
+  if (vocalPitchAt(i) !== clean) {
+    commit(M.setPitchAt(state.groove, i, clean));
+    retimeSoon();
+  }
+  if (clean) previewPitchFreq(M.pitchToFreq(state.groove.vocalKey || "C", clean));
+  renderPitchPop();
+}
+function bindVocalMelody() {
+  const sel = $("vocalKeySel");
+  if (sel) sel.addEventListener("change", () => setVocalKey(sel.value));
+  // 20261223g 修正：#vocalPitchPop 在 index.html 裡放在 app.js 之後，boot 當下還不存在，
+  // 直接綁在它身上的 click 從未生效（選盤任何音高都點不動）。改用 document 事件委派。
+  const pop = $("vocalPitchPop");
+  document.addEventListener("click", (event) => {
+    if (!(event.target.closest && event.target.closest("#vocalPitchPop"))) return;
+    const b = event.target.closest("button");
+    if (!b) return;
+    event.stopPropagation();
+    if (b.dataset.acc != null) {
+      pitchPopAcc = pitchPopAcc === b.dataset.acc ? "" : b.dataset.acc;
+      renderPitchPop();
+      return;
+    }
+    if (b.dataset.pitch != null) choosePitch(b.dataset.pitch);
+  });
+  // 音高標籤：搶在框選拖曳與圓圈切換之前處理
+  document.addEventListener("pointerdown", (event) => {
+    const tag = event.target.closest && event.target.closest(".voice-pitch");
+    if (tag) { event.stopPropagation(); return; }
+    if (pop && !pop.hidden && !(event.target.closest && event.target.closest("#vocalPitchPop"))) closePitchPop();
+  }, true);
+  document.addEventListener("click", (event) => {
+    const tag = event.target.closest && event.target.closest(".voice-pitch");
+    if (!tag || !voiceMode) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const dot = tag.closest(".voice-dot");
+    if (!dot || !dot.classList.contains("on")) return;
+    const i = Number(dot.dataset.i);
+    if (pitchPopIndex === i && pop && !pop.hidden) { closePitchPop(); return; }
+    openPitchPop(i, tag);
+  }, true);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") closePitchPop(); });
+  window.addEventListener("resize", closePitchPop);
+  const inp = $("vocalPitchInput");
+  if (inp) inp.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); applyPitchPaste(); } });
+}
+
+// 五線譜上同步標簡譜：在每個有音高的 Vocal 拍點音符正上方畫簡譜數字（避開歌詞與小節標籤由 layoutStaffText 統一排）。
+function paintStaffPitches() {
+  const svgs = [...document.querySelectorAll("#sheet svg")];
+  svgs.forEach((svg) => svg.querySelectorAll(".vp-staff").forEach((el) => el.remove()));
+  if (!voiceMode || state.perm.kind !== "none") return;
+  const g = state.groove;
+  if (!g.pitches || !g.pitches.some((p) => M.normalizePitch(p))) return;
+  let anchors = null;
+  try { anchors = buildSheetAnchors(); } catch { anchors = null; }
+  if (!anchors || !anchors.systems) return;
+  const narrow = window.innerWidth <= 520;
+  const size = narrow ? 11 : 15;
+  for (let i = 0; i < g.hh.length; i++) {
+    if (!g.voiceMarks || !g.voiceMarks[i]) continue;
+    const pitch = vocalPitchAt(i);
+    if (!pitch) continue;
+    const q = M.slotTimeQuarters(g, i);
+    let best = null;
+    for (const sys of anchors.systems) {
+      for (const a of sys.anchors) {
+        const d = Math.abs(a.q - q);
+        if (d < 1e-4 && (!best || d < best.d)) best = { d, a, sys };
+      }
+    }
+    if (!best) continue;
+    const svg = anchors.svg || svgs[0];
+    // 手機一行只有一小節，各行左右範圍相同，不能用 x 找行；改用錨點所屬的行。
+    const sysWrap = svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")[best.sys.index];
+    const staffEl = (sysWrap && sysWrap.querySelector(".abcjs-staff")) || [...svg.querySelectorAll(".abcjs-staff")].find((st) => {
+      const rr = st.getBoundingClientRect();
+      const mid = (rr.top + rr.bottom) / 2;
+      return best.a.x >= rr.left - 2 && best.a.x <= rr.right + 2 && mid >= best.sys.top - 2 && mid <= best.sys.bottom + 2;
+    }) || svg.querySelector(".abcjs-staff");
+    if (!staffEl) continue;
+    const sr = staffEl.getBoundingClientRect();
+    const box = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    const kx = vb.width / box.width, ky = vb.height / box.height;
+    const x = vb.x + (best.a.x - box.left) * kx;
+    const staffTop = vb.y + (sr.top - box.top) * ky;
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("class", "vp-staff");
+    t.setAttribute("x", String(x));
+    t.setAttribute("y", String(staffTop - 4));
+    t.setAttribute("text-anchor", "middle");
+    t.setAttribute("font-size", String(size));
+    t.setAttribute("font-weight", "800");
+    t.setAttribute("font-family", "'Noto Sans TC','PingFang TC',Arial,sans-serif");
+    t.setAttribute("fill", "#b3470f");
+    t.textContent = pitch;
+    (staffEl.closest(".abcjs-staff-wrapper") || svg).appendChild(t);
+  }
+}
+
+// ---- 20261223g：五線譜文字分層防重疊 ----
+// 每一行由上到下固定分成：速度記號（♩ = 80）→ 黃色「第N小節」標籤 → 譜上方歌詞（鼓譜）／Vocal 簡譜
+// → 五線譜本體（含符桿、符尾、鼓記號）→ 譜下方歌詞（Vocal）與棒法。各層垂直高度帶互不交集，
+// 行與行之間依上一行下緣與下一行最上層動態拉開，整行用 translate(0, dy) 位移，並同步加高 viewBox。
+function layoutShiftY(el, dy) {
+  if (!el || Math.abs(dy) < 0.01) return;
+  const prev = parseFloat(el.dataset.layDy || "0") || 0;
+  const next = prev + dy;
+  el.dataset.layDy = String(next);
+  const base = el.dataset.layBase != null ? el.dataset.layBase : (el.getAttribute("transform") || "");
+  if (el.dataset.layBase == null) el.dataset.layBase = base;
+  el.setAttribute("transform", (`translate(0 ${Math.round(next * 100) / 100}) ` + base).trim());
+}
+function layoutBoxOf(els) {
+  let box = null;
+  for (const el of els) {
+    if (el.closest && el.closest("defs, clipPath, mask")) continue;
+    let b;
+    try { b = el.getBBox(); } catch { continue; }
+    if (!b || (!b.width && !b.height)) continue;
+    const dy = parseFloat(el.dataset.layDy || "0") || 0;
+    const top = b.y + dy, bottom = b.y + b.height + dy;
+    if (!box) box = { top, bottom, left: b.x, right: b.x + b.width };
+    else { box.top = Math.min(box.top, top); box.bottom = Math.max(box.bottom, bottom); box.left = Math.min(box.left, b.x); box.right = Math.max(box.right, b.x + b.width); }
+  }
+  return box;
+}
+function layoutStaffText(svg) {
+  if (!svg) return;
+  const wrappers = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
+  if (!wrappers.length) return;
+  const gap = 4;
+  let prevBottom = null;
+  for (const w of wrappers) {
+    const staff = w.querySelector(".abcjs-staff");
+    if (!staff) continue;
+    let sb;
+    try { sb = staff.getBBox(); } catch { continue; }
+    const staffMid = sb.y + sb.height / 2;
+    const tempo = [...w.querySelectorAll(".abcjs-tempo"), ...w.querySelectorAll(".abcjs-tempo *")];
+    const labels = [...w.querySelectorAll("text.abcjs-bar-number, .bar-label-bg")];
+    const pitches = [...w.querySelectorAll(".vp-staff")];
+    const annos = [...w.querySelectorAll("text.abcjs-annotation")];
+    const lyricAbove = [], lyricBelow = [];
+    for (const a of annos) {
+      let b; try { b = a.getBBox(); } catch { continue; }
+      (b.y + b.height / 2 < staffMid ? lyricAbove : lyricBelow).push(a);
+    }
+    const special = new Set([...tempo, ...labels, ...pitches, ...annos]);
+    const body = [...w.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle")].filter((el) => {
+      if (special.has(el)) return false;
+      if (el.closest(".abcjs-tempo") || el.closest("text.abcjs-annotation")) return false;
+      return true;
+    });
+    layoutSeparateRows(svg, pitches, -1);
+    layoutSeparateRows(svg, lyricAbove, -1);
+    layoutSeparateRows(svg, lyricBelow, 1);
+    const bodyBox = layoutBoxOf(body) || { top: sb.y, bottom: sb.y + sb.height };
+    // 由下而上排譜上方各層
+    let cursor = bodyBox.top - gap;
+    const placeAbove = (els) => {
+      const box = layoutBoxOf(els);
+      if (!box) return;
+      const dy = cursor - box.bottom;
+      els.forEach((el) => layoutShiftY(el, dy));
+      cursor = box.top + dy - gap;
+    };
+    placeAbove(pitches);
+    placeAbove(lyricAbove);
+    placeAbove(labels);
+    placeAbove(tempo);
+    const topLocal = cursor + gap;
+    // 譜下方
+    let bottomLocal = bodyBox.bottom;
+    const belowBox = layoutBoxOf(lyricBelow);
+    if (belowBox) {
+      const dy = bodyBox.bottom + gap + 1 - belowBox.top;
+      lyricBelow.forEach((el) => layoutShiftY(el, dy));
+      bottomLocal = Math.max(bottomLocal, belowBox.bottom + dy);
+    }
+    let dyW = 0;
+    if (prevBottom != null) dyW = prevBottom + gap * 2 - topLocal;
+    if (Math.abs(dyW) > 0.01) w.setAttribute("transform", `translate(0 ${Math.round(dyW * 100) / 100})`);
+    else w.removeAttribute("transform");
+    w.dataset.layDy = String(dyW);
+    prevBottom = bottomLocal + dyW;
+  }
+  refitStaffViewBox(svg);
+}
+// 同一層相鄰的歌詞或簡譜若水平快撞在一起：先縮小字級（最多縮到 72%），仍不夠就把同一層拆成上下交錯的兩排以上。
+// 回傳這一層因為交錯多出來的高度（SVG 單位），呼叫端據此把整層往外推。
+function layoutSeparateRows(svg, list, direction) {
+  const items = list.map((el) => {
+    let b; try { b = el.getBBox(); } catch { b = null; }
+    return b && b.width ? { el, x: b.x, w: b.width, h: b.height, lane: 0 } : null;
+  }).filter(Boolean);
+  if (items.length < 2) return 0;
+  // 0) abcjs 遇到相鄰太密的歌詞會自己把部分字往外推成另一層；先把同一行歌詞全部拉回最靠近五線譜的基準線，
+  //    再由下面的縮字級／交錯邏輯統一決定排法，避免兩套分層疊在一起造成錯位重疊。
+  if (list.length && list.every((el) => el.classList && el.classList.contains("abcjs-annotation"))) {
+    const ys = list.map((el) => parseFloat(el.getAttribute("y"))).filter((y) => Number.isFinite(y));
+    if (ys.length) {
+      const baseY = direction < 0 ? Math.max(...ys) : Math.min(...ys);
+      for (const el of list) {
+        const y = parseFloat(el.getAttribute("y"));
+        if (Number.isFinite(y) && Math.abs(y - baseY) > 0.01) el.setAttribute("y", String(baseY));
+      }
+      for (const it of items) { let b; try { b = it.el.getBBox(); it.x = b.x; it.w = b.width; it.h = b.height; } catch { /* ignore */ } }
+    }
+  }
+  items.sort((a, b) => a.x - b.x);
+  // 1) 縮字級
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i - 1], b = items[i];
+    const gapX = b.x - a.x;
+    const need = (a.w + b.w) / 2 + 1.2;
+    if (gapX >= need || gapX <= 0) continue;
+    const f = Math.max(0.72, gapX / need);
+    for (const it of [a, b]) {
+      const size = parseFloat(it.el.getAttribute("font-size") || getComputedStyle(it.el).fontSize) || 12;
+      const cur = parseFloat(it.el.dataset.layFs || "1") || 1;
+      if (f < cur) {
+        const base = parseFloat(it.el.dataset.layFsBase || "") || size / cur;
+        it.el.dataset.layFsBase = String(base);
+        it.el.dataset.layFs = String(f);
+        it.el.setAttribute("font-size", String(Math.round(base * f * 10) / 10));
+      }
+    }
+  }
+  for (const it of items) { let b; try { b = it.el.getBBox(); it.x = b.x; it.w = b.width; it.h = b.height; } catch { /* ignore */ } }
+  // 2) 交錯排：貪心放進第一個不會撞到的排
+  const laneRight = [];
+  for (const it of items) {
+    let lane = 0;
+    while (lane < laneRight.length && laneRight[lane] + 1.2 > it.x) lane++;
+    it.lane = lane;
+    laneRight[lane] = it.x + it.w;
+  }
+  const lanes = laneRight.length;
+  if (lanes < 2) return 0;
+  const h = Math.max(...items.map((it) => it.h));
+  const step = h * 0.95 + 1.5;
+  for (const it of items) {
+    if (!it.lane) continue;
+    layoutShiftY(it.el, direction * it.lane * step);
+  }
+  return (lanes - 1) * step;
+}
+function refitStaffViewBox(svg) {
+  const sheet = svg.closest("#sheet");
+  if (!sheet) return;
+  const sr = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  if (!sr.width || !sr.height || !vb.width) return;
+  const kx = vb.width / sr.width, ky = vb.height / sr.height;
+  let top = Infinity, bottom = -Infinity;
+  svg.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle").forEach((el) => {
+    if (el.closest("defs, clipPath, mask")) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    top = Math.min(top, vb.y + (r.top - sr.top) * ky);
+    bottom = Math.max(bottom, vb.y + (r.bottom - sr.top) * ky);
+  });
+  if (!(top < bottom)) return;
+  const padTop = window.innerWidth <= 600 ? 3 : 4;
+  const padBottom = window.innerWidth <= 600 ? 5 : 6;
+  const nextY = top - padTop;
+  const nextH = bottom - top + padTop + padBottom;
+  svg.setAttribute("viewBox", `${vb.x} ${nextY} ${vb.width} ${nextH}`);
+  const zoom = parseFloat(svg.dataset.staffZoom || "1") || 1;
+  const narrow = window.innerWidth <= 520;
+  const fitPhone = narrow && (document.body.classList.contains("viewing") || phoneBarsPerLine > 1) && sheet.clientWidth > 0;
+  const displayWidth = narrow
+    ? (fitPhone ? Math.min(vb.width * zoom, sheet.clientWidth) : vb.width * zoom)
+    : Math.max(1, sheet.clientWidth || vb.width);
+  const displayHeight = displayWidth * (nextH / vb.width);
+  svg.setAttribute("width", String(displayWidth));
+  svg.setAttribute("height", String(displayHeight));
+  svg.style.width = narrow ? `${displayWidth}px` : "100%";
+  svg.style.height = `${displayHeight}px`;
+  svg.style.aspectRatio = `${vb.width} / ${nextH}`;
+}
+function layoutAllStaffText() {
+  try { paintStaffPitches(); } catch (e) { /* 簡譜畫不出來不影響譜面 */ }
+  document.querySelectorAll("#sheet svg").forEach((svg) => { try { layoutStaffText(svg); } catch (e) { /* ignore */ } });
+}

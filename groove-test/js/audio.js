@@ -302,12 +302,15 @@ function createKit() {
 
   // 20261223b：Vocal 模式獨立旋律拍點音色（Web Audio 合成，跟節拍器完全分離）
   // 預設鋼琴單音（piano），另有合成人聲啊（ah）、清亮鐘琴（bell）、拍手（clap）、靜音（mute）。
-  function playVocalBeat(kind, when = 0) {
+  // 20261223g：freqHz > 0 時鋼琴／人聲啊／鐘琴改用該頻率（簡譜旋律）；durSec 為到下一個拍點的秒數，讓旋律自然延音。
+  function playVocalBeat(kind, when = 0, freqHz = 0, durSec = 0) {
     if (kind === "mute") return;
     const mode = (kind === "ah" || kind === "bell" || kind === "clap" || kind === "piano") ? kind : "piano";
     ensure();
     unmute();
     const at = Math.max(ctx.currentTime, when || 0);
+    const melodic = Number(freqHz) > 0 && Number.isFinite(Number(freqHz));
+    const hold = Number(durSec) > 0 && Number.isFinite(Number(durSec)) ? Math.min(1.2, Number(durSec)) : 0;
     const out = ctx.createGain();
     out.connect(master);
     const track = (node, stopAt) => {
@@ -344,12 +347,12 @@ function createKit() {
       track(src, at + 0.22);
     } else if (mode === "ah") {
       // 合成人聲（啊）：鋸齒波＋三角波經三組母音「啊」共振峰帶通濾波（F1=730 / F2=1090 / F3=2440 Hz）
-      const f0 = 440;
-      const dur = 0.38;
+      const f0 = melodic ? Number(freqHz) : 440;
+      const dur = hold ? Math.max(0.3, Math.min(1.2, hold * 0.95)) : 0.38;
       const srcMix = ctx.createGain();
       srcMix.gain.setValueAtTime(0.0001, at);
       srcMix.gain.exponentialRampToValueAtTime(0.95, at + 0.018);
-      srcMix.gain.setValueAtTime(0.85, at + 0.14);
+      srcMix.gain.setValueAtTime(0.85, at + Math.min(0.14, dur * 0.4));
       srcMix.gain.exponentialRampToValueAtTime(0.0001, at + dur);
       const o1 = ctx.createOscillator();
       o1.type = "sawtooth";
@@ -380,8 +383,9 @@ function createKit() {
       track(o2, at + dur + 0.04);
     } else if (mode === "bell") {
       // 清亮鐘琴（C6 = 1046.5 Hz）：清脆明亮、自然長尾音
-      const f0 = 1046.5;
-      const dur = 0.58;
+      let f0 = 1046.5;
+      if (melodic) { f0 = Number(freqHz); while (f0 < 523) f0 *= 2; }
+      const dur = hold ? Math.max(0.45, Math.min(1.2, hold * 1.05)) : 0.58;
       [[1, 0.55, "sine", 1.0], [2, 0.28, "sine", 0.72], [3.01, 0.14, "sine", 0.45], [4.18, 0.08, "sine", 0.28]].forEach(([mult, amp, type, decayMul]) => {
         const o = ctx.createOscillator();
         o.type = type;
@@ -396,8 +400,8 @@ function createKit() {
       });
     } else {
       // 鋼琴單音（預設，C5 = 523.25 Hz）：清亮有明顯音高與自然延音，與短促節拍器完全區隔
-      const f0 = 523.25;
-      const dur = 0.68;
+      const f0 = melodic ? Number(freqHz) : 523.25;
+      const dur = hold ? Math.max(0.4, Math.min(1.2, hold * 1.05)) : 0.68;
       [
         [1, 0.62, "triangle", 1.0],
         [2, 0.34, "sine", 0.76],
@@ -645,7 +649,7 @@ function createTransport(kit) {
       countIn = plan.countIn || 0;
       slotTimes = plan.slotTimes || [];
       for (const hit of plan.hits) {
-        if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, scheduledUntil + hit.time);
+        if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, scheduledUntil + hit.time, hit.freq || 0, hit.dur || 0);
         else kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
       }
       scheduledUntil += Math.max(0.05, plan.duration);
@@ -677,7 +681,7 @@ function createTransport(kit) {
       for (const hit of plan.hits) {
         const at = start + hit.time;
         if (at >= cut && at >= start) {
-          if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, at);
+          if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, at, hit.freq || 0, hit.dur || 0);
           else kit.play(hit.inst, hit.vel, at, hit.metronome);
         }
       }

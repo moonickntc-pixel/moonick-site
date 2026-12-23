@@ -459,7 +459,82 @@ function initGridFold() {
   });
 }
 
+// 20261223j：點下方格子後會重畫格子與五線譜；五線譜重畫瞬間 #sheet 會先被清空、高度塌成 0，
+// 頁面在最底端（或 Safari 這類不做捲動錨定的瀏覽器）就會把捲動位置往上夾，畫面往上跑。
+// 框選列出現／消失也會讓整頁高度加減 44px。
+// 做法：重畫前記下捲動位置與參考點，重畫期間把 #sheet、#grid 的最小高度鎖住，
+// 等五線譜與 fitWritingArea 都畫完，再把參考點放回原本在視窗上的位置。
+let pageScrollHold = null;
+let pageScrollHoldSeq = 0;
+function pageScrollTopNow() {
+  return Math.max(document.body.scrollTop || 0, document.documentElement.scrollTop || 0, window.scrollY || 0);
+}
+function setPageScrollTop(y) {
+  y = Math.max(0, y);
+  if (document.body.scrollTop !== y) document.body.scrollTop = y;
+  if (document.documentElement.scrollTop !== y) document.documentElement.scrollTop = y;
+}
+function scrollAnchorRef() {
+  // 以格子區裡目前看得到的第一個小節當參考點；看不到格子就用格子區本身。
+  const grid = $("grid");
+  if (grid) {
+    const list = grid.querySelectorAll(".measure");
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i].getBoundingClientRect();
+      if (r.height > 0 && r.bottom > 0 && r.top < window.innerHeight) return { kind: "measure", index: i, top: r.top };
+    }
+    const gr = grid.getBoundingClientRect();
+    if (gr.height > 0) return { kind: "grid", top: gr.top };
+  }
+  return null;
+}
+function holdPageScroll() {
+  if (typeof printing !== "undefined" && printing) return;
+  if (!pageScrollHold) {
+    const ref = scrollAnchorRef();
+    pageScrollHold = {
+      body: document.body.scrollTop || 0,
+      doc: document.documentElement.scrollTop || 0,
+      ref,
+      locked: [],
+    };
+  }
+  for (const id of ["sheet", "grid"]) {
+    const el = $(id);
+    if (!el || pageScrollHold.locked.includes(el)) continue;
+    const h = el.offsetHeight;
+    if (h > 0) {
+      el.style.minHeight = `${h}px`;
+      pageScrollHold.locked.push(el);
+    }
+  }
+  const seq = ++pageScrollHoldSeq;
+  // 五線譜是延遲 30ms 才重畫，畫完還會在下一個影格跑 fitWritingArea，所以等兩個影格再放回。
+  setTimeout(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (seq === pageScrollHoldSeq) releasePageScroll();
+    }));
+  }, 80);
+}
+function releasePageScroll() {
+  const hold = pageScrollHold;
+  if (!hold) return;
+  pageScrollHold = null;
+  for (const el of hold.locked) el.style.minHeight = "";
+  const refEl = !hold.ref ? null : hold.ref.kind === "measure"
+    ? document.querySelectorAll("#grid .measure")[hold.ref.index]
+    : $("grid");
+  if (refEl && refEl.isConnected && refEl.getBoundingClientRect().height > 0) {
+    const now = refEl.getBoundingClientRect().top;
+    const delta = now - hold.ref.top;
+    if (Math.abs(delta) > 0.5) setPageScrollTop(pageScrollTopNow() + delta);
+  } else {
+    setPageScrollTop(hold.body || hold.doc);
+  }
+}
+
 function paint() {
+  holdPageScroll(); // 20261223j：重畫期間鎖住捲動位置，點格子畫面不再往上跑
   document.body.classList.toggle("viewing", state.groove.viewMode);
   // 只看樂譜：拿掉編輯時固定的譜面高度，整頁滿版往下排，不會出現譜面旁的捲軸。
   if (state.groove.viewMode) clearSplitStyles();
@@ -773,6 +848,7 @@ function loopSelLabel(sel) {
 }
 
 function paintLoopSel(previewSel) {
+  holdPageScroll(); // 20261223j：框選列出現／消失時不讓下方格子上下跳
   const g = state.groove;
   // 已點起點、還沒點終點時，預設就畫起點那一格（旗標），重畫譜面／格子也不會消失。
   const sel = previewSel !== undefined ? previewSel : loopPending || normalizedLoopSel(g);

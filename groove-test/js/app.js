@@ -595,7 +595,7 @@ function paintGrid() {
   html += `<div class="lyric-paste-bar">
       <button type="button" class="lyric-paste-main" data-action="paste-lyrics" aria-label="貼整句歌詞，自動對到拍點">貼整句歌詞</button>
       <span class="lyric-paste-hint">${voiceMode
-        ? "先點圓圈標記要唱的拍點，再貼整句歌詞，會自動對到標記的拍點。一個中文字對一下，空格和標點會略過。"
+        ? "先標記拍點再貼歌詞，會自動對到標記的拍點（一字一拍）。"
         : "貼上整句或整段，自動對到大鼓拍點。一個中文字對一下，空格和標點會略過；也可改對小鼓或每個格子。"}</span>
     </div>`;
   html += '<div class="editor-row"><div class="measures">';
@@ -880,7 +880,7 @@ function setLoopSelecting(on) {
         ? "框選循環：直接點拍點圓圈或五線譜音符，點起點→點終點"
         : "框選循環：直接點五線譜音符或格子，點起點→點終點"
       : voiceMode
-        ? "✏️ 標記拍點：已清除循環框選；點圓圈或五線譜位置標記要唱的拍點"
+        ? "已切到標記拍點"
         : "✏️ GP8 編輯模式：單點選取拍位與鼓位、上下左右鍵移動、Enter 輸入／切換音符、Delete 刪除",
     3400
   );
@@ -3449,7 +3449,12 @@ function updateBarNow() {
   const wrap = $("barNowWrap");
   if (!bar || !wrap || !state.groove) return;
   const narrow = window.innerWidth <= 520;
-  bar.classList.toggle("float", narrow && wrap.getBoundingClientRect().top < 0);
+  // 20261223h：只在五線譜區還看得到時才浮動；捲到下方格子區就不浮，避免蓋住「貼整句歌詞」或格子
+  const sheetBox = ($("sheetWrap") || wrap).getBoundingClientRect();
+  const rootCs = getComputedStyle(document.documentElement);
+  const floatTop = (parseFloat(rootCs.getPropertyValue("--playerH")) || 92) + (parseFloat(rootCs.getPropertyValue("--loopBarH")) || 0) + 6;
+  const sheetStillVisible = sheetBox.bottom > Math.max(floatTop, 0) + bar.offsetHeight + 8;
+  bar.classList.toggle("float", narrow && wrap.getBoundingClientRect().top < 0 && sheetStillVisible);
   const total = state.groove.measures;
   let n;
   if (barNowSource === "grid") n = currentBarFromGrid();

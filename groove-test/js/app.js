@@ -3038,45 +3038,99 @@ function gpDragSelectRange(startPt, curPt) {
 }
 
 function gpDeleteSelected() {
-  // 20261224a：照 Guitar Pro 8，Delete／Backspace 只把選取的拍點原地清成休止符（保留位置與時值），
-  // 不再 splice 掉整個拍點，後面的音符與游標都不會往前移動。
+  // 20261224b：照 Guitar Pro 8 兩段刪除。
+  // 第 1 段：選取範圍內目前聲部還有音符 → 原地清成休止符（保留位置與時值），後面音符與游標都不移動。
+  // 第 2 段：選取範圍內目前聲部已經全部是休止符 → 把「整拍（手部＋腳部）都空」的拍點移除，後面拍點往前遞補。
+  // 上下分行：目前聲部已空、另一聲部還有音符時不移除該拍點，避免誤刪另一聲部。
+  // 小節只剩 1 個拍點時不再移除，保留 1 個休止符，游標夾在有效索引內。
   if (!gpEditActive()) return false;
   const g = gpEnsureCurrentGroove();
   const range = gpSelRange(g);
   if (!range) return false;
   const next = M.ensureGpMeasures(g);
   const touched = new Set();
-  // 上下分行時，游標停在腳部鼓位（大鼓／踩鈸）就只清腳部，停在手部鼓位就只清手部；一般模式整拍清空。
+  // 上下分行時，游標停在腳部鼓位（大鼓／踩鈸）就看腳部，停在手部鼓位就看手部；一般模式看整拍。
   const lane = gpCurrentLane(g);
   const laneFeet = !!(lane && (lane.footOnly || lane.inst === 'kick'));
   const voice = g.split ? (laneFeet ? 'feet' : 'hands') : 'all';
-  let changed = false;
-  for (const { m, b } of range.items) {
-    const beat = next.gpMeasures[m] && next.gpMeasures[m][b];
-    if (!beat) continue;
-    const n = beat.notes || {};
-    if (voice === 'all') {
-      if (Object.keys(n).length) { beat.notes = {}; changed = true; }
-    } else if (voice === 'feet') {
-      if (n.kick) { delete n.kick; changed = true; }
-      if (n.hh === 'foot_only') { delete n.hh; changed = true; }
-      beat.notes = n;
-    } else {
-      for (const k of ['snare', 'tom1', 'tom2', 'tom3']) {
-        if (n[k]) { delete n[k]; changed = true; }
-      }
-      if (n.hh && n.hh !== 'foot_only') { delete n.hh; changed = true; }
-      beat.notes = n;
+  const voiceHas = (beat) => {
+    const n = (beat && beat.notes) || {};
+    if (voice === 'feet') return !!(n.kick || n.hh === 'foot_only');
+    if (voice === 'hands') {
+      if (['snare', 'tom1', 'tom2', 'tom3'].some((k) => n[k])) return true;
+      return !!(n.hh && n.hh !== 'foot_only');
     }
+    return Object.keys(n).some((k) => n[k]);
+  };
+  const beatHasAny = (beat) => {
+    const n = (beat && beat.notes) || {};
+    return Object.keys(n).some((k) => n[k]);
+  };
+  const items = range.items.filter(({ m, b }) => next.gpMeasures[m] && next.gpMeasures[m][b]);
+  if (!items.length) return false;
+  const what = voice === 'feet' ? '腳部' : voice === 'hands' ? '手部' : '';
+  const anyVoiceNotes = items.some(({ m, b }) => voiceHas(next.gpMeasures[m][b]));
+  if (anyVoiceNotes) {
+    // ---- 第 1 段：原地清成休止符 ----
+    let changed = false;
+    for (const { m, b } of items) {
+      const beat = next.gpMeasures[m][b];
+      const n = beat.notes || {};
+      if (voice === 'all') {
+        if (Object.keys(n).length) { beat.notes = {}; changed = true; }
+      } else if (voice === 'feet') {
+        if (n.kick) { delete n.kick; changed = true; }
+        if (n.hh === 'foot_only') { delete n.hh; changed = true; }
+        beat.notes = n;
+      } else {
+        for (const k of ['snare', 'tom1', 'tom2', 'tom3']) {
+          if (n[k]) { delete n[k]; changed = true; }
+        }
+        if (n.hh && n.hh !== 'foot_only') { delete n.hh; changed = true; }
+        beat.notes = n;
+      }
+      touched.add(m);
+    }
+    if (changed) {
+      for (const m of touched) M.syncGpMeasureToGrid(next, m);
+      commit(next);
+    }
+    toast(`已將 ${items.length} 拍${what}原地改為休止符（後面音符不移動；再按一次刪除可移除休止符）`, 2600);
+    return true;
+  }
+  // ---- 第 2 段：移除休止符拍點 ----
+  const removable = items.filter(({ m, b }) => !beatHasAny(next.gpMeasures[m][b]));
+  const otherVoiceKept = items.length - removable.length;
+  // 由後往前移除，索引才不會跑掉；每個小節至少保留 1 個拍點
+  let removed = 0;
+  let keptLast = 0;
+  for (let i = removable.length - 1; i >= 0; i--) {
+    const { m, b } = removable[i];
+    const arr = next.gpMeasures[m];
+    if (!arr || !arr[b]) continue;
+    if (arr.length <= 1) { keptLast += 1; continue; }
+    arr.splice(b, 1);
+    removed += 1;
     touched.add(m);
   }
-  // 游標留在原拍，不動 state.gpSel
-  if (changed) {
+  const sm = range.start.m;
+  const rem = next.gpMeasures[sm] || [];
+  if (rem.length) {
+    const nb = Math.max(0, Math.min(range.start.b, rem.length - 1));
+    state.gpSel = { anchor: { m: sm, b: nb }, focus: { m: sm, b: nb } };
+  } else {
+    state.gpSel = null;
+  }
+  if (removed) {
     for (const m of touched) M.syncGpMeasureToGrid(next, m);
     commit(next);
+    const st = M.gpMeasureStatus(next, sm);
+    toast(`已刪除 ${removed} 個休止符，後面拍點往前遞補${st.label ? `（第 ${sm + 1} 小節 ${st.label}）` : ""}`, 2400);
+  } else if (keptLast) {
+    toast("小節至少要保留 1 個拍點，已保留這個休止符", 2200);
+  } else if (otherVoiceKept) {
+    toast("這一拍另一個聲部還有音符，不移除拍點（避免誤刪另一聲部）", 2400);
   }
-  const what = voice === 'feet' ? '腳部' : voice === 'hands' ? '手部' : '';
-  toast(`已將 ${range.items.length} 拍${what}原地改為休止符（保留位置與時值，後面音符不移動）`, 2400);
   return true;
 }
 

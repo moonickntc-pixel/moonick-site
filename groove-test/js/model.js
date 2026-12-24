@@ -3677,6 +3677,8 @@ function resampleMeasure(g, toDivision) {
 // ---- 20261223b：真正 GP8 拍位串列編輯模型（96 ticks = 全音符，24 ticks = 四分音符） ----
 const GP_TICKS_WHOLE = 96;
 const GP_DUR_LADDER = [3, 6, 9, 12, 18, 24, 36, 48, 72, 96];
+// 20261224b：＋／－用的純基本時值（不含附點）
+const GP_PLAIN_DURS = [3, 6, 12, 24, 48, 96];
 const GP_STANDARD_DURS = [96, 72, 48, 36, 24, 18, 16, 12, 9, 8, 6, 4, 3];
 const GP_DUR_LABELS = {
   3: "32分",
@@ -3758,8 +3760,14 @@ function gpStepDur(dur, delta) {
       if (Math.abs(GP_DUR_LADDER[i] - base) < Math.abs(GP_DUR_LADDER[idx] - base)) idx = i;
     }
   }
-  const nextIdx = Math.max(0, Math.min(GP_DUR_LADDER.length - 1, idx + (delta > 0 ? 1 : -1)));
-  return GP_DUR_LADDER[nextIdx];
+  // 20261224b：＋／－只在純基本時值之間切換（32分、16分、8分、4分、2分、全音符），不經過附點；附點改用 . 鍵開關。
+  const cur = GP_DUR_LADDER[idx];
+  if (delta > 0) {
+    for (let i = 0; i < GP_PLAIN_DURS.length; i++) if (GP_PLAIN_DURS[i] > cur) return GP_PLAIN_DURS[i];
+    return GP_PLAIN_DURS[GP_PLAIN_DURS.length - 1];
+  }
+  for (let i = GP_PLAIN_DURS.length - 1; i >= 0; i--) if (GP_PLAIN_DURS[i] < cur) return GP_PLAIN_DURS[i];
+  return GP_PLAIN_DURS[0];
 }
 
 function gpToggleDot(dur) {

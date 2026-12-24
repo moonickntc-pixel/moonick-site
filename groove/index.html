@@ -21,8 +21,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261223a" />
-    <link rel="stylesheet" href="css/theme.css?v=20261223a" />
+    <link rel="stylesheet" href="css/app.css?v=20261224d" />
+    <link rel="stylesheet" href="css/theme.css?v=20261224d" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -234,6 +234,185 @@ html.loop-armed body.voice-mode .voice-dot span{width:min(30px,96%)}
   #noteLenVal{min-width:48px}
   #noteLenClose{width:34px}
 }
+
+/* 20261223b：Vocal 模式獨立音色選單＋GP8 五線譜編輯框選／未滿拍紅框樣式 */
+#vocalSoundWrap{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;color:#5a3410}
+#vocalSoundWrap[hidden]{display:none!important}
+#vocalSound{padding:4px 8px;border:1.5px solid #e07a3d;border-radius:8px;background:#fff;color:#3d240c;font-size:13.5px;font-weight:700;cursor:pointer}
+#noteLenBar{flex-wrap:wrap;gap:6px 8px}
+.gp-edit-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px}
+.gp-act-btn{padding:6px 10px;border:1.5px solid #d97706;border-radius:8px;background:#fff;color:#4a2508;font-size:13px;font-weight:700;cursor:pointer;line-height:1.2;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.gp-act-btn:hover{background:#ffedd5}
+.gp-act-btn:disabled{opacity:.45;cursor:not-allowed}
+.gp-act-btn.on{background:#f59e0b;border-color:#b45309;color:#fff}
+.gp-del-btn{background:#dc2626;border-color:#b91c1c;color:#fff}
+.gp-del-btn:hover{background:#b91c1c}
+body.note-len-open #toast{bottom:124px}
+.gp-diff-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#dc2626;color:#fff;font-size:12.5px;font-weight:800;letter-spacing:.02em}
+.gp-diff-pill[hidden]{display:none!important}
+.gp-sel-box{position:absolute;pointer-events:none;border:2.5px solid #ea580c;background:rgba(234,88,12,.18);border-radius:6px;box-sizing:border-box;z-index:6}
+.gp-sel-box.cursor{border-color:#c2410c;background:rgba(234,88,12,.26);box-shadow:0 0 0 2px rgba(234,88,12,.25)}
+.gp-drag-rect{position:absolute;pointer-events:none;border:2px dashed #ea580c;background:rgba(234,88,12,.14);border-radius:6px;box-sizing:border-box;z-index:9}
+.gp-bar-warn{position:absolute;pointer-events:none;border:2.5px solid #dc2626;background:rgba(220,38,38,.07);border-radius:6px;box-sizing:border-box;z-index:5}
+.gp-bar-warn-badge{position:absolute;top:-24px;left:0;z-index:8;padding:2px 8px;border-radius:5px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.gp-drum-cursor{position:absolute;left:-4px;right:-4px;height:12px;transform:translateY(-50%);pointer-events:none;border:2px solid #dc2626;background:rgba(220,38,38,.28);border-radius:999px;box-sizing:border-box;z-index:7;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
+.gp-drum-cursor::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#dc2626;transform:translate(-50%,-50%)}
+.gp-enter-btn{background:#ea580c!important;border-color:#c2410c!important;color:#fff!important;font-weight:900!important}
+.gp-enter-btn:hover{background:#c2410c!important}
+.gp-drum-picker{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;padding:2px 6px;border-radius:8px;background:rgba(234,88,12,.10);border:1px solid rgba(234,88,12,.28)}
+.gp-drum-picker-label{font-size:12px;font-weight:800;color:#9a3412;margin-right:2px}
+.gp-drum-chip{padding:3px 7px;border-radius:6px;border:1px solid rgba(0,0,0,.18);background:#fff;color:#1f2937;font:inherit;font-size:12px;font-weight:700;cursor:pointer;line-height:1.2}
+.gp-drum-chip.on{background:#dc2626;border-color:#b91c1c;color:#fff}
+
+/* 20261223d：GP8 編輯列極簡化（單行、貼底、不擋五線譜） */
+#noteLenBar.gp-slim{left:0;right:0;bottom:0;max-width:none;width:100%;margin:0;flex-wrap:nowrap;justify-content:center;align-items:center;gap:6px;padding:5px 6px calc(5px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));background:#fffaf3;border:0;border-top:1.5px solid #e7c9a8;border-radius:0;box-shadow:0 -2px 10px rgba(0,0,0,.12);font-size:14px;overflow:hidden}
+#noteLenBar.gp-slim .gp-edit-controls{display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:5px;min-width:0}
+#noteLenBar.gp-slim .nl-btn{width:38px;height:38px;border:1.5px solid #d6b28c;border-radius:9px;background:#fff;color:#5a3410;font-size:22px;font-weight:900}
+#noteLenBar.gp-slim .nl-btn:hover,#noteLenBar.gp-slim .nl-btn:active{background:#f3e3d0;color:#5a3410}
+#noteLenBar.gp-slim #noteLenVal{min-width:46px;padding:0 2px;font-size:14px;font-weight:800;color:#5a3410;white-space:nowrap}
+#noteLenBar.gp-slim #noteLenVal b{display:block;font-size:15px;line-height:1.1}
+#noteLenBar.gp-slim .gp-act-btn{height:38px;padding:0 8px;border:1.5px solid #d6b28c;border-radius:9px;background:#fff;color:#5a3410;font-size:14px;font-weight:800;box-shadow:none;white-space:nowrap}
+#noteLenBar.gp-slim .gp-act-btn:hover{background:#f3e3d0}
+#noteLenBar.gp-slim .gp-sym-btn{width:38px;padding:0;font-size:20px;line-height:1}
+#noteLenBar.gp-slim #gpDotBtn{font-size:30px;padding-bottom:8px}
+#noteLenBar.gp-slim .gp-act-btn.on{background:#ea580c;border-color:#c2410c;color:#fff;box-shadow:inset 0 0 0 2px #fff3e6}
+#noteLenBar.gp-slim .gp-enter-btn{background:#ea580c!important;border-color:#c2410c!important;color:#fff!important}
+#noteLenBar.gp-slim .gp-enter-btn:hover{background:#c2410c!important}
+#noteLenBar.gp-slim .gp-enter-btn[hidden]{display:none!important}
+#noteLenBar.gp-slim .gp-del-btn{background:#b4544a;border-color:#9f443b;color:#fff}
+#noteLenBar.gp-slim .gp-del-btn:hover{background:#9f443b}
+#noteLenBar.gp-slim #noteLenClose{width:32px;height:38px;font-size:20px;color:#8a6a4a}
+body.note-len-open{padding-bottom:56px}
+body.note-len-open #toast{bottom:60px}
+@media (max-width:420px){
+  #noteLenBar.gp-slim{gap:4px;padding-left:4px;padding-right:4px}
+  #noteLenBar.gp-slim .gp-edit-controls{gap:4px}
+  #noteLenBar.gp-slim .nl-btn,#noteLenBar.gp-slim .gp-sym-btn{width:36px}
+  #noteLenBar.gp-slim .gp-act-btn{padding:0 7px}
+  #noteLenBar.gp-slim #noteLenVal{min-width:42px}
+  #noteLenBar.gp-slim #noteLenClose{width:28px}
+}
+@media (max-width:340px){
+  #noteLenBar.gp-slim .nl-btn,#noteLenBar.gp-slim .gp-sym-btn{width:32px}
+  #noteLenBar.gp-slim .gp-act-btn{padding:0 5px;font-size:13px}
+}
+
+/* 20261223e：上方顯眼「只看樂譜／顯示格子」切換鈕＋手機／平板按需展開格子 */
+#gridViewBtn{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 12px;border:2px solid #1f6feb;border-radius:999px;background:#1f6feb;color:#fff;font:inherit;font-size:15px;font-weight:800;line-height:1;cursor:pointer;white-space:nowrap;touch-action:manipulation;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+#gridViewBtn.collapsed{background:#fff;color:#1f6feb}
+body.viewing #gridViewBtn{display:inline-flex!important}
+body.voice-mode #gridViewBtn{display:none!important}
+body.grid-collapsed:not(.voice-mode) #grid,body.grid-collapsed:not(.voice-mode) #splitter,body.grid-collapsed:not(.voice-mode) #meta{display:none!important}
+#gridFocusBar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 8px;padding:6px 8px;background:#eef4ff;border:1.5px solid #bcd3fb;border-radius:10px;color:#1d3f7a;font-weight:800;font-size:14px}
+#gridFocusBar[hidden]{display:none}
+#gridFocusBar .gf-title{margin-right:auto}
+#gridFocusBar button{min-height:32px;padding:0 10px;border:1.5px solid #1f6feb;border-radius:999px;background:#fff;color:#1f6feb;font:inherit;font-size:13px;font-weight:800;cursor:pointer;touch-action:manipulation}
+#gridFocusBar button.gf-collapse{background:#1f6feb;color:#fff}
+#grid .measure.gf-hidden{display:none!important}
+#grid.gf-partial .add-measure{display:none!important}
+#loopSelBar .loop-edit-grid{flex:none;min-height:30px;padding:0 10px;border:1.5px solid #1f6feb;border-radius:999px;background:#fff;color:#1f6feb;font:inherit;font-size:13px;font-weight:800;cursor:pointer;touch-action:manipulation}
+#loopSelBar .loop-edit-grid[hidden]{display:none}
+@media (max-width:520px){
+  #gridViewBtn{min-height:34px;padding:0 11px;font-size:14px}
+}
+
+/* 20261223f：上方顯眼「↩ 復原」鈕＋「🎯 目前小節」開關（手機／平板／桌機通用） */
+#topUndoBtn,#singleMeasureBtn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:36px;padding:0 12px;border:2px solid rgba(255,255,255,.9);border-radius:999px;font:inherit;font-size:15px;font-weight:800;line-height:1;cursor:pointer;white-space:nowrap;touch-action:manipulation;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+#topUndoBtn{background:#fff;color:#b3470f;border-color:#fff}
+#topUndoBtn:disabled{opacity:.62;cursor:default;background:rgba(255,255,255,.55);color:#3a3a3a;border-color:rgba(255,255,255,.6);box-shadow:none}
+#singleMeasureBtn{background:rgba(255,255,255,.14);color:#fff}
+#singleMeasureBtn.on{background:#1f6feb;border-color:#fff;color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.65)}
+body.voice-mode #singleMeasureBtn{display:none!important}
+@media (max-width:520px){
+  #topUndoBtn,#singleMeasureBtn{min-height:34px;padding:0 10px;font-size:14px}
+}
+
+/* 20261223f：提示不擋譜——隱藏未框選說明、框選列精簡單行、toast 縮小貼底 */
+#sheetLoopHint{display:none!important}
+#loopSelBar{flex-wrap:nowrap;gap:6px;padding:5px 10px;font-size:14px;line-height:1.2;min-height:0;border-bottom-width:2px}
+#loopSelBar #loopSelText{flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
+#loopSelBar button{min-height:32px;padding:0 12px;font-size:13.5px;border-width:1.5px}
+#loopSelBar .vocal-sound-wrap{flex:none;white-space:nowrap;font-size:13px}
+#loopSelBar #vocalSound{padding:2px 6px;font-size:13px}
+#toast{font-size:13px!important;padding:6px 12px!important;border-radius:999px!important;max-width:min(90vw,340px)!important;pointer-events:none;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;line-height:1.35}
+body.note-len-open #toast{bottom:calc(56px + env(safe-area-inset-bottom,0px))!important}
+@media (max-width:520px){
+  #loopSelBar{padding:4px 8px;gap:5px;max-height:50px}
+  #loopSelBar button{min-height:30px;padding:0 10px;font-size:13px}
+}
+
+    
+/* 20261223g：Vocal 簡譜旋律 */
+#vocalMelodyWrap{display:none}
+body.voice-mode #vocalMelodyWrap{display:inline-flex!important;align-items:center;gap:6px;flex:none}
+body.voice-mode #loopSelBar{flex-wrap:wrap;max-height:none;row-gap:4px}
+.vocal-key-wrap{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700;color:#5a3410;white-space:nowrap}
+#vocalKeySel{padding:2px 4px;border:1.5px solid #e07a3d;border-radius:8px;background:#fff;color:#3d240c;font-size:13px;font-weight:700;max-width:150px;cursor:pointer}
+#vocalPastePitchBtn{border:1.5px solid #e07a3d;border-radius:999px;background:#e07a3d;color:#fffdf8;font:inherit;font-weight:800;font-size:13px;min-height:30px;padding:0 10px;cursor:pointer;white-space:nowrap}
+#vocalPastePitchBtn[aria-expanded="true"]{background:#fff;color:#8a4a12}
+#vocalPitchPaste{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:#fff8ef;border-bottom:2px solid #e07a3d;font-size:13.5px;font-weight:700;color:#5a3410}
+#vocalPitchPaste[hidden]{display:none!important}
+body:not(.voice-mode) #vocalPitchPaste{display:none!important}
+#vocalPitchPaste input{flex:1 1 160px;min-width:0;padding:5px 8px;border:1.5px solid #e07a3d;border-radius:8px;font:inherit;font-size:15px}
+#vocalPitchPaste button{border:1.5px solid #e07a3d;border-radius:999px;background:#fff;color:#8a4a12;font:inherit;font-weight:800;font-size:13px;min-height:32px;padding:0 10px;cursor:pointer;white-space:nowrap}
+#vocalPitchPaste button.primary{background:#e07a3d;color:#fffdf8}
+body.voice-mode .voice-dot{position:relative;flex-direction:column;gap:1px}
+body.voice-mode .voice-pitch{display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 2px;border-radius:6px;font-size:13px;font-weight:900;line-height:1;color:#8a4a12;background:transparent;white-space:nowrap;cursor:pointer}
+body.voice-mode .voice-dot.on .voice-pitch{background:#fff3e6;box-shadow:0 0 0 1px #e07a3d}
+body.voice-mode .voice-dot:not(.on) .voice-pitch{visibility:hidden}
+body.voice-mode .voice-pitch.empty{color:#c9a27e;font-weight:700}
+body.voice-mode .voice-dot span{width:min(26px,80%)}
+@media (max-width:520px){
+  body.voice-mode .voice-dot{height:56px}
+  body.voice-mode .voice-spacer{height:56px}
+  body.voice-mode .voice-dot span{width:min(20px,86%)}
+  body.voice-mode .voice-pitch{font-size:11.5px;height:16px;min-width:14px}
+  #vocalKeySel{max-width:128px;font-size:12.5px}
+}
+#vocalPitchPop{position:fixed;z-index:90;background:#fff;border:2px solid #e07a3d;border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:6px;display:grid;gap:4px;max-width:calc(100vw - 12px)}
+#vocalPitchPop[hidden]{display:none!important}
+#vocalPitchPop .vp-row{display:flex;gap:4px;justify-content:center}
+#vocalPitchPop button{min-width:34px;min-height:34px;border:1.5px solid #d9b48f;border-radius:8px;background:#fff8ef;color:#3d240c;font:inherit;font-weight:800;font-size:15px;cursor:pointer;padding:0 4px;touch-action:manipulation}
+#vocalPitchPop button.on{background:#e07a3d;color:#fffdf8;border-color:#c85f22}
+#vocalPitchPop button.vp-acc.on{background:#2563eb;border-color:#2563eb;color:#fff}
+#vocalPitchPop .vp-title{font-size:12px;font-weight:800;color:#8a4a12;text-align:center}
+#vocalPitchPop .vp-low button{background:#f3f6ff}
+#vocalPitchPop .vp-high button{background:#fff1f1}
+
+/* 20261223h：手機 Vocal 模式一列一小節、目前小節膠囊不蓋格子、隱藏大段說明、工具列對齊 */
+body.voice-mode .voice-hint{display:none!important}
+@media (max-width:768px){
+  body.voice-mode #grid .editor-row{flex-direction:column;align-items:stretch}
+  body.voice-mode #grid .measures{flex-direction:column;flex-wrap:nowrap;gap:12px;width:100%;overflow-x:visible}
+  body.voice-mode #grid .measure{flex:1 1 100%;width:100%;min-width:0;max-width:100%;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"no close" "staff staff";align-items:center;column-gap:8px;padding:8px 10px 10px;border:1.5px solid #ecd9c2;border-radius:14px;background:#fffdf9;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  body.voice-mode #grid .measure .measure-no{position:static;grid-area:no;justify-self:start;display:inline-flex;align-items:center;height:30px;line-height:30px;padding:0 12px;font-size:20px;white-space:nowrap}
+  body.voice-mode #grid .measure .close-measure{position:static;grid-area:close;justify-self:end;width:36px;height:36px;font-size:26px;border-radius:50%;background:#f3ece3;line-height:1}
+  body.voice-mode #grid .measure .staff-row{grid-area:staff;margin-top:6px}
+  body.voice-mode #grid .labels{width:52px}
+  body.voice-mode #grid .lyric-paste-btn{font-size:12px;padding:4px 6px}
+  body.voice-mode #grid .lyric-spacer{font-size:15px}
+  body.voice-mode #grid .group-gap{width:8px;min-width:8px}
+  body.voice-mode #grid .lyric,body.voice-mode #grid .lyric:focus{font-size:17px}
+  body.voice-mode .voice-dot{height:64px}
+  body.voice-mode .voice-spacer{height:64px;font-size:15px;padding-right:6px}
+  body.voice-mode .voice-dot span{width:min(36px,80%);border-width:3px}
+  body.voice-mode #grid .col:has(> .beat-subdiv) .voice-dot span{width:min(42px,86%);border-width:4px}
+  body.voice-mode .voice-pitch{font-size:15px;height:20px;min-width:20px}
+  body.voice-mode #grid .add-measure{position:static;align-self:stretch;width:100%;height:46px;margin:12px 0 0;border:2px dashed #e07a3d;border-radius:12px;background:#fff8ef;font-size:18px;font-weight:800;gap:6px}
+  body.voice-mode #grid .add-measure::after{content:"新增小節";font-size:16px}
+  body.voice-mode .lyric-paste-bar{padding:8px 4px 6px;gap:6px 10px}
+  body.voice-mode .lyric-paste-hint{font-size:13px;line-height:1.4}
+  /* Vocal 工具列：標籤靠左整齊 */
+  body.voice-mode #loopSelBar{justify-content:flex-start;align-items:center;column-gap:8px;row-gap:6px;padding:6px 10px}
+  body.voice-mode #loopSelBar #loopSelText:empty{display:none}
+  body.voice-mode #vocalSoundWrap{display:grid!important;grid-template-columns:4.2em minmax(0,1fr);align-items:center;gap:6px;flex:1 1 100%;margin:0}
+  body.voice-mode #vocalSoundWrap[hidden]{display:none!important}
+  body.voice-mode #vocalSound{width:100%;min-width:0;max-width:220px;justify-self:start;min-height:32px}
+  body.voice-mode #vocalMelodyWrap{display:grid!important;grid-template-columns:4.2em minmax(0,auto) auto;align-items:center;gap:6px;flex:1 1 100%}
+  body.voice-mode .vocal-key-wrap{display:contents}
+  body.voice-mode #vocalKeySel{max-width:190px;min-height:32px;justify-self:start}
+  body.voice-mode #vocalPastePitchBtn{justify-self:start;min-height:32px}
+}
 </style>
 </head>
   <body>
@@ -289,7 +468,10 @@ html.loop-armed body.voice-mode .voice-dot span{width:min(30px,96%)}
           <button type="button" data-metro="16">16分</button>
           <button type="button" id="metroOptions" data-action="metro-options">選項</button>
         </div>
-        <button type="button" id="voiceBtn" data-action="voice-toggle" aria-pressed="false" title="人聲模式：五線譜照常顯示，只隱藏 Hi-hat、小鼓、大鼓三排格子，留一排拍點圓圈加歌詞。點圓圈標記要唱的拍點，五線譜同一拍位同步出現音符、歌詞在音符下方，播放只出拍點聲（人聲數拍／鋼琴／木魚／節拍音可選）、不放鼓">🎤 人聲：關</button>
+        <button type="button" id="voiceBtn" data-action="voice-toggle" aria-pressed="false" title="Vocal 模式：五線譜照常顯示，隱藏鼓組三排格子，留一排拍點圓圈加歌詞。點圓圈標記要唱的拍點，五線譜同步出現音符、播放只出獨立旋律拍點音色與節拍器、不放鼓">🎤 Vocal 模式：關</button>
+        <button type="button" id="gridViewBtn" data-action="grid-view-toggle" aria-pressed="false" title="收起下方圓圈圈格子，只看五線譜">📄 只看樂譜</button>
+        <button type="button" id="topUndoBtn" data-action="undo" disabled title="復原上一步（也可以按 Ctrl+Z／⌘Z）" aria-label="復原">↩ 復原</button>
+        <button type="button" id="singleMeasureBtn" data-action="single-measure-toggle" aria-pressed="false" title="下方圓圈圈只顯示目前這一小節；點五線譜其他小節、方向鍵移動或播放時會自動跟著切換">🎯 目前小節</button>
         <nav class="top-links">
           <button type="button" data-action="permutations">排列練習</button>
           <button type="button" data-action="grooves">節奏庫</button>
@@ -325,21 +507,58 @@ html.loop-armed body.voice-mode .voice-dot span{width:min(30px,96%)}
       <main id="stage">
         <section id="loopSelBar" class="noprint" aria-label="框選循環" hidden>
           <span id="loopSelText" role="status"></span>
-          <span id="voiceSoundBtns" role="group" aria-label="人聲模式拍點音色" hidden>
-            <button type="button" data-action="voice-sound" data-sound="voice" aria-pressed="true">🎤 人聲數拍</button>
-            <button type="button" data-action="voice-sound" data-sound="piano" aria-pressed="false">鋼琴</button>
-            <button type="button" data-action="voice-sound" data-sound="wood" aria-pressed="false">木魚</button>
-            <button type="button" data-action="voice-sound" data-sound="click" aria-pressed="false">節拍音</button>
+          <label id="vocalSoundWrap" class="vocal-sound-wrap" hidden>
+            <span>拍點音色</span>
+            <select id="vocalSound" aria-label="Vocal 模式拍點音色">
+              <option value="piano">鋼琴單音（預設）</option>
+              <option value="ah">合成人聲（啊）</option>
+              <option value="bell">清亮鐘琴</option>
+              <option value="clap">拍手</option>
+              <option value="mute">靜音</option>
+            </select>
+          </label>
+          <!-- 20261223g：Vocal 簡譜旋律（只在 Vocal 模式顯示） -->
+          <span id="vocalMelodyWrap" class="vocal-melody-wrap" hidden>
+            <label class="vocal-key-wrap"><span>調性</span>
+              <select id="vocalKeySel" aria-label="Vocal 簡譜調性">
+            <option value="C">C 大調（A 小調）</option>
+            <option value="G">G 大調（E 小調）</option>
+            <option value="D">D 大調（B 小調）</option>
+            <option value="A">A 大調（F# 小調）</option>
+            <option value="E">E 大調（C# 小調）</option>
+            <option value="B">B 大調（G# 小調）</option>
+            <option value="F#">F# 大調（D# 小調）</option>
+            <option value="F">F 大調（D 小調）</option>
+            <option value="Bb">Bb 大調（G 小調）</option>
+            <option value="Eb">Eb 大調（C 小調）</option>
+            <option value="Ab">Ab 大調（F 小調）</option>
+            <option value="Db">Db 大調（Bb 小調）</option>
+              </select>
+            </label>
+            <button type="button" id="vocalPastePitchBtn" data-action="vocal-paste-pitch" aria-expanded="false">貼簡譜</button>
           </span>
-          <button type="button" id="loopSelClear" data-action="loop-select-clear" hidden>清除框選</button>
+          <button type="button" id="loopEditGridBtn" class="loop-edit-grid" data-action="grid-edit-loop" hidden>編輯格子</button>
+          <button type="button" id="loopSelClear" data-action="loop-select-clear" hidden>清除</button>
           <button type="button" id="loopSelCancel" data-action="loop-select-cancel" hidden>取消</button>
         </section>
-        <section id="noteLenBar" class="noprint" aria-label="音符長度" hidden>
-          <span id="noteLenText" role="status"></span>
-          <button type="button" class="nl-btn" data-action="note-len" data-delta="-1" aria-label="音符縮短一格">－</button>
-          <span id="noteLenVal"><b id="noteLenCells">1 格</b>長度</span>
-          <button type="button" class="nl-btn" data-action="note-len" data-delta="1" aria-label="音符延長一格">＋</button>
-          <button type="button" id="noteLenClose" data-action="note-len-close" aria-label="關閉音符長度列">×</button>
+        <section id="vocalPitchPaste" class="noprint" aria-label="貼簡譜" hidden>
+          <input id="vocalPitchInput" type="text" inputmode="text" autocomplete="off" placeholder="例如 1 2 3 5 6 5 或 6, 7, 1" aria-label="貼上一串簡譜"/>
+          <button type="button" class="primary" data-action="vocal-pitch-apply">套用到拍點</button>
+          <button type="button" data-action="vocal-pitch-clear">清除旋律</button>
+          <button type="button" data-action="vocal-pitch-close" aria-label="收起貼簡譜">收起</button>
+        </section>
+        <section id="noteLenBar" class="noprint" aria-label="GP8 拍位編輯列" hidden>
+          <div class="gp-edit-controls">
+            <button type="button" class="nl-btn" data-action="gp-dur" data-delta="1" title="延長時值（音符變長），只切換基本時值、不含附點（鍵盤 -）" aria-label="延長時值">－</button>
+            <span id="noteLenVal" title="目前時值"><b id="noteLenCells">16分</b></span>
+            <button type="button" class="nl-btn" data-action="gp-dur" data-delta="-1" title="縮短時值（音符變短），只切換基本時值、不含附點（鍵盤 +）" aria-label="縮短時值">＋</button>
+            <button type="button" class="gp-act-btn gp-sym-btn" id="gpDotBtn" data-action="gp-dot" title="切換附點（鍵盤 .）" aria-label="附點">·</button>
+            <button type="button" class="gp-act-btn gp-sym-btn" id="gpTripBtn" data-action="gp-triplet" title="切換三連音" aria-label="三連音">3</button>
+            <button type="button" class="gp-act-btn gp-txt-btn" data-action="gp-rest" title="清空為同長度休止符（鍵盤 R）">休止</button>
+            <button type="button" class="gp-act-btn gp-txt-btn gp-enter-btn" id="gpEnterBtn" data-action="gp-enter" title="在目前游標鼓位輸入或切換音符（鍵盤 Enter）">輸入</button>
+            <button type="button" class="gp-act-btn gp-txt-btn gp-del-btn" data-action="gp-delete" title="第 1 次把此拍位原地改為休止符；選在休止符上再按一次，刪除該休止符、後面拍點往前遞補（鍵盤 Delete / Backspace）">刪</button>
+          </div>
+          <button type="button" id="noteLenClose" data-action="note-len-close" aria-label="關閉編輯列" title="關閉編輯列">×</button>
         </section>
         <section id="permPanel" class="noprint" hidden></section>
         <p id="banner" class="banner noprint" hidden></p>
@@ -470,9 +689,10 @@ html.loop-armed body.voice-mode .voice-dot span{width:min(30px,96%)}
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261223a"></script>
-    <script src="js/audio.js?v=20261223a"></script>
-    <script src="js/import.js?v=20261223a"></script>
-    <script src="js/app.js?v=20261223a"></script>
+    <script src="js/model.js?v=20261224d"></script>
+    <script src="js/audio.js?v=20261224d"></script>
+    <script src="js/import.js?v=20261224d"></script>
+    <script src="js/app.js?v=20261224d"></script>
+      <div id="vocalPitchPop" class="noprint" role="dialog" aria-label="選簡譜音高" hidden></div>
   </body>
 </html>

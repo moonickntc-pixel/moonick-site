@@ -1888,6 +1888,7 @@ function sheetRowInst(step, feetOnly) {
   const g = state.groove;
   if (step <= -1) return "hh-foot";
   if (feetOnly) return "kick";
+  if (step >= 10) return "crash"; // 20261224d：上加一線以上＝Crash
   if (step >= 8) return "hh";
   if (step === 7) return g.showToms >= 1 ? "tom1" : "hh";
   if (step === 6) return g.showToms >= 2 ? "tom2" : "snare";
@@ -2708,7 +2709,8 @@ function gpEditActive() {
 }
 
 function gpDrumLanes(g = state.groove) {
-  const lanes = [{ id: "hh", inst: "hh", label: "Hi-hat", step: 9 }];
+  // 20261224d：最上方加入第六線（上加一線）Crash 強音鈸，上下鍵才能走到 Hi-hat 之上。
+  const lanes = [{ id: "crash", inst: "hh", crash: true, label: "Crash", step: 10 }, { id: "hh", inst: "hh", label: "Hi-hat", step: 9 }];
   if (g.showToms >= 1) lanes.push({ id: "tom1", inst: "tom1", label: "Tom 1", step: 7 });
   if (g.showToms >= 2) lanes.push({ id: "tom2", inst: "tom2", label: "Tom 2", step: 6 });
   lanes.push({ id: "snare", inst: "snare", label: "小鼓", step: 5 });
@@ -2751,7 +2753,9 @@ function gpMoveDrum(delta) {
 function gpBeatHasLane(beat, lane) {
   if (!beat || !beat.notes) return false;
   if (lane.footOnly) return beat.notes.hh === "foot_only";
-  if (lane.inst === "hh") return Boolean(beat.notes.hh && beat.notes.hh !== "foot_only");
+  // 20261224d：Crash 與 Hi-hat 共用 hh 欄位，Crash 類（crash／crash_tie／crash_roll…）算 Crash 鼓位。
+  if (lane.crash) return typeof beat.notes.hh === "string" && beat.notes.hh.startsWith("crash");
+  if (lane.inst === "hh") return Boolean(beat.notes.hh && beat.notes.hh !== "foot_only" && !String(beat.notes.hh).startsWith("crash"));
   return Boolean(beat.notes[lane.inst]);
 }
 
@@ -2764,7 +2768,7 @@ function gpToggleCursorDrum() {
   const next = M.ensureGpMeasures(g);
   const allHave = range.items.every((it) => gpBeatHasLane(next.gpMeasures[it.m] && next.gpMeasures[it.m][it.b], lane));
   const touched = new Set();
-  const val = lane.footOnly ? "foot_only" : defaultOn(lane.inst);
+  const val = lane.footOnly ? "foot_only" : lane.crash ? "crash" : defaultOn(lane.inst);
   for (const it of range.items) {
     const beat = next.gpMeasures[it.m] && next.gpMeasures[it.m][it.b];
     if (!beat) continue;
@@ -2940,7 +2944,8 @@ function paintGpOverlays() {
       const lane = gpCurrentLane(g);
       const stepPx = Math.max(1, (db.staffBottom - db.staffTop) / 8);
       const laneY = db.staffBottom - lane.step * stepPx;
-      const relY = Math.max(4, Math.min(Math.max(20, db.bottom - db.top - 4), laneY - db.top));
+      // 20261224d：不再把紅框夾在選取框內（原本上緣夾在 4px，Hi-hat／Crash 會被壓回第 5 線附近），照鼓位真實高度畫。
+      const relY = laneY - db.top;
       const marker = document.createElement("div");
       marker.className = "gp-drum-cursor";
       marker.dataset.drum = lane.id;
@@ -5814,19 +5819,13 @@ function boot() {
       touchCellPress = false;
       const inst = cell.dataset.inst;
       const index = Number(cell.dataset.i);
-      // 編輯格子模式：點已有音符先選取它、底部出現 ＋／－ 調長度，不直接刪除；
-      // 再點同一格才刪除。點空格照舊寫上音，並選取它方便馬上調長度。
+      // 20261224d：老師要求圓圈點一下就輸入／刪除。點空格＝寫上音並選取它（方便底部 ＋／－ 調長度）；
+      // 點已有音符＝第一下就直接刪除（不再先選取、再點第二下才刪）。
       // 手法（sticking）維持原本點選循環，不進長度列。
       if (inst !== "sticking") {
         const isOn = !!state.groove[inst][index];
-        const isSel = state.noteSel && state.noteSel.inst === inst && state.noteSel.index === index;
-        if (isOn && !isSel) {
-          selectNote(inst, index);
-          preview(inst, state.groove[inst][index]);
-          return;
-        }
-        if (isOn && isSel) {
-          state.noteSel = null;
+        if (isOn) {
+          if (state.noteSel && state.noteSel.inst === inst && state.noteSel.index === index) state.noteSel = null;
           setCell(inst, index, "toggle");
           return;
         }

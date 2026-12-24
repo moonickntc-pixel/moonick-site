@@ -3087,7 +3087,10 @@ function abcToken(g, idx, voice = "all", ctx = null) {
   // 同時有手和腳兩個聲部時，腳的聲部一律不畫休止符（避免上下各畫一個）。
   const otherVoiceName = voice === "hands" ? "feet" : voice === "feet" ? "hands" : null;
   const otherSounding = otherVoiceName ? abcVoiceParts(g, idx, otherVoiceName).length > 0 : false;
-  const restGlyph = isVoice ? "z" : otherSounding || (voice === "feet" && ctx && ctx.hasHands && ctx.hasFeet) ? "x" : "z";
+  // 20261224d：上下分行是上下兩個譜表，手部沒音的格子一律畫休止符（不再因腳部同格有音改成隱形 x，
+  // 否則手部整拍空白會被拆成「隱形 16 分＋附點八分休止符」）。
+  const splitHands = !!(ctx && ctx.split && voice === "hands");
+  const restGlyph = isVoice || splitHands ? "z" : otherSounding || (voice === "feet" && ctx && ctx.hasHands && ctx.hasFeet) ? "x" : "z";
   let token = parts.length === 0 ? restGlyph : parts.length === 1 ? parts[0] : `[${parts.join("")}]`;
   if (voice !== "feet" && !isVoice) {
     const decos = [];

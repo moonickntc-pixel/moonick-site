@@ -6009,10 +6009,11 @@ function boot() {
       if (voiceLastIndex != null) { event.preventDefault(); voiceDeleteAtCursor(); }
     } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "r") {
       if (state.gpSel) { event.preventDefault(); gpMakeRestSelected(); }
-    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && (event.key === "+" || event.key === "=" || event.key === "]")) {
-      if (state.gpSel) { event.preventDefault(); gpAdjustDurSelected(1); }
-    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && (event.key === "-" || event.key === "_")) {
+    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && (event.key === "+" || event.key === "=" || event.key === "]" || event.code === "NumpadAdd")) {
+      // 20261224c：對齊 GP8，＋ 縮短時值（8分 → 16分），－ 延長時值（16分 → 8分）
       if (state.gpSel) { event.preventDefault(); gpAdjustDurSelected(-1); }
+    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract")) {
+      if (state.gpSel) { event.preventDefault(); gpAdjustDurSelected(1); }
     } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && event.key === ".") {
       if (state.gpSel) { event.preventDefault(); gpToggleDotSelected(); }
     } else if (!typing && gpEditActive() && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {

@@ -1291,4 +1291,19 @@ html[data-school] .menu .chip-row button.on {
   .measure .measure-no { left: 0; top: 2px; right: auto; font-size: 20px; line-height: 28px; height: 28px; }
   .measure { padding-top: 34px; }
 }
-@media print { #barNowWrap { display: none !important; } }
+@media print { #barNowWrap, .insert-before, .insert-before-now { display: none !important; } }
+
+/* 20261223：每一小節標題列的「＋前插小節」，放在「第 N 小節」標籤右邊，不碰到換行鈕和 ×。 */
+.insert-before {
+  position: absolute; top: 2px; left: 104px; height: 30px; padding: 0 10px;
+  border: 1.5px solid var(--blue, #2484c0); border-radius: 15px; background: #fff;
+  color: var(--blue, #2484c0); font-size: 14px; font-weight: 800; line-height: 1;
+  z-index: 5; touch-action: manipulation; white-space: nowrap; cursor: pointer;
+}
+.insert-before .ib-short { display: none; }
+html[data-school] .insert-before { border-color: var(--accent-press); color: var(--accent-press); background: var(--paper, #fff); }
+@media (max-width: 520px) {
+  .insert-before { left: 96px; top: 3px; height: 26px; padding: 0 8px; font-size: 13px; }
+  .insert-before .ib-long { display: none; }
+  .insert-before .ib-short { display: inline; }
+}

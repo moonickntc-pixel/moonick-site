@@ -3038,34 +3038,45 @@ function gpDragSelectRange(startPt, curPt) {
 }
 
 function gpDeleteSelected() {
+  // 20261224a：照 Guitar Pro 8，Delete／Backspace 只把選取的拍點原地清成休止符（保留位置與時值），
+  // 不再 splice 掉整個拍點，後面的音符與游標都不會往前移動。
   if (!gpEditActive()) return false;
   const g = gpEnsureCurrentGroove();
   const range = gpSelRange(g);
   if (!range) return false;
   const next = M.ensureGpMeasures(g);
   const touched = new Set();
-  // Delete from end to start so indices remain valid
-  for (let i = range.items.length - 1; i >= 0; i--) {
-    const { m, b } = range.items[i];
-    if (next.gpMeasures[m] && next.gpMeasures[m][b]) {
-      next.gpMeasures[m].splice(b, 1);
-      touched.add(m);
+  // 上下分行時，游標停在腳部鼓位（大鼓／踩鈸）就只清腳部，停在手部鼓位就只清手部；一般模式整拍清空。
+  const lane = gpCurrentLane(g);
+  const laneFeet = !!(lane && (lane.footOnly || lane.inst === 'kick'));
+  const voice = g.split ? (laneFeet ? 'feet' : 'hands') : 'all';
+  let changed = false;
+  for (const { m, b } of range.items) {
+    const beat = next.gpMeasures[m] && next.gpMeasures[m][b];
+    if (!beat) continue;
+    const n = beat.notes || {};
+    if (voice === 'all') {
+      if (Object.keys(n).length) { beat.notes = {}; changed = true; }
+    } else if (voice === 'feet') {
+      if (n.kick) { delete n.kick; changed = true; }
+      if (n.hh === 'foot_only') { delete n.hh; changed = true; }
+      beat.notes = n;
+    } else {
+      for (const k of ['snare', 'tom1', 'tom2', 'tom3']) {
+        if (n[k]) { delete n[k]; changed = true; }
+      }
+      if (n.hh && n.hh !== 'foot_only') { delete n.hh; changed = true; }
+      beat.notes = n;
     }
+    touched.add(m);
   }
-  for (const m of touched) M.syncGpMeasureToGrid(next, m);
-  // Keep cursor at the position where deletion started (GP8 feel)
-  const sm = range.start.m;
-  const rem = next.gpMeasures[sm] || [];
-  if (rem.length) {
-    const nb = Math.min(range.start.b, rem.length - 1);
-    state.gpSel = { anchor: { m: sm, b: nb }, focus: { m: sm, b: nb } };
-  } else {
-    state.gpSel = null;
+  // 游標留在原拍，不動 state.gpSel
+  if (changed) {
+    for (const m of touched) M.syncGpMeasureToGrid(next, m);
+    commit(next);
   }
-  commit(next);
-  const st = M.gpMeasureStatus(next, sm);
-  const statusNote = st.label ? `（第 ${sm + 1} 小節 ${st.label}）` : `（第 ${sm + 1} 小節已滿拍）`;
-  toast(`已刪除 ${range.items.length} 拍${statusNote}`, 2600);
+  const what = voice === 'feet' ? '腳部' : voice === 'hands' ? '手部' : '';
+  toast(`已將 ${range.items.length} 拍${what}原地改為休止符（保留位置與時值，後面音符不移動）`, 2400);
   return true;
 }
 
@@ -4726,6 +4737,7 @@ function metroTimbre() {
 
 // ---- Vocal 模式：上方「🎤 Vocal 模式」鍵，開啟後格子只剩一行拍點圓圈＋獨立旋律拍點音色 ----
 let voiceMode = false;
+let voiceLastIndex = null; // 20261224a：Vocal 模式最近點到的拍點
 let voicePrev = null;
 function paintVoiceBtn() {
   const btn = $("voiceBtn");
@@ -4780,6 +4792,20 @@ function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
   retimeSoon();
 }
 
+function voiceDeleteAtCursor() {
+  if (!voiceMode || voiceLastIndex == null) return false;
+  const index = voiceLastIndex;
+  const g = state.groove;
+  if (!g.voiceMarks || !g.voiceMarks[index]) { toast("這個拍點已經是休止", 1600); return false; }
+  const next = M.cloneGroove(g);
+  next.voiceMarks[index] = null;
+  if (Array.isArray(next.pitches) && index < next.pitches.length) next.pitches[index] = "";
+  commit(next);
+  retimeSoon();
+  toast("已取消拍點（原地變休止，其他拍點不移動）", 2000);
+  return true;
+}
+
 function toggleVoiceMark(index) {
   if (!voiceMode || !Number.isInteger(index)) return;
   if (state.loopSelecting || loopPending) {
@@ -4791,6 +4817,7 @@ function toggleVoiceMark(index) {
     const old = Array.isArray(next.voiceMarks) ? next.voiceMarks : [];
     next.voiceMarks = Array.from({ length: next.hh.length }, (_, i) => old[i] || null);
   }
+  voiceLastIndex = index;
   const on = !next.voiceMarks[index];
   next.voiceMarks[index] = on ? "on" : null;
   if (state.perm.kind !== "none") state.perm.kind = "none";
@@ -5923,6 +5950,9 @@ function boot() {
       gpMoveDrum(1);
     } else if (!typing && gpEditActive() && (event.key === "Delete" || event.key === "Backspace")) {
       if (state.gpSel) { event.preventDefault(); gpDeleteSelected(); }
+    } else if (!typing && voiceMode && !state.loopSelecting && (event.key === "Delete" || event.key === "Backspace")) {
+      // 20261224a：Vocal 標記拍點模式，Delete／Backspace 取消最近點到的拍點（原地變休止，不移動）
+      if (voiceLastIndex != null) { event.preventDefault(); voiceDeleteAtCursor(); }
     } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "r") {
       if (state.gpSel) { event.preventDefault(); gpMakeRestSelected(); }
     } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && (event.key === "+" || event.key === "=" || event.key === "]")) {

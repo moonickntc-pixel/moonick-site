@@ -22,7 +22,7 @@ function loadInitialGroove() {
   const search = location.search || "";
   const voiceOf = (text) => /(?:^|[?&])Voice=1(?:&|$)/.test(text || "");
   const soundOf = (text) => {
-    const m = /(?:^|[?&])VoiceSound=(voice|piano|wood|click)(?:&|$)/.exec(text || "");
+    const m = /(?:^|[?&])(?:VocalSound|VoiceSound)=(piano|ah|bell|clap|mute)(?:&|$)/.exec(text || "");
     return m ? m[1] : "";
   };
   if (M.queryHasGroove(search)) {
@@ -77,10 +77,13 @@ const state = {
   // 框選循環：{ startQ, endQ } 四分音符為單位、endQ 不含；null＝未框選整段循環。
   loopSel: null,
   // 照線上版：預設直接點音符／格子就框選（點起點→點終點，不用先按按鈕）；
-  // 播放列按鈕切到「✏️ 編輯格子」（人聲模式「✏️ 標記拍點」）才點格子寫音符／標記拍點。
+  // 播放列按鈕切到「✏️ 編輯格子」（Vocal 模式「✏️ 標記拍點」）才點格子寫音符／標記拍點。
   loopSelecting: true,
-  // 點選的音符 { inst, index }：底部 ＋／－ 列調寫出長度。null＝沒選。
+  // 點選的音符 { inst, index }（相容舊格子點選）與 GP8 五線譜拍位選取
   noteSel: null,
+  gpSel: null,
+  gpDrum: "snare",
+  gpClip: null,
   speed: { on: false, bpm: 5, minutes: 2, keep: true, base: null, anchor: 0, applied: null },
   rotate: "1",
   mixedWarned: {},
@@ -179,7 +182,359 @@ function clearSplitStyles() {
   sheet.style.maxHeight = "";
 }
 
+
+// ---- 20261223e：只看樂譜／顯示格子切換＋手機／平板按需展開小節格子 ----
+// gridFold：null＝全部顯示；"none"＝全部收起；陣列＝只顯示這些小節（0 起算）。
+let gridFold = null;
+let gridFoldTouched = false;
+function isTouchCompact() {
+  try {
+    return window.innerWidth <= 1024 || window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return window.innerWidth <= 1024;
+  }
+}
+function gridFolded() {
+  return !voiceMode && (gridFold === "none" || state.groove.viewMode);
+}
+function gridMeasuresOfLoop(sel) {
+  const g = state.groove;
+  if (!sel) return [];
+  const barQ = g.top * (4 / g.bottom);
+  const a = Math.max(0, Math.floor((sel.startQ + 1e-6) / barQ));
+  const b = Math.min(g.measures - 1, Math.floor((sel.endQ - 1e-6) / barQ));
+  const out = [];
+  for (let m = a; m <= b; m++) out.push(m);
+  return out;
+}
+function sheetMeasureAtPoint(point) {
+  const sheet = $("sheet");
+  if (!sheet) return null;
+  const boxes = new Map();
+  sheet.querySelectorAll('g.abcjs-note[class*="abcjs-mm"], g.abcjs-rest[class*="abcjs-mm"]').forEach((el) => {
+    const mm = /abcjs-mm(\d+)/.exec(el.getAttribute("class") || "");
+    if (!mm) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const m = Number(mm[1]);
+    const bx = boxes.get(m) || { m, left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+    bx.left = Math.min(bx.left, r.left); bx.right = Math.max(bx.right, r.right);
+    bx.top = Math.min(bx.top, r.top); bx.bottom = Math.max(bx.bottom, r.bottom);
+    boxes.set(m, bx);
+  });
+  // 以「點擊位置離哪一行五線最近」為主、左右距離為輔，避免手機每行一小節時上下行的範圍互相重疊而誤判成上一小節
+  const staffs = [...sheet.querySelectorAll(".abcjs-staff")].map((s) => s.getBoundingClientRect()).filter((r) => r.width > 0);
+  let best = null, bestScore = Infinity;
+  for (const bx of boxes.values()) {
+    const cy = (bx.top + bx.bottom) / 2;
+    let top = bx.top - 20, bottom = bx.bottom + 20, mid = cy;
+    let bestStaff = null, bestStaffD = Infinity;
+    for (const sr of staffs) {
+      const d = Math.abs(cy - (sr.top + sr.bottom) / 2);
+      if (d < bestStaffD) { bestStaffD = d; bestStaff = sr; }
+    }
+    if (bestStaff) { top = Math.min(top, bestStaff.top - 26); bottom = Math.max(bottom, bestStaff.bottom + 26); mid = (bestStaff.top + bestStaff.bottom) / 2; }
+    if (point.y < top || point.y > bottom) continue;
+    const dx = point.x >= bx.left - 10 && point.x <= bx.right + 10 ? 0 : Math.min(Math.abs(point.x - bx.left), Math.abs(point.x - bx.right));
+    const score = dx + Math.abs(point.y - mid) * 3;
+    if (score < bestScore) { bestScore = score; best = bx.m; }
+  }
+  if (best == null) return null;
+  return Math.min(best, state.groove.measures - 1);
+}
+function foldLabel(list) {
+  if (list.length === 1) return `編輯第 ${list[0] + 1} 小節`;
+  const contig = list.every((m, i) => i === 0 || m === list[i - 1] + 1);
+  return contig ? `編輯第 ${list[0] + 1}～${list[list.length - 1] + 1} 小節` : `編輯第 ${list.map((m) => m + 1).join("、")} 小節`;
+}
+
+// ---- 20261223f：上方「↩ 復原」鈕＋「🎯 目前小節」開關（手機／平板／桌機通用） ----
+// singleOn：開啟時下方圓圈圈只顯示 singleM 這一小節，並跟著游標／點擊／播放切換。
+let singleOn = false;
+let singleM = 0;
+let lastSheetTapM = null;
+let lastPlayM = null;
+let playFollowAt = 0;
+function clampMeasure(m) {
+  const n = state.groove.measures || 1;
+  m = Number(m);
+  if (!Number.isFinite(m)) return 0;
+  return Math.max(0, Math.min(n - 1, Math.floor(m)));
+}
+function syncTopUndo() {
+  const b = $("topUndoBtn");
+  if (b) b.disabled = state.past.length === 0;
+}
+// 開啟當下的「目前小節」：GP8 游標 → 已展開／選取的小節 → 最近點的小節 → 播放游標 → 第 1 小節
+function pickCurrentMeasure() {
+  if (state.gpSel && state.gpSel.focus && state.gpSel.focus.m != null && !voiceMode) return clampMeasure(state.gpSel.focus.m);
+  if (Array.isArray(gridFold) && gridFold.length) return clampMeasure(gridFold[0]);
+  if (state.noteSel && state.noteSel.index != null) {
+    const g = state.groove;
+    return clampMeasure(Math.floor(state.noteSel.index / (24 * g.top)));
+  }
+  if (lastSheetTapM != null) return clampMeasure(lastSheetTapM);
+  if (lastPlayM != null) return clampMeasure(lastPlayM);
+  return 0;
+}
+function paintSingleBtn() {
+  const b = $("singleMeasureBtn");
+  if (!b) return;
+  b.classList.toggle("on", singleOn);
+  b.setAttribute("aria-pressed", singleOn ? "true" : "false");
+  b.textContent = singleOn ? "🎯 目前小節：開" : "🎯 目前小節";
+  b.title = singleOn
+    ? "目前只顯示一小節的圓圈圈；再按一次展開全部小節"
+    : "下方圓圈圈只顯示目前這一小節；點五線譜其他小節、方向鍵移動或播放時會自動跟著切換";
+}
+function toggleSingleMeasure() {
+  if (voiceMode) return;
+  if (singleOn) {
+    singleOn = false;
+    setGridFold(null);
+    return;
+  }
+  singleM = pickCurrentMeasure();
+  singleOn = true;
+  setGridFold([singleM], { scroll: true });
+}
+// 輕量切換：只改 .gf-hidden 與標題文字，不重畫整個格子（播放時不卡頓）
+function singleFollow(m, { throttle = false } = {}) {
+  if (!singleOn || voiceMode) return;
+  if (!Array.isArray(gridFold)) return; // 使用者按了「只看樂譜」收起時不自動展開
+  m = clampMeasure(m);
+  if (m === singleM && gridFold.length === 1 && gridFold[0] === m) return;
+  if (throttle) {
+    const now = Date.now();
+    if (now - playFollowAt < 120) return;
+    playFollowAt = now;
+  }
+  singleM = m;
+  gridFold = [m];
+  const grid = $("grid");
+  if (!grid) return;
+  grid.classList.add("gf-partial");
+  [...grid.querySelectorAll(".measure")].forEach((sec, i) => sec.classList.toggle("gf-hidden", i !== m));
+  const t = grid.querySelector("#gridFocusBar .gf-title");
+  if (t) t.textContent = foldLabel([m]);
+}
+function singleFollowGpCursor() {
+  if (!singleOn) return;
+  if (state.gpSel && state.gpSel.focus && state.gpSel.focus.m != null) singleFollow(state.gpSel.focus.m);
+}
+function singleFollowPlaySlot(slot) {
+  if (!singleOn || slot == null || slot < 0) return;
+  // slot 是播放格序號，直接找格子所屬小節最準（不受細分／連音影響）
+  const di = M.displayIndex(state.groove, slot);
+  const col = document.querySelector('#grid .col[data-col="' + di + '"]') || document.querySelector('#grid .col[data-col="' + slot + '"]');
+  const sec = col && col.closest('.measure');
+  const m = sec ? clampMeasure([...document.querySelectorAll('#grid .measure')].indexOf(sec)) : clampMeasure(Math.floor(slot / (state.groove.top * state.groove.division / state.groove.bottom)));
+  lastPlayM = m;
+  singleFollow(m, { throttle: true });
+}
+function installSingleMeasureTap() {
+  const wrap = $("sheetWrap") || $("sheet");
+  if (!wrap) return;
+  const onTap = (e) => {
+    if (e.target && e.target.closest && e.target.closest("button, a, input, select")) return;
+    const x = e.clientX, y = e.clientY;
+    if (x == null) return;
+    setTimeout(() => {
+      try {
+        const m = sheetMeasureAtPoint({ x, y });
+        if (m == null) return;
+        lastSheetTapM = m;
+        if (singleOn) singleFollow(m);
+      } catch { /* 譜面還沒畫好 */ }
+    }, 0);
+  };
+  wrap.addEventListener("pointerup", onTap, true);
+  wrap.addEventListener("touchend", (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t) onTap({ target: e.target, clientX: t.clientX, clientY: t.clientY });
+  }, true);
+}
+
+function paintGridFold() {
+  const compact = isTouchCompact();
+  document.body.classList.toggle("touch-compact", compact);
+  const collapsed = gridFolded();
+  document.body.classList.toggle("grid-collapsed", collapsed && !state.groove.viewMode);
+  const partial = !voiceMode && !collapsed && Array.isArray(gridFold);
+  const list = partial ? gridFold.filter((m) => m < state.groove.measures) : [];
+  const grid = $("grid");
+  if (grid) {
+    grid.classList.toggle("gf-partial", partial && list.length > 0);
+    const measures = [...grid.querySelectorAll(".measure")];
+    measures.forEach((sec, i) => sec.classList.toggle("gf-hidden", partial && list.length > 0 && !list.includes(i)));
+    let bar = $("gridFocusBar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "gridFocusBar";
+      bar.className = "noprint";
+      grid.insertBefore(bar, grid.firstChild);
+    }
+    const show = partial && list.length > 0; // 20261223f：桌機也顯示「編輯第 N 小節｜展開全部｜收起」
+    bar.hidden = !show;
+    if (show) {
+      bar.innerHTML = `<span class="gf-title">${foldLabel(list)}</span>`
+        + `<button type="button" data-action="grid-show-all">展開全部</button>`
+        + `<button type="button" class="gf-collapse" data-action="grid-collapse">收起</button>`;
+    }
+  }
+  const vb = $("gridViewBtn");
+  if (vb) {
+    const off = collapsed;
+    vb.textContent = off ? "🎛 顯示格子" : "📄 只看樂譜";
+    vb.classList.toggle("collapsed", off);
+    vb.setAttribute("aria-pressed", off ? "true" : "false");
+    vb.title = off ? "展開下方格子" : "收起下方圓圈圈格子，只看五線譜";
+  }
+  try { paintSingleBtn(); syncTopUndo(); } catch { /* ignore */ }
+  const rail = $("viewBtn");
+  if (rail && !state.groove.viewMode) rail.innerHTML = collapsed ? "回到<br>編輯" : "只看<br>樂譜";
+  const lb = $("loopEditGridBtn");
+  if (lb) {
+    const sel = normalizedLoopSel(state.groove);
+    lb.hidden = !(!voiceMode && sel && !loopPending); // 20261223f：框選列精簡成「已框 X 拍＋編輯格子＋清除」，桌機也顯示
+  }
+  if (compact) {
+    const nlb = $("noteLenBar");
+    if (nlb && !nlb.hidden) nlb.hidden = true;
+    document.body.classList.remove("note-len-open");
+  }
+}
+function setGridFold(next, { scroll = false } = {}) {
+  gridFoldTouched = true;
+  if (next === null || next === "none") singleOn = false;
+  else if (singleOn && Array.isArray(next) && next.length) singleM = next[0];
+  gridFold = next;
+  if (state.groove.viewMode) {
+    state.groove = M.cloneGroove(state.groove);
+    state.groove.viewMode = false;
+  }
+  paint();
+  writeUrl();
+  if (scroll && Array.isArray(next)) {
+    requestAnimationFrame(() => { const bar = $("gridFocusBar"); if (bar && !bar.hidden) bar.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+  }
+}
+function toggleGridFold() {
+  if (voiceMode) return;
+  if (gridFolded()) setGridFold(null);
+  else setGridFold("none");
+}
+function touchFocusMeasure(point) {
+  if (!isTouchCompact() || voiceMode || state.groove.split || state.perm.kind !== "none") return;
+  if (state.loopSelecting || loopPending) return;
+  const m = sheetMeasureAtPoint(point);
+  if (m == null) return;
+  if (gridFold === null && !state.groove.viewMode) return; // 已展開全部時維持全部
+  setGridFold([m], { scroll: true });
+}
+function touchFocusLoop() {
+  if (!isTouchCompact() || voiceMode) return;
+  const sel = normalizedLoopSel(state.groove);
+  if (!sel) return;
+  const list = gridMeasuresOfLoop(sel);
+  if (!list.length) return;
+  if (gridFold === null && !state.groove.viewMode) return;
+  setGridFold(list);
+}
+function initGridFold() {
+  if (isTouchCompact() && !voiceMode && !state.groove.viewMode && !gridFoldTouched) {
+    gridFold = "none";
+  }
+  let wasCompact = isTouchCompact();
+  window.addEventListener("resize", () => {
+    const now = isTouchCompact();
+    if (now !== wasCompact) {
+      wasCompact = now;
+      if (!now && gridFold !== null && !singleOn) { gridFold = null; }
+      else if (now && !gridFoldTouched && gridFold === null) { gridFold = "none"; }
+      paint();
+    } else {
+      paintGridFold();
+    }
+  });
+}
+
+// 20261223j：點下方格子後會重畫格子與五線譜；五線譜重畫瞬間 #sheet 會先被清空、高度塌成 0，
+// 頁面在最底端（或 Safari 這類不做捲動錨定的瀏覽器）就會把捲動位置往上夾，畫面往上跑。
+// 框選列出現／消失也會讓整頁高度加減 44px。
+// 做法：重畫前記下捲動位置與參考點，重畫期間把 #sheet、#grid 的最小高度鎖住，
+// 等五線譜與 fitWritingArea 都畫完，再把參考點放回原本在視窗上的位置。
+let pageScrollHold = null;
+let pageScrollHoldSeq = 0;
+function pageScrollTopNow() {
+  return Math.max(document.body.scrollTop || 0, document.documentElement.scrollTop || 0, window.scrollY || 0);
+}
+function setPageScrollTop(y) {
+  y = Math.max(0, y);
+  if (document.body.scrollTop !== y) document.body.scrollTop = y;
+  if (document.documentElement.scrollTop !== y) document.documentElement.scrollTop = y;
+}
+function scrollAnchorRef() {
+  // 以格子區裡目前看得到的第一個小節當參考點；看不到格子就用格子區本身。
+  const grid = $("grid");
+  if (grid) {
+    const list = grid.querySelectorAll(".measure");
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i].getBoundingClientRect();
+      if (r.height > 0 && r.bottom > 0 && r.top < window.innerHeight) return { kind: "measure", index: i, top: r.top };
+    }
+    const gr = grid.getBoundingClientRect();
+    if (gr.height > 0) return { kind: "grid", top: gr.top };
+  }
+  return null;
+}
+function holdPageScroll() {
+  if (typeof printing !== "undefined" && printing) return;
+  if (!pageScrollHold) {
+    const ref = scrollAnchorRef();
+    pageScrollHold = {
+      body: document.body.scrollTop || 0,
+      doc: document.documentElement.scrollTop || 0,
+      ref,
+      locked: [],
+    };
+  }
+  for (const id of ["sheet", "grid"]) {
+    const el = $(id);
+    if (!el || pageScrollHold.locked.includes(el)) continue;
+    const h = el.offsetHeight;
+    if (h > 0) {
+      el.style.minHeight = `${h}px`;
+      pageScrollHold.locked.push(el);
+    }
+  }
+  const seq = ++pageScrollHoldSeq;
+  // 五線譜是延遲 30ms 才重畫，畫完還會在下一個影格跑 fitWritingArea，所以等兩個影格再放回。
+  setTimeout(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (seq === pageScrollHoldSeq) releasePageScroll();
+    }));
+  }, 80);
+}
+function releasePageScroll() {
+  const hold = pageScrollHold;
+  if (!hold) return;
+  pageScrollHold = null;
+  for (const el of hold.locked) el.style.minHeight = "";
+  const refEl = !hold.ref ? null : hold.ref.kind === "measure"
+    ? document.querySelectorAll("#grid .measure")[hold.ref.index]
+    : $("grid");
+  if (refEl && refEl.isConnected && refEl.getBoundingClientRect().height > 0) {
+    const now = refEl.getBoundingClientRect().top;
+    const delta = now - hold.ref.top;
+    if (Math.abs(delta) > 0.5) setPageScrollTop(pageScrollTopNow() + delta);
+  } else {
+    setPageScrollTop(hold.body || hold.doc);
+  }
+}
+
 function paint() {
+  holdPageScroll(); // 20261223j：重畫期間鎖住捲動位置，點格子畫面不再往上跑
   document.body.classList.toggle("viewing", state.groove.viewMode);
   // 只看樂譜：拿掉編輯時固定的譜面高度，整頁滿版往下排，不會出現譜面旁的捲軸。
   if (state.groove.viewMode) clearSplitStyles();
@@ -188,6 +543,7 @@ function paint() {
   paintNoteLenBar();
   paintBanner();
   scheduleNotation();
+  try { paintGridFold(); } catch (e) { console.warn(e); }
 }
 
 function paintChrome() {
@@ -201,6 +557,7 @@ function paintChrome() {
   });
   $("viewBtn").innerHTML = g.viewMode ? "回到<br>編輯" : "只看<br>樂譜";
   $("undoBtn").disabled = state.past.length === 0;
+  syncTopUndo();
   $("redoBtn").disabled = state.future.length === 0;
   if (document.activeElement !== $("tempo") && document.activeElement !== $("tempoNum")) {
     $("tempo").value = g.tempo;
@@ -228,6 +585,23 @@ function paintChrome() {
     btn.classList.toggle("on", M.hasEighths(g, btn.dataset.eighths));
   });
   paintVoiceBtn();
+  paintSpeedBadge();
+}
+
+// 20261223：Auto speed up 開啟後在速度列旁一直顯示提示，不然最短要等 1 分鐘才看得到加速，容易以為沒反應。
+function paintSpeedBadge() {
+  const row = document.querySelector(".slider.tempo-row");
+  if (!row) return;
+  let badge = document.getElementById("speedBadge");
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.id = "speedBadge";
+    badge.style.cssText = "display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:#ffe08a;color:#1b3a2c;font-size:12px;font-weight:800;white-space:nowrap;";
+    row.appendChild(badge);
+  }
+  const sp = state.speed;
+  badge.hidden = !sp.on;
+  badge.textContent = sp.on ? `自動加速：每 ${sp.minutes} 分鐘 +${sp.bpm}` : "";
 }
 
 // Only swap the play/stop icon when it really changes. Rewriting it on every
@@ -313,7 +687,7 @@ function paintGrid() {
   html += `<div class="lyric-paste-bar">
       <button type="button" class="lyric-paste-main" data-action="paste-lyrics" aria-label="貼整句歌詞，自動對到拍點">貼整句歌詞</button>
       <span class="lyric-paste-hint">${voiceMode
-        ? "先點圓圈標記要唱的拍點，再貼整句歌詞，會自動對到標記的拍點。一個中文字對一下，空格和標點會略過。"
+        ? "先標記拍點再貼歌詞，會自動對到標記的拍點（一字一拍）。"
         : "貼上整句或整段，自動對到大鼓拍點。一個中文字對一下，空格和標點會略過；也可改對小鼓或每個格子。"}</span>
     </div>`;
   html += '<div class="editor-row"><div class="measures">';
@@ -347,7 +721,7 @@ function paintGrid() {
           cells += `<div class="beat-no"></div>`;
         }
         const marked = !!(g.voiceMarks && g.voiceMarks[i]);
-        cells += `<button type="button" class="voice-dot${marked ? " on" : ""}" data-action="voice-mark" data-i="${i}" aria-pressed="${marked ? "true" : "false"}" aria-label="第 ${m + 1} 小節第 ${b + 1} 拍${c ? `第 ${c + 1} 格` : ""}拍點${marked ? "，已標記，再點一次取消" : "，點一下標記"}"><span aria-hidden="true"></span></button>`;
+        cells += `<button type="button" class="voice-dot${marked ? " on" : ""}" data-action="voice-mark" data-i="${i}" aria-pressed="${marked ? "true" : "false"}" aria-label="第 ${m + 1} 小節第 ${b + 1} 拍${c ? `第 ${c + 1} 格` : ""}拍點${marked ? "，已標記，再點一次取消" : "，點一下標記"}">${voiceMode && marked ? (() => { const vp = M.normalizePitch(g.pitches && g.pitches[i]); return `<i class="voice-pitch${vp ? "" : " empty"}" aria-hidden="true" title="點這裡選簡譜音高">${vp || "♪"}</i>` })() : ""}<span aria-hidden="true"></span></button>`;
         if (showStick) cells += cellHtml("sticking", i, g.sticking[i], true);
         for (const [inst, , shown] of rows) {
           cells += cellHtml(inst, i, g[inst][i], shown);
@@ -365,6 +739,7 @@ function paintGrid() {
       .join("");
     html += `<section class="measure">
       <span class="measure-no">${m + 1}</span>
+      ${g.measures < M.MAX_MEASURES ? `<button type="button" class="insert-before" data-action="insert-measure-before" data-m="${m}" title="在第 ${m + 1} 小節前面插入一個空白小節" aria-label="在第 ${m + 1} 小節前插入一小節"><span aria-hidden="true">＋</span><span class="ib-long">前插小節</span><span class="ib-short">前插</span></button>` : ""}
       ${g.measures > 1 ? `<button type="button" class="close-measure" data-action="close-measure" data-m="${m}" aria-label="Remove measure ${m + 1}">×</button>` : ""}
       ${m < g.measures - 1 ? `<button type="button" class="break-measure${M.hasBreakAfter(g, m) ? " on" : ""}" data-action="toggle-break" data-m="${m}" aria-pressed="${M.hasBreakAfter(g, m) ? "true" : "false"}" title="在第 ${m + 1} 小節後面換行（上方的五線譜從下一小節換到新的一行）" aria-label="在第 ${m + 1} 小節後換行"><span class="br-icon" aria-hidden="true">↵</span><span class="br-long">在這小節後換行</span><span class="br-short">換行</span></button>` : ""}
       <div class="staff-row">
@@ -473,6 +848,7 @@ function loopSelLabel(sel) {
 }
 
 function paintLoopSel(previewSel) {
+  holdPageScroll(); // 20261223j：框選列出現／消失時不讓下方格子上下跳
   const g = state.groove;
   // 已點起點、還沒點終點時，預設就畫起點那一格（旗標），重畫譜面／格子也不會消失。
   const sel = previewSel !== undefined ? previewSel : loopPending || normalizedLoopSel(g);
@@ -524,7 +900,8 @@ function paintLoopSel(previewSel) {
   document.documentElement.classList.toggle("loop-armed", state.loopSelecting || !!loopPending);
   const sheetHint = $("sheetLoopHint");
   if (sheetHint) {
-    sheetHint.hidden = false;
+    // 20261223d：GP8 編輯模式（非框選循環、非 Vocal 標記）不顯示橘色提示條，避免壓住五線譜
+    sheetHint.hidden = true; // 20261223f：未框選前的說明整條不顯示，避免把五線譜往下擠
     sheetHint.classList.toggle("edit-hint", !state.loopSelecting && !loopPending);
     sheetHint.textContent = loopPending
       ? voiceMode ? "第2步：點終點" : "第2步：點最後一個音符"
@@ -532,42 +909,24 @@ function paintLoopSel(previewSel) {
         ? "框選中：第1步點起點"
         : voiceMode
           ? "✏️ 標記中：點五線譜或圓圈標記／取消"
-          : "✏️ 編輯中：點音符選取／增刪";
+          : "✏️ GP8 編輯：單點選取、上下左右鍵移動、Enter 輸入、Del 刪拍位";
   }
   const bar = $("loopSelBar");
   if (bar) {
-    bar.hidden = !(state.loopSelecting || loopPending || sel || voiceMode);
+    // 20261223f：框選列只在「已完成框選」或 Vocal 模式（要選拍點音色）時出現，框選前／第2步不佔空間
+    bar.hidden = !((sel && !loopPending && !previewSel) || voiceMode);
     bar.classList.toggle("selecting", !!loopPending);
     const text = $("loopSelText");
     if (text) {
-      text.textContent = loopPending
-        ? voiceMode
-          ? "框選循環 第2步：起點已標記（藍色），點終點——再點一個拍點圓圈或五線譜音符就完成。音色："
-          : "第2步：點最後一個音符或格子就完成（起點已標記，點在起點之前也可以）"
-        : state.loopSelecting
-          ? sel
-            ? voiceMode
-              ? `${loopSelLabel(sel)}，只播框內。再直接點拍點或五線譜音符可重新框選；要標記拍點按播放列「目前：框選循環」切到標記。音色：`
-              : `${loopSelLabel(sel)}，只播框內。再直接點音符或格子可重新框選；要寫音符按播放列「目前：框選循環」切到編輯。`
-            : voiceMode
-              ? "框選循環 第1步：直接點起點——點下方拍點圓圈，或上方五線譜音符（不用先按按鈕）。音色："
-              : "框選循環 第1步：直接點第一個音符或格子當起點（五線譜或下方格子都可以，不用先按按鈕）"
-          : voiceMode
-            ? sel
-              ? `🎤 人聲模式：點圓圈標記拍點、圓圈上方打歌詞，播放不放鼓。${loopSelLabel(sel)}，只播框內。要改範圍按播放列「目前：✏️ 標記拍點」切到框選。音色：`
-              : "🎤 人聲模式：點圓圈標記要唱的拍點，歌詞打在圓圈上方，播放只出拍點聲、不放鼓。要框選按播放列「目前：✏️ 標記拍點」切到框選。音色："
-            : sel
-              ? `${loopSelLabel(sel)}，只播框內。✏️ 編輯音符中：點五線譜音符或格子選取／增刪，底部 ＋／－ 調長度；要重新框選按播放列「目前：✏️ 編輯音符」切到框選。`
-              : "";
+      // 20261223f：只留極簡「已框 X 拍」
+      text.textContent = sel && !loopPending ? "已框 " + loopBeatsText(sel) + " 拍" : "";
     }
-    const soundBtns = $("voiceSoundBtns");
-    if (soundBtns) {
-      soundBtns.hidden = !voiceMode;
-      soundBtns.querySelectorAll("[data-sound]").forEach((b) => {
-        const on = b.dataset.sound === metroSound();
-        b.classList.toggle("on", on);
-        b.setAttribute("aria-pressed", on ? "true" : "false");
-      });
+    const vocalWrap = $("vocalSoundWrap");
+    if (vocalWrap) {
+      vocalWrap.hidden = !voiceMode;
+      paintVocalMelody();
+      const selEl = $("vocalSound");
+      if (selEl && selEl.value !== vocalBeatSound()) selEl.value = vocalBeatSound();
     }
     const clearBtn = $("loopSelClear");
     if (clearBtn) clearBtn.hidden = !(sel && !loopPending);
@@ -581,9 +940,32 @@ function paintLoopSel(previewSel) {
 }
 
 function setLoopSelecting(on) {
+  if (sheetDrag) cancelSheetDrag(false);
   state.loopSelecting = on;
   loopPending = null;
   loopDrag = null;
+  if (!on && voiceMode) {
+    // 20261223c：切到「標記拍點」時自動取消既有循環框選，避免藍框殘留干擾
+    if (state.loopSel) {
+      state.loopSel = null;
+      if (transport.playing) {
+        transport.retime();
+        lastFrame = null;
+      }
+    }
+  }
+  if (!on && !voiceMode && !state.groove.viewMode) {
+    if (!M.gpHasAny(state.groove)) {
+      const next = M.ensureGpMeasures(state.groove);
+      commit(next, { history: false });
+    }
+    if (!state.gpSel && state.groove.gpMeasures && state.groove.gpMeasures[0] && state.groove.gpMeasures[0].length) {
+      state.gpSel = { anchor: { m: 0, b: 0 }, focus: { m: 0, b: 0 } };
+    }
+  } else if (on) {
+    state.gpSel = null;
+    state.noteSel = null;
+  }
   paintLoopSel();
   paintNoteLenBar();
   toast(
@@ -592,9 +974,9 @@ function setLoopSelecting(on) {
         ? "框選循環：直接點拍點圓圈或五線譜音符，點起點→點終點"
         : "框選循環：直接點五線譜音符或格子，點起點→點終點"
       : voiceMode
-        ? "✏️ 標記拍點：點圓圈或五線譜位置標記要唱的拍點，再點一次取消"
-        : "✏️ 編輯音符：點五線譜音符或格子選取／增刪，底部 ＋／－ 調長度",
-    3200
+        ? "已切到標記拍點"
+        : "✏️ GP8 編輯模式：單點選取拍位與鼓位、上下左右鍵移動、Enter 輸入／切換音符、Delete 刪除",
+    3400
   );
 }
 
@@ -615,12 +997,11 @@ function applyLoopSel(sel) {
     lastFrame = null;
     mp3ForceSeek = true;
   }
-  toast(
-    sel
-      ? `${loopSelLabel(sel)}，${transport.playing ? "循環播放中" : "按播放"}，只播框內`
-      : "已清除框選，回到整段循環",
-    3200
-  );
+  // 20261223f：框選完成時上方框選列已顯示狀態，不再彈黑框 toast 蓋住五線譜；清除時只給短提示
+  if (!sel) toast("已清除框選", 1400);
+  else { const t = $("toast"); if (t) { clearTimeout(toast._t); t.hidden = true; } } // 20261223f：框選完成就收掉「起點已標記」提示
+  if (sel) touchFocusLoop();
+  try { paintGridFold(); } catch { /* ignore */ } // 20261223f：更新框選列「編輯格子」鈕
 }
 
 // 點選起訖：第一點只記起點（旗標＋提示變第2步），第二點才完成。
@@ -635,7 +1016,7 @@ function loopTapRange(range) {
   }
   loopPending = range;
   paintLoopSel(range);
-  toast(voiceMode ? "起點已標記。第2步：點最後一個拍點圓圈" : "起點已標記。第2步：點最後一個音符或格子", 2600);
+  toast(voiceMode ? "起點已標記，再點終點" : "起點已標記，再點終點", 1600); // 20261223f：縮短提示
 }
 
 function bindLoopSelect() {
@@ -647,8 +1028,8 @@ function bindLoopSelect() {
   };
   const colAt = (x, y) => colOf(document.elementFromPoint(x, y));
   // 歌詞欄、拍號數字、樂器名字等舊功能照常可用，不當框選起點；格子圓圈與欄位空白才框選。
-  // 人聲模式的拍點圓圈（.voice-dot）跟鼓格子一樣可點起訖、可拖框，不能被 button 排除掉，
-  // 否則人聲模式只能靠 click、拖框完全沒反應，手機上等於不能框。
+  // Vocal 模式的拍點圓圈（.voice-dot）跟鼓格子一樣可點起訖、可拖框，不能被 button 排除掉，
+  // 否則Vocal 模式只能靠 click、拖框完全沒反應，手機上等於不能框。
   const excluded = (target) =>
     target && target.closest && target.closest("input, select, textarea, a, [data-label], button:not(.cell):not(.voice-dot)");
   const armed = () => state.loopSelecting || !!loopPending;
@@ -672,7 +1053,7 @@ function bindLoopSelect() {
     return true;
   };
   const startAt = (source, id, col, event, point) => {
-    // 人聲模式拍點圓圈走跟格子同一條點選路徑（線上版已驗證），不另開事件流。
+    // Vocal 模式拍點圓圈走跟格子同一條點選路徑（線上版已驗證），不另開事件流。
     if (!armed() || !col) return;
     if (event && event.target && excluded(event.target)) return;
     if (event && event.pointerType === "mouse" && event.button !== 0) return;
@@ -1341,7 +1722,7 @@ function paintSheetLoopSel(sel, anchorsOverride, force = false) {
   if (rectEl) overlay.appendChild(rectEl);
 }
 
-// ---- 五線譜播放游標：播放時跟著拍位在譜面上移動的指示線（一般／人聲模式共用）----
+// ---- 五線譜播放游標：播放時跟著拍位在譜面上移動的指示線（一般／Vocal 模式共用）----
 // 位置用框選同一套音符錨點對位（buildSheetAnchors／sheetXAtQ），不另算一套；
 // 錨點換算成相對 #sheet 的座標後快取，譜面重畫（svg 換掉）或寬度變了才重量測，
 // 每幀只移動游標本身。停止／預備拍（slot < 0）就藏起來。
@@ -1507,6 +1888,7 @@ function sheetRowInst(step, feetOnly) {
   const g = state.groove;
   if (step <= -1) return "hh-foot";
   if (feetOnly) return "kick";
+  if (step >= 10) return "crash"; // 20261224d：上加一線以上＝Crash
   if (step >= 8) return "hh";
   if (step === 7) return g.showToms >= 1 ? "tom1" : "hh";
   if (step === 6) return g.showToms >= 2 ? "tom2" : "snare";
@@ -1679,7 +2061,7 @@ function bindSheetLoopSelect() {
       paintLoopSel(preview);
       if (sheetDrag.moved >= LOOP_TAP_MAX_PX) {
         const text = $("loopSelText");
-        if (text) text.textContent = `${loopSelLabel(preview)}，放開就完成`;
+        if (text) text.textContent = "已框 " + loopBeatsText(preview) + " 拍";
       }
     }
   };
@@ -1705,7 +2087,7 @@ function bindSheetLoopSelect() {
     return true;
   };
   const startDrag = (source, id, point, pointerType) => {
-    // 人聲模式五線譜音符走跟一般模式同一條點選路徑（線上版已驗證）。
+    // Vocal 模式五線譜音符走跟一般模式同一條點選路徑（線上版已驗證）。
     // 編輯模式也進來：短點放開才編輯音符（finalizeDrag 分流），上下滑照常捲頁、不誤觸。
     const editing = !state.loopSelecting && !loopPending;
     if (sheetDrag) {
@@ -1766,6 +2148,43 @@ function bindSheetLoopSelect() {
     const moved = Math.hypot(dx, dy);
     if (sheetDrag.edit) {
       sheetDrag.moved = Math.max(sheetDrag.moved || 0, moved);
+      if (gpEditActive()) {
+        if (sheetDrag.gpDragging) {
+          if (event) event.preventDefault();
+          const sheetRect = sheet.getBoundingClientRect();
+          const left = Math.min(sheetDrag.startX, point.clientX);
+          const top = Math.min(sheetDrag.startY, point.clientY);
+          const width = Math.abs(point.clientX - sheetDrag.startX);
+          const height = Math.abs(point.clientY - sheetDrag.startY);
+          if (sheetDrag.gpRectEl) {
+            sheetDrag.gpRectEl.style.left = `${left - sheetRect.left + sheet.scrollLeft}px`;
+            sheetDrag.gpRectEl.style.top = `${top - sheetRect.top + sheet.scrollTop}px`;
+            sheetDrag.gpRectEl.style.width = `${Math.max(4, width)}px`;
+            sheetDrag.gpRectEl.style.height = `${Math.max(4, height)}px`;
+          }
+          gpDragSelectRange({ x: sheetDrag.startX, y: sheetDrag.startY }, { x: point.clientX, y: point.clientY });
+          return;
+        }
+        const canDrag = sheetDrag.pointerType === "mouse"
+          ? moved >= 6
+          : (moved >= LOOP_TAP_MAX_PX && Math.abs(dx) >= Math.abs(dy) && !sheetDrag.scrolled);
+        if (sheetDrag.pointerType !== "mouse" && moved >= LOOP_TAP_MAX_PX && Math.abs(dy) > Math.abs(dx)) {
+          sheetDrag.scrolled = true;
+          return;
+        }
+        if (canDrag) {
+          if (event) event.preventDefault();
+          gpEnsureCurrentGroove();
+          sheetDrag.gpDragging = true;
+          const overlay = sheetLoopOverlay();
+          const rectEl = document.createElement("div");
+          rectEl.className = "gp-drag-rect";
+          overlay.appendChild(rectEl);
+          sheetDrag.gpRectEl = rectEl;
+          gpDragSelectRange({ x: sheetDrag.startX, y: sheetDrag.startY }, { x: point.clientX, y: point.clientY });
+        }
+        return;
+      }
       if (moved >= LOOP_TAP_MAX_PX && Math.abs(dy) > Math.abs(dx)) sheetDrag.scrolled = true;
       return;
     }
@@ -1789,12 +2208,21 @@ function bindSheetLoopSelect() {
     const drag = sheetDrag;
     clearTimeout(drag.cancelTimer);
     if (drag.edit) {
+      if (drag.gpRectEl) drag.gpRectEl.remove();
       sheetDrag = null;
-      // 編輯模式短點＝點五線譜音符編輯；捲頁／拖遠／被瀏覽器取消都不算，不誤刪音。
+      if (drag.gpDragging) {
+        if (event) event.preventDefault();
+        if (point && point.clientX != null) {
+          gpDragSelectRange({ x: drag.startX, y: drag.startY }, { x: point.clientX, y: point.clientY });
+        }
+        return;
+      }
       const tapMoved = Math.max(drag.moved || 0,
         point && point.clientX != null ? Math.hypot(point.clientX - drag.startX, point.clientY - drag.startY) : 0);
       if (!cancelled && !drag.scrolled && tapMoved < LOOP_TAP_MAX_PX) {
-        editSheetNoteAt({ x: drag.startX, y: drag.startY });
+        if (gpEditActive()) gpClickAt({ x: drag.startX, y: drag.startY, shiftKey: !!(event && event.shiftKey) });
+        else editSheetNoteAt({ x: drag.startX, y: drag.startY });
+        touchFocusMeasure({ x: drag.startX, y: drag.startY });
       }
       return;
     }
@@ -2273,34 +2701,694 @@ function noteVoiceOf(inst, index) {
   if (inst === "sticking") return null;
   return "hands";
 }
+
+// ---- 20261223b：真正 GP8 五線譜編輯模式（拍位串列、拖曳框選、刪休止符、未滿拍紅框、鍵盤續寫） ----
+function gpEditActive() {
+  // 20261223i：上下分行時也保留 GP8 編輯（選取、Delete／Backspace 刪除）。
+  return !state.loopSelecting && !voiceMode && !state.groove.viewMode && state.perm.kind === "none";
+}
+
+function gpDrumLanes(g = state.groove) {
+  // 20261224d：最上方加入第六線（上加一線）Crash 強音鈸，上下鍵才能走到 Hi-hat 之上。
+  const lanes = [{ id: "crash", inst: "hh", crash: true, label: "Crash", step: 10 }, { id: "hh", inst: "hh", label: "Hi-hat", step: 9 }];
+  if (g.showToms >= 1) lanes.push({ id: "tom1", inst: "tom1", label: "Tom 1", step: 7 });
+  if (g.showToms >= 2) lanes.push({ id: "tom2", inst: "tom2", label: "Tom 2", step: 6 });
+  lanes.push({ id: "snare", inst: "snare", label: "小鼓", step: 5 });
+  if (g.showToms >= 3) lanes.push({ id: "tom3", inst: "tom3", label: "落地通鼓", step: 3 });
+  lanes.push({ id: "kick", inst: "kick", label: "大鼓", step: 1 });
+  lanes.push({ id: "hh-foot", inst: "hh", footOnly: true, label: "踩鈸", step: -1 });
+  return lanes;
+}
+
+function gpCurrentLane(g = state.groove) {
+  const lanes = gpDrumLanes(g);
+  return lanes.find((l) => l.id === state.gpDrum) || lanes.find((l) => l.id === "snare") || lanes[0];
+}
+
+function gpSetDrum(id) {
+  const lanes = gpDrumLanes(state.groove);
+  const found = lanes.find((l) => l.id === id);
+  if (!found) return;
+  state.gpDrum = found.id;
+  paintNoteLenBar();
+  paintGpOverlays();
+}
+
+function gpMoveDrum(delta) {
+  if (!gpEditActive()) return false;
+  gpEnsureCurrentGroove();
+  if (!state.gpSel && state.groove.gpMeasures && state.groove.gpMeasures[0] && state.groove.gpMeasures[0].length) {
+    state.gpSel = { anchor: { m: 0, b: 0 }, focus: { m: 0, b: 0 } };
+  }
+  const lanes = gpDrumLanes(state.groove);
+  const cur = gpCurrentLane(state.groove);
+  const idx = lanes.findIndex((l) => l.id === cur.id);
+  const nextIdx = Math.max(0, Math.min(lanes.length - 1, idx + delta));
+  state.gpDrum = lanes[nextIdx].id;
+  paintNoteLenBar();
+  paintGpOverlays();
+  return true;
+}
+
+function gpBeatHasLane(beat, lane) {
+  if (!beat || !beat.notes) return false;
+  if (lane.footOnly) return beat.notes.hh === "foot_only";
+  // 20261224d：Crash 與 Hi-hat 共用 hh 欄位，Crash 類（crash／crash_tie／crash_roll…）算 Crash 鼓位。
+  if (lane.crash) return typeof beat.notes.hh === "string" && beat.notes.hh.startsWith("crash");
+  if (lane.inst === "hh") return Boolean(beat.notes.hh && beat.notes.hh !== "foot_only" && !String(beat.notes.hh).startsWith("crash"));
+  return Boolean(beat.notes[lane.inst]);
+}
+
+function gpToggleCursorDrum() {
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  const lane = gpCurrentLane(g);
+  const next = M.ensureGpMeasures(g);
+  const allHave = range.items.every((it) => gpBeatHasLane(next.gpMeasures[it.m] && next.gpMeasures[it.m][it.b], lane));
+  const touched = new Set();
+  const val = lane.footOnly ? "foot_only" : lane.crash ? "crash" : defaultOn(lane.inst);
+  for (const it of range.items) {
+    const beat = next.gpMeasures[it.m] && next.gpMeasures[it.m][it.b];
+    if (!beat) continue;
+    if (allHave) {
+      delete beat.notes[lane.inst];
+    } else {
+      beat.notes[lane.inst] = val;
+    }
+    touched.add(it.m);
+  }
+  for (const m of touched) M.syncGpMeasureToGrid(next, m);
+  if (!allHave) preview(lane.inst, val);
+  commit(next);
+  const posText = range.items.length === 1
+    ? `第 ${range.focus.m + 1} 小節第 ${range.focus.b + 1} 拍`
+    : `${range.items.length} 個拍位`;
+  toast(`${allHave ? "已移除" : "已輸入"} ${lane.label}（${posText}）`, 2000);
+  return true;
+}
+
+function gpCmpPos(a, b) {
+  return a.m !== b.m ? a.m - b.m : a.b - b.b;
+}
+
+function gpEnsureCurrentGroove() {
+  if (!M.gpHasAny(state.groove)) {
+    const next = M.ensureGpMeasures(state.groove);
+    commit(next, { history: false });
+  }
+  return state.groove;
+}
+
+function gpSelRange(g = state.groove) {
+  const sel = state.gpSel;
+  if (!sel || !M.gpHasAny(g)) return null;
+  const a = sel.anchor;
+  const f = sel.focus;
+  if (!a || !f) return null;
+  const start = gpCmpPos(a, f) <= 0 ? a : f;
+  const end = gpCmpPos(a, f) <= 0 ? f : a;
+  const items = [];
+  for (let m = Math.max(0, start.m); m <= Math.min(g.measures - 1, end.m); m++) {
+    const beats = g.gpMeasures[m] || [];
+    const b0 = m === start.m ? Math.max(0, start.b) : 0;
+    const b1 = m === end.m ? Math.min(beats.length - 1, end.b) : beats.length - 1;
+    for (let b = b0; b <= b1; b++) {
+      if (beats[b]) items.push({ m, b, beat: beats[b] });
+    }
+  }
+  if (!items.length) return null;
+  return { start: { m: items[0].m, b: items[0].b }, end: { m: items[items.length - 1].m, b: items[items.length - 1].b }, focus: f, items };
+}
+
+function gpCollectDomBeats() {
+  const sheet = $("sheet");
+  if (!sheet || !M.gpHasAny(state.groove)) return { beats: [], measureRects: [] };
+  const g = state.groove;
+  const beats = [];
+  const measureRects = [];
+  const staffRects = [...sheet.querySelectorAll(".abcjs-staff")]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0);
+  const nearestStaff = (cy) => {
+    let best = staffRects[0] || null;
+    let bestDist = Infinity;
+    for (const sr of staffRects) {
+      const mid = (sr.top + sr.bottom) / 2;
+      const d = Math.abs(cy - mid);
+      if (d < bestDist) { bestDist = d; best = sr; }
+    }
+    return best;
+  };
+  for (let m = 0; m < g.measures; m++) {
+    const gpBeats = g.gpMeasures[m] || [];
+    let els = [...sheet.querySelectorAll(`g.abcjs-note.abcjs-mm${m}, g.abcjs-rest.abcjs-mm${m}`)];
+    // 20261223i：上下分行時同一拍點在手、腳兩個譜表各畫一次；只取手部聲部（v0），拍點序號才對得上。
+    if (g.split) {
+      const v0 = els.filter((el) => /(^|\s)abcjs-v0(\s|$)/.test(el.getAttribute("class") || ""));
+      if (v0.length) els = v0;
+    }
+    let minL = Infinity, maxR = -Infinity, staffRef = null;
+    for (let b = 0; b < gpBeats.length; b++) {
+      const el = els[b];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const sr = nearestStaff(cy);
+      if (!staffRef && sr) staffRef = sr;
+      const top = sr ? Math.min(r.top, sr.top - 10) : r.top;
+      const bottom = sr ? Math.max(r.bottom, sr.bottom + 10) : r.bottom;
+      minL = Math.min(minL, r.left);
+      maxR = Math.max(maxR, r.right);
+      beats.push({
+        m, b, el,
+        left: r.left, right: r.right, top, bottom, cx, cy,
+        staffTop: sr ? sr.top : r.top,
+        staffBottom: sr ? sr.bottom : r.bottom,
+        isRest: !Object.keys(gpBeats[b].notes || {}).length,
+      });
+    }
+    if (!Number.isFinite(minL)) {
+      // Empty measure (x32 placeholder) — fall back to barline or rest/mm element bounds
+      const anyEl = sheet.querySelector(`.abcjs-mm${m}`);
+      if (anyEl) {
+        const r = anyEl.getBoundingClientRect();
+        const sr = nearestStaff(r.top + r.height / 2);
+        minL = r.left;
+        maxR = Math.max(r.right, r.left + 48);
+        staffRef = sr;
+      }
+    }
+    if (Number.isFinite(minL) && staffRef) {
+      measureRects.push({
+        m,
+        left: minL - 8,
+        right: Math.max(maxR + 8, minL + 44),
+        top: staffRef.top - 14,
+        bottom: staffRef.bottom + 14,
+      });
+    }
+  }
+  return { beats, measureRects };
+}
+
+function paintGpOverlays() {
+  const overlay = sheetLoopOverlay();
+  if (!overlay) return;
+  overlay.querySelectorAll(".gp-sel-box, .gp-bar-warn").forEach((el) => el.remove());
+  const g = state.groove;
+  if (!M.gpHasAny(g) || voiceMode || printing || state.perm.kind !== "none") return;
+  const sheet = $("sheet");
+  if (!sheet) return;
+  const sheetRect = sheet.getBoundingClientRect();
+  const { beats, measureRects } = gpCollectDomBeats();
+
+  // 1. Draw red warning box + badge on any unfinished or overfull measure
+  for (const mr of measureRects) {
+    const st = M.gpMeasureStatus(g, mr.m);
+    if (st.diff === 0) continue;
+    const box = document.createElement("div");
+    box.className = "gp-bar-warn";
+    box.dataset.m = String(mr.m);
+    box.style.left = `${mr.left - sheetRect.left + sheet.scrollLeft}px`;
+    box.style.width = `${Math.max(40, mr.right - mr.left)}px`;
+    box.style.top = `${mr.top - sheetRect.top + sheet.scrollTop}px`;
+    box.style.height = `${Math.max(28, mr.bottom - mr.top)}px`;
+    // 20261223d：只留細紅框，不再壓紅色差拍文字標籤
+    box.title = `第 ${mr.m + 1} 小節：${st.label}`;
+    overlay.appendChild(box);
+  }
+
+  // 2. Draw orange GP8 selection boxes on selected beats in edit mode
+  if (!gpEditActive()) return;
+  const range = gpSelRange(g);
+  if (!range) return;
+  const selSet = new Set(range.items.map((it) => `${it.m}:${it.b}`));
+  const focusKey = `${range.focus.m}:${range.focus.b}`;
+  for (const db of beats) {
+    const key = `${db.m}:${db.b}`;
+    if (!selSet.has(key)) continue;
+    const box = document.createElement("div");
+    box.className = "gp-sel-box" + (key === focusKey ? " cursor" : "");
+    box.dataset.m = String(db.m);
+    box.dataset.b = String(db.b);
+    const padX = 5;
+    box.style.left = `${db.left - padX - sheetRect.left + sheet.scrollLeft}px`;
+    box.style.width = `${Math.max(18, db.right - db.left + padX * 2)}px`;
+    box.style.top = `${db.top - sheetRect.top + sheet.scrollTop}px`;
+    box.style.height = `${Math.max(24, db.bottom - db.top)}px`;
+    if (key === focusKey) {
+      const lane = gpCurrentLane(g);
+      const stepPx = Math.max(1, (db.staffBottom - db.staffTop) / 8);
+      const laneY = db.staffBottom - lane.step * stepPx;
+      // 20261224d：不再把紅框夾在選取框內（原本上緣夾在 4px，Hi-hat／Crash 會被壓回第 5 線附近），照鼓位真實高度畫。
+      const relY = laneY - db.top;
+      const marker = document.createElement("div");
+      marker.className = "gp-drum-cursor";
+      marker.dataset.drum = lane.id;
+      marker.title = `目前游標鼓位：${lane.label}（Enter 輸入／切換，上下鍵換鼓）`;
+      marker.style.top = `${relY}px`;
+      box.appendChild(marker);
+    }
+    overlay.appendChild(box);
+  }
+}
+
+function gpBeatSummary(beat) {
+  const n = beat.notes || {};
+  const names = [];
+  if (n.hh) names.push(n.hh === "foot_only" ? "踩鈸" : "Hi-hat");
+  if (n.tom1) names.push("Tom 1");
+  if (n.tom2) names.push("Tom 2");
+  if (n.snare) names.push("小鼓");
+  if (n.tom3) names.push("落地通鼓");
+  if (n.kick) names.push("大鼓");
+  return names.length ? names.join("＋") : "休止符";
+}
+
+function gpNearestBeatAtPoint(point) {
+  const { beats, measureRects } = gpCollectDomBeats();
+  if (!beats.length && !measureRects.length) return null;
+  // Prefer beats on the same vertical staff band first
+  let best = null;
+  let bestScore = Infinity;
+  for (const db of beats) {
+    const inY = point.y >= db.top - 16 && point.y <= db.bottom + 16;
+    const dy = inY ? Math.abs(point.y - (db.top + db.bottom) / 2) * 0.15 : Math.abs(point.y - db.cy) * 4;
+    const dx = point.x >= db.left - 4 && point.x <= db.right + 4 ? 0 : Math.min(Math.abs(point.x - db.left), Math.abs(point.x - db.right));
+    const score = dx + dy;
+    if (score < bestScore) { bestScore = score; best = db; }
+  }
+  if (best && bestScore < 140) return best;
+  // Check empty measure rects
+  for (const mr of measureRects) {
+    if (point.x >= mr.left - 12 && point.x <= mr.right + 12 && point.y >= mr.top - 16 && point.y <= mr.bottom + 16) {
+      return { m: mr.m, b: -1, staffTop: mr.top + 14, staffBottom: mr.bottom - 14, emptyMeasure: true };
+    }
+  }
+  return best;
+}
+
+function gpClickAt(point) {
+  if (!gpEditActive()) return;
+  gpEnsureCurrentGroove();
+  const hit = gpNearestBeatAtPoint(point);
+  if (!hit) return;
+  const g = state.groove;
+  const stepPx = Math.max(1, (hit.staffBottom - hit.staffTop) / 8);
+  const step = Math.max(-2, Math.min(13, Math.round((hit.staffBottom - point.y) / stepPx)));
+  const clickedLane = sheetRowInst(step, false);
+  state.gpDrum = clickedLane;
+
+  if (hit.emptyMeasure) {
+    const next = M.ensureGpMeasures(g);
+    next.gpMeasures[hit.m].push({ dur: 24, notes: {}, lyric: "" });
+    M.syncGpMeasureToGrid(next, hit.m);
+    state.gpSel = { anchor: { m: hit.m, b: 0 }, focus: { m: hit.m, b: 0 } };
+    commit(next);
+    toast(`已選取第 ${hit.m + 1} 小節（鼓位：${gpCurrentLane(next).label}，按 Enter 輸入音符）`, 2200);
+    return;
+  }
+  const pos = { m: hit.m, b: hit.b };
+  if (point.shiftKey && state.gpSel && state.gpSel.anchor) {
+    state.gpSel = { anchor: state.gpSel.anchor, focus: pos };
+    paintNoteLenBar();
+    paintGpOverlays();
+    return;
+  }
+  // 20261223c GP8 手感：單點永遠只做「選取拍位＋鼓位」，絕不直接加音或刪音；按 Enter 才輸入／切換，Delete 才刪除。
+  state.gpSel = { anchor: pos, focus: pos };
+  state.noteSel = null;
+  paintNoteLenBar();
+  paintGpOverlays();
+  singleFollowGpCursor();
+}
+
+function gpDragSelectRange(startPt, curPt) {
+  const { beats } = gpCollectDomBeats();
+  if (!beats.length) return;
+  const startHit = gpNearestBeatAtPoint(startPt);
+  const endHit = gpNearestBeatAtPoint(curPt);
+  if (!startHit || !endHit || startHit.b < 0 || endHit.b < 0) return;
+  state.gpSel = {
+    anchor: { m: startHit.m, b: startHit.b },
+    focus: { m: endHit.m, b: endHit.b },
+  };
+  state.noteSel = null;
+  paintNoteLenBar();
+  paintGpOverlays();
+}
+
+function gpDeleteSelected() {
+  // 20261224b：照 Guitar Pro 8 兩段刪除。
+  // 第 1 段：選取範圍內目前聲部還有音符 → 原地清成休止符（保留位置與時值），後面音符與游標都不移動。
+  // 第 2 段：選取範圍內目前聲部已經全部是休止符 → 把「整拍（手部＋腳部）都空」的拍點移除，後面拍點往前遞補。
+  // 上下分行：目前聲部已空、另一聲部還有音符時不移除該拍點，避免誤刪另一聲部。
+  // 小節只剩 1 個拍點時不再移除，保留 1 個休止符，游標夾在有效索引內。
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  const next = M.ensureGpMeasures(g);
+  const touched = new Set();
+  // 上下分行時，游標停在腳部鼓位（大鼓／踩鈸）就看腳部，停在手部鼓位就看手部；一般模式看整拍。
+  const lane = gpCurrentLane(g);
+  const laneFeet = !!(lane && (lane.footOnly || lane.inst === 'kick'));
+  const voice = g.split ? (laneFeet ? 'feet' : 'hands') : 'all';
+  const voiceHas = (beat) => {
+    const n = (beat && beat.notes) || {};
+    if (voice === 'feet') return !!(n.kick || n.hh === 'foot_only');
+    if (voice === 'hands') {
+      if (['snare', 'tom1', 'tom2', 'tom3'].some((k) => n[k])) return true;
+      return !!(n.hh && n.hh !== 'foot_only');
+    }
+    return Object.keys(n).some((k) => n[k]);
+  };
+  const beatHasAny = (beat) => {
+    const n = (beat && beat.notes) || {};
+    return Object.keys(n).some((k) => n[k]);
+  };
+  const items = range.items.filter(({ m, b }) => next.gpMeasures[m] && next.gpMeasures[m][b]);
+  if (!items.length) return false;
+  const what = voice === 'feet' ? '腳部' : voice === 'hands' ? '手部' : '';
+  const anyVoiceNotes = items.some(({ m, b }) => voiceHas(next.gpMeasures[m][b]));
+  if (anyVoiceNotes) {
+    // ---- 第 1 段：原地清成休止符 ----
+    let changed = false;
+    for (const { m, b } of items) {
+      const beat = next.gpMeasures[m][b];
+      const n = beat.notes || {};
+      if (voice === 'all') {
+        if (Object.keys(n).length) { beat.notes = {}; changed = true; }
+      } else if (voice === 'feet') {
+        if (n.kick) { delete n.kick; changed = true; }
+        if (n.hh === 'foot_only') { delete n.hh; changed = true; }
+        beat.notes = n;
+      } else {
+        for (const k of ['snare', 'tom1', 'tom2', 'tom3']) {
+          if (n[k]) { delete n[k]; changed = true; }
+        }
+        if (n.hh && n.hh !== 'foot_only') { delete n.hh; changed = true; }
+        beat.notes = n;
+      }
+      touched.add(m);
+    }
+    if (changed) {
+      for (const m of touched) M.syncGpMeasureToGrid(next, m);
+      commit(next);
+    }
+    toast(`已將 ${items.length} 拍${what}原地改為休止符（後面音符不移動；再按一次刪除可移除休止符）`, 2600);
+    return true;
+  }
+  // ---- 第 2 段：移除休止符拍點 ----
+  const removable = items.filter(({ m, b }) => !beatHasAny(next.gpMeasures[m][b]));
+  const otherVoiceKept = items.length - removable.length;
+  // 由後往前移除，索引才不會跑掉；每個小節至少保留 1 個拍點
+  let removed = 0;
+  let keptLast = 0;
+  for (let i = removable.length - 1; i >= 0; i--) {
+    const { m, b } = removable[i];
+    const arr = next.gpMeasures[m];
+    if (!arr || !arr[b]) continue;
+    if (arr.length <= 1) { keptLast += 1; continue; }
+    arr.splice(b, 1);
+    removed += 1;
+    touched.add(m);
+  }
+  const sm = range.start.m;
+  const rem = next.gpMeasures[sm] || [];
+  if (rem.length) {
+    const nb = Math.max(0, Math.min(range.start.b, rem.length - 1));
+    state.gpSel = { anchor: { m: sm, b: nb }, focus: { m: sm, b: nb } };
+  } else {
+    state.gpSel = null;
+  }
+  if (removed) {
+    for (const m of touched) M.syncGpMeasureToGrid(next, m);
+    commit(next);
+    const st = M.gpMeasureStatus(next, sm);
+    toast(`已刪除 ${removed} 個休止符，後面拍點往前遞補${st.label ? `（第 ${sm + 1} 小節 ${st.label}）` : ""}`, 2400);
+  } else if (keptLast) {
+    toast("小節至少要保留 1 個拍點，已保留這個休止符", 2200);
+  } else if (otherVoiceKept) {
+    toast("這一拍另一個聲部還有音符，不移除拍點（避免誤刪另一聲部）", 2400);
+  }
+  return true;
+}
+
+function gpMakeRestSelected() {
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  const next = M.ensureGpMeasures(g);
+  const touched = new Set();
+  for (const { m, b } of range.items) {
+    if (next.gpMeasures[m] && next.gpMeasures[m][b]) {
+      next.gpMeasures[m][b].notes = {};
+      touched.add(m);
+    }
+  }
+  for (const m of touched) M.syncGpMeasureToGrid(next, m);
+  commit(next);
+  toast(`已將 ${range.items.length} 拍改為休止符（保留拍位長度）`, 2200);
+  return true;
+}
+
+function gpAdjustDurSelected(delta) {
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  const next = M.ensureGpMeasures(g);
+  const touched = new Set();
+  let changed = false;
+  for (const { m, b } of range.items) {
+    const beat = next.gpMeasures[m] && next.gpMeasures[m][b];
+    if (!beat) continue;
+    const nd = M.gpStepDur(beat.dur, delta);
+    if (nd !== beat.dur) {
+      beat.dur = nd;
+      touched.add(m);
+      changed = true;
+    }
+  }
+  if (!changed) {
+    toast(delta > 0 ? "已經是最長時值（全音符）" : "已經是最短時值（32分音符）", 2000);
+    return true;
+  }
+  for (const m of touched) M.syncGpMeasureToGrid(next, m);
+  commit(next);
+  const firstBeat = next.gpMeasures[range.start.m][range.start.b];
+  const st = M.gpMeasureStatus(next, range.start.m);
+  toast(`時值已改為 ${M.gpDurLabel(firstBeat.dur)}${st.label ? `（第 ${range.start.m + 1} 小節 ${st.label}）` : ""}`, 2400);
+  return true;
+}
+
+function gpToggleDotSelected() {
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  const next = M.ensureGpMeasures(g);
+  const touched = new Set();
+  for (const { m, b } of range.items) {
+    const beat = next.gpMeasures[m] && next.gpMeasures[m][b];
+    if (!beat) continue;
+    const nd = M.gpToggleDot(beat.dur);
+    if (nd !== beat.dur) { beat.dur = nd; touched.add(m); }
+  }
+  if (!touched.size) { toast("此拍位時值不支援附點切換", 2000); return true; }
+  for (const m of touched) M.syncGpMeasureToGrid(next, m);
+  commit(next);
+  return true;
+}
+
+function gpToggleTripletSelected() {
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  const next = M.ensureGpMeasures(g);
+  const touched = new Set();
+  for (const { m, b } of range.items) {
+    const beat = next.gpMeasures[m] && next.gpMeasures[m][b];
+    if (!beat) continue;
+    const nd = M.gpToggleTriplet(beat.dur);
+    if (nd !== beat.dur) { beat.dur = nd; touched.add(m); }
+  }
+  if (!touched.size) { toast("此拍位時值請先切到 4分／8分／16分再切換三連音", 2200); return true; }
+  for (const m of touched) M.syncGpMeasureToGrid(next, m);
+  commit(next);
+  return true;
+}
+
+function gpCopySelected() {
+  if (!gpEditActive()) return false;
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  if (!range) return false;
+  state.gpClip = range.items.map((it) => M.cloneGpBeat(it.beat));
+  paintNoteLenBar();
+  toast(`已複製 ${state.gpClip.length} 拍`, 2000);
+  return true;
+}
+
+function gpPasteAtCursor() {
+  if (!gpEditActive()) return false;
+  if (!state.gpClip || !state.gpClip.length) { toast("剪貼簿是空的，請先框選拍位按「複製」", 2200); return true; }
+  const g = gpEnsureCurrentGroove();
+  const range = gpSelRange(g);
+  const next = M.ensureGpMeasures(g);
+  const targetM = range ? range.start.m : 0;
+  const insertAt = range ? range.start.b + 1 : (next.gpMeasures[targetM] || []).length;
+  const clones = state.gpClip.map(M.cloneGpBeat);
+  if (range && range.items.length > 1) {
+    // Replace selection in start measure
+    for (let i = range.items.length - 1; i >= 0; i--) {
+      const { m, b } = range.items[i];
+      if (next.gpMeasures[m]) next.gpMeasures[m].splice(b, 1);
+    }
+    next.gpMeasures[targetM].splice(range.start.b, 0, ...clones);
+    state.gpSel = { anchor: { m: targetM, b: range.start.b }, focus: { m: targetM, b: range.start.b + clones.length - 1 } };
+  } else {
+    next.gpMeasures[targetM].splice(insertAt, 0, ...clones);
+    state.gpSel = { anchor: { m: targetM, b: insertAt }, focus: { m: targetM, b: insertAt + clones.length - 1 } };
+  }
+  M.syncGpMeasureToGrid(next, targetM);
+  commit(next);
+  toast(`已貼上 ${clones.length} 拍到第 ${targetM + 1} 小節`, 2200);
+  return true;
+}
+
+function gpMoveCursor(dir) {
+  if (!gpEditActive()) return false;
+  setTimeout(singleFollowGpCursor, 0);
+  const g = gpEnsureCurrentGroove();
+  if (!state.gpSel || !state.gpSel.focus) {
+    if (g.gpMeasures[0] && g.gpMeasures[0].length) {
+      state.gpSel = { anchor: { m: 0, b: 0 }, focus: { m: 0, b: 0 } };
+      paintNoteLenBar();
+      paintGpOverlays();
+    }
+    return true;
+  }
+  let { m, b } = state.gpSel.focus;
+  if (dir < 0) {
+    if (b > 0) b--;
+    else if (m > 0) {
+      m--;
+      b = Math.max(0, (g.gpMeasures[m] || []).length - 1);
+    }
+    state.gpSel = { anchor: { m, b }, focus: { m, b } };
+    paintNoteLenBar();
+    paintGpOverlays();
+    return true;
+  }
+  // dir > 0: move right, or append new beat / next measure just like GP8!
+  const beats = g.gpMeasures[m] || [];
+  if (b + 1 < beats.length) {
+    b++;
+    state.gpSel = { anchor: { m, b }, focus: { m, b } };
+    paintNoteLenBar();
+    paintGpOverlays();
+    return true;
+  }
+  const st = M.gpMeasureStatus(g, m);
+  if (st.diff < 0) {
+    // Measure not full yet: append a new beat using current beat's duration
+    const curDur = (beats[b] && beats[b].dur) || 12;
+    const next = M.ensureGpMeasures(g);
+    next.gpMeasures[m].push({ dur: curDur, notes: {}, lyric: "" });
+    M.syncGpMeasureToGrid(next, m);
+    const nb = next.gpMeasures[m].length - 1;
+    state.gpSel = { anchor: { m, b: nb }, focus: { m, b: nb } };
+    commit(next);
+    return true;
+  }
+  // Measure is full: advance to next measure (or auto-append a new measure if at the end!)
+  if (m + 1 < g.measures) {
+    const nextM = m + 1;
+    state.gpSel = { anchor: { m: nextM, b: 0 }, focus: { m: nextM, b: 0 } };
+    paintNoteLenBar();
+    paintGpOverlays();
+    return true;
+  }
+  if (g.measures < M.MAX_MEASURES) {
+    const next = M.addMeasure(g);
+    const nm = next.measures - 1;
+    const beatTicks = M.gpBeatTicks(next);
+    next.gpMeasures[nm] = Array.from({ length: next.top }, () => ({ dur: beatTicks, notes: {}, lyric: "" }));
+    M.syncGpMeasureToGrid(next, nm);
+    state.gpSel = { anchor: { m: nm, b: 0 }, focus: { m: nm, b: 0 } };
+    commit(next);
+    toast(`已接續開啟第 ${nm + 1} 小節`, 2000);
+  }
+  return true;
+}
+
+function gpShortDurLabel(dur) {
+  const base = { 4: 6, 9: 6, 8: 12, 18: 12, 16: 24, 36: 24, 72: 48 }[dur] || dur;
+  const lab = M.gpDurLabel(base);
+  return lab === "全音符" ? "全" : lab;
+}
+
 function paintNoteLenBar() {
   const bar = $("noteLenBar");
   if (!bar) return;
-  const sel = state.noteSel;
-  const g = state.groove;
-  const valid =
-    sel && !state.loopSelecting && !voiceMode && !g.viewMode &&
-    g[sel.inst] && g[sel.inst][sel.index] &&
-    M.writtenNoteLen(g, sel.index, noteVoiceOf(sel.inst, sel.index)) > 0;
-  if (!valid) {
-    if (sel && !state.loopSelecting) state.noteSel = null;
+  // 20261223e：手機／平板不顯示底部 GP8 輸入工具列（直接點下方圓圈圈編輯）
+  if (isTouchCompact()) {
     bar.hidden = true;
     document.body.classList.remove("note-len-open");
-    document.querySelectorAll("#grid .cell.note-sel").forEach((el) => el.classList.remove("note-sel"));
-    try { paintSheetNoteSel(); } catch { /* 譜面還沒畫好，畫好會再補 */ }
+    try { paintGpOverlays(); } catch { /* ignore */ }
     return;
   }
-  const len = M.writtenNoteLen(g, sel.index, noteVoiceOf(sel.inst, sel.index));
-  $("noteLenText").innerHTML =
-    `已選 ${NOTE_INST_LABEL[sel.inst] || sel.inst}（${loopPosLabel(g, slotBaseQuarters(g, sel.index))}）` +
-    `<small>按 ＋／－ 調長度；再點同一格刪除</small>`;
-  $("noteLenCells").textContent = `${len} 格`;
-  bar.hidden = false;
-  document.body.classList.add("note-len-open");
-  document.querySelectorAll("#grid .cell").forEach((el) => {
-    el.classList.toggle("note-sel", el.dataset.inst === sel.inst && Number(el.dataset.i) === sel.index);
-  });
-  try { paintSheetNoteSel(); } catch { /* 譜面還沒畫好，畫好會再補 */ }
+  const g = state.groove;
+  if (gpEditActive() && M.gpHasAny(g)) {
+    const range = gpSelRange(g);
+    if (!range) {
+      bar.hidden = true;
+      document.body.classList.remove("note-len-open");
+      try { paintGpOverlays(); } catch { /* ignore */ }
+      return;
+    }
+    const first = range.items[0];
+    const last = range.items[range.items.length - 1];
+    const st = M.gpMeasureStatus(g, first.m);
+    // 20261223d：極簡單行編輯列，不顯示標題、教學文字、鼓名列與差拍紅字
+    bar.classList.add("gp-slim");
+    const multi = range.items.length > 1;
+    bar.classList.toggle("gp-multi", multi);
+    bar.setAttribute("aria-label", multi
+      ? `已框選 ${range.items.length} 拍`
+      : `第 ${first.m + 1} 小節第 ${first.b + 1} 拍｜${gpBeatSummary(first.beat)}`);
+    $("noteLenCells").textContent = gpShortDurLabel(first.beat.dur);
+    $("noteLenVal").title = `目前時值：${M.gpDurLabel(first.beat.dur)}`;
+    const dotBtn = $("gpDotBtn");
+    if (dotBtn) dotBtn.classList.toggle("on", [9, 18, 36, 72].includes(first.beat.dur));
+    const tripBtn = $("gpTripBtn");
+    if (tripBtn) tripBtn.classList.toggle("on", [4, 8, 16].includes(first.beat.dur));
+    const curLane = gpCurrentLane(g);
+    const focusBeat = (g.gpMeasures[range.focus.m] && g.gpMeasures[range.focus.m][range.focus.b]) || first.beat;
+    const hasCurDrum = gpBeatHasLane(focusBeat, curLane);
+    const enterBtn = $("gpEnterBtn");
+    if (enterBtn) {
+      enterBtn.textContent = "輸入";
+      enterBtn.hidden = multi;
+      enterBtn.title = (hasCurDrum ? `移除 ${curLane.label}` : `輸入 ${curLane.label}`) + "（鍵盤 Enter）";
+    }
+
+    bar.hidden = false;
+    document.body.classList.add("note-len-open");
+    try { paintGpOverlays(); } catch { /* ignore */ }
+    return;
+  }
+  bar.hidden = true;
+  document.body.classList.remove("note-len-open");
+  try { paintGpOverlays(); } catch { /* ignore */ }
 }
 function selectNote(inst, index) {
   state.noteSel = { inst, index };
@@ -2439,7 +3527,7 @@ function renderNotation() {
     }
     return best;
   })();
-  // 人聲模式（非排列練習時）：五線譜畫標記的拍點音符＋音符下方歌詞，不畫鼓。
+  // Vocal 模式（非排列練習時）：五線譜畫標記的拍點音符＋音符下方歌詞，不畫鼓。
   const voiceStaff = voiceMode && state.perm.kind === "none";
   const text2 = state.abcDirty ? text : M.toAbc(g, { systems, voiceMode: voiceStaff });
   if (!state.abcDirty) $("abc").value = text2;
@@ -2480,8 +3568,9 @@ function renderNotation() {
   // 人聲音符不是鼓，不畫幽靈音／開鈸等鼓記號上去。
   if (!state.abcDirty && !voiceStaff) paintRockschoolMarks(sourceGroove());
   shrinkShortLastLine();
+  layoutAllStaffText();
   try { paintSheetLoopSel(state.perm.kind === "none" ? loopPending || normalizedLoopSel() : null, null, true); } catch { /* 對位失敗就不畫藍底，格子上的框選仍在 */ }
-  try { paintSheetNoteSel(); } catch { /* 對位失敗就不畫橘框，格子上的選取仍在 */ }
+  try { paintSheetNoteSel(); paintGpOverlays(); } catch { /* 對位失敗就不畫橘框，格子上的選取仍在 */ }
   requestAnimationFrame(fitWritingArea);
   scheduleBarNow();
 }
@@ -2530,13 +3619,42 @@ function updateBarNow() {
   const wrap = $("barNowWrap");
   if (!bar || !wrap || !state.groove) return;
   const narrow = window.innerWidth <= 520;
-  bar.classList.toggle("float", narrow && wrap.getBoundingClientRect().top < 0);
+  // 20261223h：只在五線譜區還看得到時才浮動；捲到下方格子區就不浮，避免蓋住「貼整句歌詞」或格子
+  const sheetBox = ($("sheetWrap") || wrap).getBoundingClientRect();
+  const rootCs = getComputedStyle(document.documentElement);
+  const floatTop = (parseFloat(rootCs.getPropertyValue("--playerH")) || 92) + (parseFloat(rootCs.getPropertyValue("--loopBarH")) || 0) + 6;
+  const sheetStillVisible = sheetBox.bottom > Math.max(floatTop, 0) + bar.offsetHeight + 8;
+  bar.classList.toggle("float", narrow && wrap.getBoundingClientRect().top < 0 && sheetStillVisible);
   const total = state.groove.measures;
   let n;
   if (barNowSource === "grid") n = currentBarFromGrid();
   else n = currentBarFromSheet();
   n = Math.max(1, Math.min(total, n));
   $("barNowNum").textContent = String(n);
+  {
+    // 20261223：手機預設收合格子，五線譜上方「第 N 小節」旁也放「＋前插小節」，插在目前小節前面。
+    const wrap = $("barNowWrap");
+    let top = document.getElementById("insertBeforeNow");
+    if (wrap && !top) {
+      wrap.style.display = "flex";
+      wrap.style.alignItems = "center";
+      wrap.style.gap = "8px";
+      top = document.createElement("button");
+      top.type = "button";
+      top.id = "insertBeforeNow";
+      top.className = "insert-before-now noprint";
+      top.dataset.action = "insert-measure-before";
+      top.style.cssText = "height:28px;padding:0 10px;border:1.5px solid #8a6d1f;border-radius:14px;background:#fff;color:#5a4710;font:inherit;font-size:13px;font-weight:800;line-height:1;white-space:nowrap;cursor:pointer;touch-action:manipulation;";
+      wrap.appendChild(top);
+    }
+    if (top) {
+      top.dataset.m = String(Math.max(0, n - 1));
+      top.textContent = "＋前插小節";
+      top.title = `在目前的第 ${n} 小節前面插入一個空白小節`;
+      top.setAttribute("aria-label", top.title);
+      top.hidden = state.groove.measures >= M.MAX_MEASURES;
+    }
+  }
   $("barNowTotal").textContent = ` / 共 ${total} 小節`;
   bar.dataset.bar = String(n);
 }
@@ -2579,7 +3697,10 @@ function addFirstBarNumber(svg) {
   text.setAttribute("x", "5.25");
   text.setAttribute("y", String(box.y - 5.53));
   text.textContent = "1";
-  (ref ? ref.parentNode : svg).appendChild(text);
+  // 20261223i：手機一行一小節時，第 2 小節的小節號在第二行；第 1 小節的標籤要放進第一行，
+  // 否則防重疊位移第二行時會把「第1小節」一起帶走，並在第一、二行之間撐出大空白。
+  const firstWrap = svg.querySelector(":scope > g.abcjs-staff-wrapper");
+  (firstWrap || (ref ? ref.parentNode : svg)).appendChild(text);
 }
 
 // 譜面小節號改成「第N小節」加底色標籤，和拍號（4/4）明顯不同；只加在譜面外，不影響音符。
@@ -3053,13 +4174,13 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
     if (!first && !retime) state.rotate = M.nextRotateOffset(g.division, state.rotate);
     offset = state.rotate;
   } else state.rotate = "1";
-  // 人聲模式：只放所選音色的拍點（人聲數拍／鋼琴／木魚／節拍音），大小鼓等鼓組一律不出聲；
-  // 節拍器被關掉也照樣給拍點（預設 16 分），關閉人聲模式就恢復原本鼓聲。
+  // Vocal 模式：只放所選音色的拍點（人聲數拍／鋼琴／木魚／節拍音），大小鼓等鼓組一律不出聲；
+  // 節拍器被關掉也照樣給拍點（預設 16 分），關閉Vocal 模式就恢復原本鼓聲。
   const solo = g.metronomeSolo || voiceMode;
   let hits = M.hitsForGroove(g, { solo });
   const rate = voiceMode ? g.metronome || 16 : g.metronome || (solo ? 4 : 0);
   if (rate) hits = hits.concat(M.metronomeHits(g, { offset, rate, sound: metroTimbre() }));
-  if (voiceMode) hits = hits.concat(M.voiceMarkHits(g, { sound: metroTimbre() }));
+  if (voiceMode) hits = hits.concat(M.voiceMarkHits(g, { vocalSound: vocalBeatSound() }));
   hits.sort((a, b) => a.time - b.time);
   const spq = 60 / tempo;
   // 框選循環：只留框內的鼓點和節拍器，時間平移到框選起點為 0，這一圈長度就是框的長度。
@@ -3127,7 +4248,8 @@ async function togglePlay() {
     await transport.toggle(buildLoop, { skipLoad: synthOnly });
     startMp3Sync();
     setSampleStatus("");
-  } catch {
+  } catch (err) {
+    console.error("togglePlay failed:", err);
     setSampleStatus("音色載入失敗");
   } finally {
     playStarting = false;
@@ -3174,8 +4296,9 @@ transport.onFrame(({ playing, slot, local, countIn, loopDur }) => {
       }
     }
   }
-  // 五線譜游標跟格子高亮同一拍位（一般／人聲模式都畫；停止或預備拍 slot<0 自動隱藏）。
+  // 五線譜游標跟格子高亮同一拍位（一般／Vocal 模式都畫；停止或預備拍 slot<0 自動隱藏）。
   try { paintSheetCursor(playing && sameGrid ? slot : -1); } catch { /* 譜面還沒畫好就先不畫游標 */ }
+  if (playing && sameGrid) { try { singleFollowPlaySlot(slot); } catch { /* ignore */ } }
 });
 
 async function preview(inst, value) {
@@ -3206,6 +4329,10 @@ function setCell(inst, index, mode) {
   const next = M.cloneGroove(g);
   next[inst][index] = value;
   if (value && inst === "sticking") next.showStickings = true;
+  if (M.gpHasAny(next) && inst !== "sticking") {
+    const m = Math.floor(index / M.notesPerMeasureOf(next));
+    if (m >= 0 && m < next.measures) next.gpMeasures[m] = M.measureToGpBeats(next, m);
+  }
   if (state.perm.kind !== "none") state.perm.kind = "none";
   commit(next);
   preview(inst, value);
@@ -3597,8 +4724,17 @@ function applyExercise() {
 
 const METRO_VOICE_KEY = "drumgrid-metro-voice";
 const METRO_SOUND_KEY = "drumgrid-metro-sound";
-const VOICE_SOUND_KEY = "drumgrid-voice-sound";
-// 拍點音色：voice 老師人聲數拍／piano 鋼琴／wood 木魚／click 原本節拍音。
+const VOCAL_SOUND_KEY = "groove-vocal-sound";
+const VOCAL_SOUNDS = [
+  ["piano", "鋼琴單音（預設）"],
+  ["ah", "合成人聲（啊）"],
+  ["bell", "清亮鐘琴"],
+  ["clap", "拍手"],
+  ["mute", "靜音"],
+];
+const VOCAL_SOUND_IDS = VOCAL_SOUNDS.map(([id]) => id);
+const VOCAL_SOUND_LABELS = Object.fromEntries(VOCAL_SOUNDS);
+// 節拍器本體音色選單維持原本設定，與 Vocal 模式拍點音色完全分開。
 const METRO_SOUNDS = ["voice", "piano", "wood", "click"];
 const METRO_SOUND_LABELS = { voice: "老師人聲（1 e and a）", piano: "鋼琴", wood: "木魚", click: "原本的節拍音" };
 function metroSound() {
@@ -3625,59 +4761,62 @@ function metroVoiceOn() {
 function setMetroVoice(on) {
   setMetroSound(on ? "voice" : "click");
 }
-// 人聲模式記住上次選的音色（預設人聲數拍），下次開啟直接用那個。
-function voiceModeSound() {
+// Vocal 模式獨立拍點音色（預設鋼琴單音 piano，存於 localStorage groove-vocal-sound）。
+function vocalBeatSound() {
   try {
-    const saved = localStorage.getItem(VOICE_SOUND_KEY);
-    if (METRO_SOUNDS.includes(saved)) return saved;
+    const saved = localStorage.getItem(VOCAL_SOUND_KEY);
+    if (VOCAL_SOUND_IDS.includes(saved)) return saved;
   } catch {
     /* private mode */
   }
-  return "voice";
+  return "piano";
 }
-function setVoiceModeSound(sound) {
-  if (!METRO_SOUNDS.includes(sound)) return;
+function setVocalBeatSound(sound) {
+  if (!VOCAL_SOUND_IDS.includes(sound)) return;
   try {
-    localStorage.setItem(VOICE_SOUND_KEY, sound);
+    localStorage.setItem(VOCAL_SOUND_KEY, sound);
   } catch {
     /* private mode */
   }
-  setMetroSound(sound);
+  const sel = $("vocalSound");
+  if (sel && sel.value !== sound) sel.value = sound;
 }
-// 播放時實際用的音色：人聲模式照所選音色（節拍音也不帶牛鈴）；
-// 非人聲模式選「原本節拍音」維持舊行為（第一拍牛鈴），其餘音色照選的出聲、鼓照常。
+function previewVocalBeat(sound = vocalBeatSound()) {
+  if (transport.playing || sound === "mute") return;
+  try {
+    kit.ensure();
+    kit.playVocalBeat(sound, kit.ensure().currentTime + 0.01);
+  } catch { /* ignore */ }
+}
+// 節拍器與 Vocal 模式拍點音色獨立，不再被 Vocal 模式覆寫。
 function metroTimbre() {
   const sound = metroSound();
-  if (voiceMode) return sound;
   return sound === "click" ? null : sound;
 }
 
-
-// ---- 人聲模式（補回）：上方「🎤 人聲」鍵，開啟後格子只剩一行拍點圓圈幫唱歌數拍 ----
-// 基準官網版只有節拍器選單「老師人聲（1 e and a）」，沒有上方人聲鍵一行模式；依老師描述補回。
-// 開啟：播放只出所選音色的拍點（人聲數拍／鋼琴／木魚／節拍音，提示列可切換），完全不放大小鼓等鼓組；
-//       節拍器原本關閉就自動 16 分、原本 4/8/16 維持。
-// 關閉：回到開啟前的節拍器速度與音色、恢復原本鼓聲，大小鼓多行原封不動回來（資料不刪）。
+// ---- Vocal 模式：上方「🎤 Vocal 模式」鍵，開啟後格子只剩一行拍點圓圈＋獨立旋律拍點音色 ----
 let voiceMode = false;
+let voiceLastIndex = null; // 20261224a：Vocal 模式最近點到的拍點
 let voicePrev = null;
 function paintVoiceBtn() {
   const btn = $("voiceBtn");
   if (!btn) return;
   btn.classList.toggle("on", voiceMode);
   btn.setAttribute("aria-pressed", voiceMode ? "true" : "false");
-  btn.textContent = voiceMode ? "🎤 人聲：開" : "🎤 人聲：關";
+  btn.textContent = voiceMode ? "🎤 Vocal 模式：開" : "🎤 Vocal 模式：關";
 }
 function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
   if (on === voiceMode) { paintVoiceBtn(); return; }
+  if (sheetDrag) cancelSheetDrag(false);
   state.loopSelecting = true;
   loopPending = null;
   loopDrag = null;
   state.noteSel = null;
+  state.gpSel = null;
   if (on) {
-    voicePrev = { metronome: state.groove.metronome, sound: metroSound() };
+    voicePrev = { metronome: state.groove.metronome };
     voiceMode = true;
     document.body.classList.add("voice-mode");
-    setMetroSound(voiceModeSound());
     if (!state.groove.metronome || state.groove.viewMode) {
       const next = M.cloneGroove(state.groove);
       if (!next.metronome) next.metronome = 16;
@@ -3686,13 +4825,17 @@ function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
     } else {
       paint();
     }
-    if (!quiet) toast(`🎤 人聲模式：直接點拍點圓圈或五線譜音符就框選（點起點→點終點）；要標記拍點按播放列「目前：框選循環」切到標記。播放只出${METRO_SOUND_LABELS[metroSound()]}、不放鼓`, 4200);
+    if (!quiet) toast(`🎤 Vocal 模式：拍點音色「${VOCAL_SOUND_LABELS[vocalBeatSound()]}」與節拍器分開發聲、不放鼓；按播放列模式鈕可切到標記拍點`, 4200);
   } else {
-    const prev = voicePrev || { metronome: state.groove.metronome, sound: metroSound() };
+    const prev = voicePrev || { metronome: state.groove.metronome };
     voiceMode = false;
     voicePrev = null;
     document.body.classList.remove("voice-mode");
-    if (!keepVoice) setMetroSound(prev.sound);
+    // 20261223e：手機／平板關閉 Vocal 模式後回到預設「收起圓圈圈」，不突然展開全部格子
+    if (isTouchCompact()) {
+      gridFold = "none";
+      gridFoldTouched = true;
+    }
     if (state.groove.metronome !== prev.metronome) {
       const next = M.cloneGroove(state.groove);
       next.metronome = prev.metronome;
@@ -3700,12 +4843,26 @@ function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
     } else {
       paint();
     }
-    if (!quiet) toast("人聲模式關閉：Hi-hat、小鼓、大鼓格子與鼓聲都回來了。直接點音符或格子就框選；要寫音符按播放列模式按鈕切到「目前：✏️ 編輯音符」", 3200);
+    if (!quiet) toast("Vocal 模式關閉：鼓組格子與鼓聲都回來了。按播放列模式鈕可切到「目前：✏️ 編輯音符」", 3200);
   }
   paintVoiceBtn();
   paintLoopSel();
   paintNoteLenBar();
   retimeSoon();
+}
+
+function voiceDeleteAtCursor() {
+  if (!voiceMode || voiceLastIndex == null) return false;
+  const index = voiceLastIndex;
+  const g = state.groove;
+  if (!g.voiceMarks || !g.voiceMarks[index]) { toast("這個拍點已經是休止", 1600); return false; }
+  const next = M.cloneGroove(g);
+  next.voiceMarks[index] = null;
+  if (Array.isArray(next.pitches) && index < next.pitches.length) next.pitches[index] = "";
+  commit(next);
+  retimeSoon();
+  toast("已取消拍點（原地變休止，其他拍點不移動）", 2000);
+  return true;
 }
 
 function toggleVoiceMark(index) {
@@ -3719,12 +4876,13 @@ function toggleVoiceMark(index) {
     const old = Array.isArray(next.voiceMarks) ? next.voiceMarks : [];
     next.voiceMarks = Array.from({ length: next.hh.length }, (_, i) => old[i] || null);
   }
+  voiceLastIndex = index;
   const on = !next.voiceMarks[index];
   next.voiceMarks[index] = on ? "on" : null;
   if (state.perm.kind !== "none") state.perm.kind = "none";
   commit(next);
   retimeSoon();
-  if (on) previewMetroSound(metroSound());
+  if (on) previewVocalBeat(vocalBeatSound());
 }
 
  // 選音色時試聽一下（播放中就不插播，下一圈 retime 會換成新音色）。
@@ -3824,7 +4982,7 @@ function openHelp(which) {
       <li><b>歌詞</b>可以打在每一格上方，也會出現在五線譜上，並跟著分享連結走。按「貼整句歌詞」可一次貼上整句或整段：預設一個中文字對一下大鼓，空格和標點會略過，英文單字算一個，跨小節自動往下填。也可改對小鼓或每個格子。對齊後若要改回來，按「復原」。</li>
       <li><b>Stickings</b> can be Off, Right, Left, R/L, or Count. Count prints the syllable (1 e &amp; a). The measure menu also offers paradiddle, double paradiddle, and paradiddle-diddle when those patterns fit the grid.</li>
       <li><b>音符長度</b>：直接點已有音符（不用先按模式鍵），底部出現大顆 ＋／－，一格一格延長／縮短這個音的寫出長度；再點同一格刪除音符。</li>
-      <li><b>框選循環</b>：不用先按按鈕，直接點五線譜音符或下方格子（人聲模式點拍點圓圈或五線譜音符），點第一個記起點、再點最後一個就完成，藍框顯示範圍，只循環播放框起來的範圍，可以只框兩拍、跨小節，節拍器和 MP3 同步也只播框內。按「清除框選」回到整段循環。要點格子寫音符，先按播放列「✏️ 編輯格子」；人聲模式要標記拍點，先按「✏️ 標記拍點」。</li>
+      <li><b>框選循環</b>：不用先按按鈕，直接點五線譜音符或下方格子（Vocal 模式點拍點圓圈或五線譜音符），點第一個記起點、再點最後一個就完成，藍框顯示範圍，只循環播放框起來的範圍，可以只框兩拍、跨小節，節拍器和 MP3 同步也只播框內。按「清除框選」回到整段循環。要點格子寫音符，先按播放列「✏️ 編輯格子」；Vocal 模式要標記拍點，先按「✏️ 標記拍點」。</li>
       <li><b>🎤 人聲</b>：上方人聲鍵開啟後，五線譜照常顯示，只隱藏 Hi-hat、小鼓、大鼓三排格子，留一排拍點圓圈加歌詞。點圓圈標記要唱的拍點（再點一次取消），歌詞打在圓圈上方，或按「貼整句歌詞」對到標記的拍點。播放只出拍點聲、不放大小鼓，標記處比較大聲，音色可選老師人聲數拍／鋼琴／木魚／節拍音。關閉就回到三排格子與鼓聲，標記和歌詞都還在。</li>
       <li><b>Metronome</b> options: solo, count-in, auto speed up, and an offset click that moves the strong beat to the e, &amp;, or a, or rotates each loop.</li>
       <li><b>Swing</b> delays the upbeats in playback only. 33% is a triplet shuffle. 50% is a dotted-eighth and sixteenth. The printed chart stays straight. Tuplet beats (3連音 / 6連音) are not swung.</li>
@@ -3912,7 +5070,7 @@ function openLyricPaste(el) {
     <div class="lyric-paste-opts">
       <label>對齊到
         <select id="lyricPasteAlign">
-          <option value="voice"${align === "voice" ? " selected" : ""}>標記的拍點（人聲模式點的圓圈）</option>
+          <option value="voice"${align === "voice" ? " selected" : ""}>標記的拍點（Vocal 模式點的圓圈）</option>
           <option value="kick"${align === "kick" ? " selected" : ""}>大鼓（Kick 有打的格子）</option>
           <option value="snare"${align === "snare" ? " selected" : ""}>小鼓（Snare 有打的格子）</option>
           <option value="all"${align === "all" ? " selected" : ""}>每個格子</option>
@@ -4033,7 +5191,19 @@ function handleAction(el, event) {
   } else if (action === "print-go") {
     closeFloaters();
     printChart(el.dataset.orient);
-  } else if (action === "view") {
+  } else if (action === "view" || action === "grid-view-toggle") {
+    if (voiceMode) setVoiceMode(false, { quiet: true });
+    toggleGridFold();
+  } else if (action === "single-measure-toggle") {
+    toggleSingleMeasure();
+  } else if (action === "grid-show-all") {
+    setGridFold(null);
+  } else if (action === "grid-collapse") {
+    setGridFold("none");
+  } else if (action === "grid-edit-loop") {
+    const list = gridMeasuresOfLoop(normalizedLoopSel(state.groove));
+    if (list.length) setGridFold(list, { scroll: true });
+  } else if (action === "__view_old") {
     if (voiceMode) setVoiceMode(false, { quiet: true });
     state.groove = M.cloneGroove(state.groove);
     state.groove.viewMode = !state.groove.viewMode;
@@ -4069,11 +5239,29 @@ function handleAction(el, event) {
   } else if (action === "loop-select-cancel") {
     cancelLoopPending();
   } else if (action === "note-len") adjustSelectedNoteLen(Number(el.dataset.delta));
+  else if (action === "gp-enter") gpToggleCursorDrum();
+  else if (action === "gp-drum") gpSetDrum(el.dataset.drum);
+  else if (action === "gp-dur") gpAdjustDurSelected(Number(el.dataset.delta));
+  else if (action === "gp-dot") gpToggleDotSelected();
+  else if (action === "gp-triplet") gpToggleTripletSelected();
+  else if (action === "gp-rest") gpMakeRestSelected();
+  else if (action === "gp-delete") gpDeleteSelected();
+  else if (action === "gp-copy") gpCopySelected();
+  else if (action === "gp-paste") gpPasteAtCursor();
   else if (action === "note-len-close") {
     state.noteSel = null;
+    state.gpSel = null;
     paintNoteLenBar();
   } else if (action === "voice-toggle") {
     setVoiceMode(!voiceMode);
+  } else if (action === "vocal-paste-pitch") {
+    togglePitchPaste();
+  } else if (action === "vocal-pitch-apply") {
+    applyPitchPaste();
+  } else if (action === "vocal-pitch-clear") {
+    clearPitchAll();
+  } else if (action === "vocal-pitch-close") {
+    togglePitchPaste(false);
   } else if (action === "voice-mark") {
     toggleVoiceMark(Number(el.dataset.i));
   } else if (action === "metro-options") openMetroOptions(event);
@@ -4115,7 +5303,16 @@ function handleAction(el, event) {
   else if (action === "about") openHelp("about");
   else if (action === "clear") {
     clearDraft();
+    // 20261223i：全部清除＝回到 1 小節空白譜；commit 會先把完整狀態存進 Undo，按一次復原即可還原。
     commit(M.clearNotes(state.groove));
+    state.loopSel = null;
+    loopPending = null;
+    state.gpSel = null;
+    state.noteSel = null;
+    lastSheetTapM = 0;
+    lastPlayM = null;
+    if (Array.isArray(gridFold)) gridFold = [0];
+    paint();
   }
   else if (action === "toms") {
     const next = M.cloneGroove(state.groove);
@@ -4182,6 +5379,16 @@ function handleAction(el, event) {
   } else if (action === "save-abc") {
     downloadBlob(`${fileStem()}.abc`, new Blob([$("abc").value], { type: "text/plain" }));
   } else if (action === "add-measure") commit(M.addMeasure(state.groove));
+  else if (action === "insert-measure-before") {
+    const at = Number(el.dataset.m);
+    if (state.groove.measures >= M.MAX_MEASURES) { toast(`最多 ${M.MAX_MEASURES} 小節`); return; }
+    commit(M.insertMeasureBefore(state.groove, at));
+    state.loopSel = null;
+    loopPending = null;
+    state.gpSel = null;
+    state.noteSel = null;
+    toast(`已在第 ${at + 1} 小節前插入一個空白小節，按「復原」可還原`);
+  }
   else if (action === "close-measure") commit(M.removeMeasure(state.groove, Number(el.dataset.m)));
   else if (action === "toggle-split") {
     const next = M.cloneGroove(state.groove);
@@ -4199,12 +5406,12 @@ function handleAction(el, event) {
   else if (action === "close-modal") closeModal();
   else if (action === "metro-voice" || action === "voice-sound") {
     const sound = el.dataset.sound || (el.dataset.voice === "1" ? "voice" : "click");
-    // 人聲模式裡選音色就留在人聲模式（只換拍點音色，鼓還是不出聲）並記住選擇。
+    // Vocal 模式裡選音色就留在Vocal 模式（只換拍點音色，鼓還是不出聲）並記住選擇。
     if (voiceMode) setVoiceModeSound(sound);
     else setMetroSound(sound);
     closeFloaters();
     paintLoopSel();
-    toast(`拍點音色：${METRO_SOUND_LABELS[sound]}${voiceMode ? "（人聲模式只出拍點、不放鼓）" : ""}`);
+    toast(`拍點${METRO_SOUND_LABELS[sound]}${voiceMode ? "（Vocal 模式只出拍點、不放鼓）" : ""}`);
     previewMetroSound(sound);
     retimeSoon();
   } else if (action === "solo") {
@@ -4235,11 +5442,14 @@ function handleAction(el, event) {
     state.speed.keep = $("keepGoing").checked;
     state.speed.base = null;
     closeModal();
-    toast(`Speed will climb ${state.speed.bpm} bpm every ${state.speed.minutes} min.`);
+    paintChrome();
+    toast(`已開啟自動加速：播放時每 ${state.speed.minutes} 分鐘加快 ${state.speed.bpm}，速度列旁會顯示提示`);
   } else if (action === "speed-off") {
     state.speed.on = false;
     state.speed.base = null;
     closeModal();
+    paintChrome();
+    toast("已關閉自動加速");
   } else if (action === "articulate") {
     const inst = el.dataset.inst;
     const index = Number(el.dataset.i);
@@ -4263,7 +5473,7 @@ function handleAction(el, event) {
 }
 
 function openShare(compact) {
-  const voiceQ = voiceMode ? `&Voice=1${metroSound() !== "voice" ? `&VoiceSound=${metroSound()}` : ""}` : "";
+  const voiceQ = voiceMode ? `&Voice=1&VocalSound=${vocalBeatSound()}` : "";
   const query = compact ? `c=${encodeURIComponent(M.toCompact(state.groove))}${voiceQ}` : toQuery();
   const url = `${location.origin}${location.pathname}?${query}`;
   const embed = `<iframe src="${url}${url.includes("Mode=view") ? "" : "&Mode=view"}" width="100%" height="460" style="border:0" title="Drumgrid groove"></iframe>`;
@@ -4293,9 +5503,52 @@ function openShare(compact) {
   field.select();
 }
 
-function shortenUrl(longUrl) {
-  // 預覽版修正：不把譜面內容送去第三方縮網址服務，直接使用本站 Compact 短連結。
-  return Promise.resolve(longUrl);
+// 20261223i：真正縮網址。主方案 is.gd（JSONP，不受跨網域限制），失敗或逾時改用 tinyurl；兩家都失敗就丟錯，不假裝已縮短。
+function shortenViaIsGd(longUrl, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const cb = `__isgdCb_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+    const script = document.createElement("script");
+    let done = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      try { delete window[cb]; } catch { window[cb] = undefined; }
+      script.remove();
+    };
+    const timer = setTimeout(() => { if (!done) { done = true; cleanup(); reject(new Error("is.gd timeout")); } }, timeoutMs);
+    window[cb] = (data) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      const u = data && typeof data.shorturl === "string" ? data.shorturl.trim() : "";
+      if (/^https?:\/\/is\.gd\/\S+$/.test(u)) resolve(u.replace(/^http:/, "https:"));
+      else reject(new Error("is.gd failed"));
+    };
+    script.onerror = () => { if (!done) { done = true; cleanup(); reject(new Error("is.gd error")); } };
+    script.src = `https://is.gd/create.php?format=json&callback=${encodeURIComponent(cb)}&url=${encodeURIComponent(longUrl)}`;
+    document.head.appendChild(script);
+  });
+}
+
+async function shortenViaTinyurl(longUrl, timeoutMs = 8000) {
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = setTimeout(() => ctrl && ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`, ctrl ? { signal: ctrl.signal } : {});
+    if (!res.ok) throw new Error("tinyurl http");
+    const text = (await res.text()).trim();
+    if (!/^https?:\/\/tinyurl\.com\/\S+$/.test(text)) throw new Error("tinyurl failed");
+    return text.replace(/^http:/, "https:");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function shortenUrl(longUrl) {
+  try {
+    return await shortenViaIsGd(longUrl);
+  } catch {
+    return await shortenViaTinyurl(longUrl);
+  }
 }
 
 async function makeShortLink() {
@@ -4308,7 +5561,17 @@ async function makeShortLink() {
     btn.textContent = "產生中…";
   }
   try {
-    const short = await shortenUrl(compact);
+    let short;
+    try {
+      short = await shortenUrl(compact);
+    } catch {
+      field.value = compact;
+      if ($("compactBox")) $("compactBox").checked = true;
+      field.focus();
+      field.select();
+      toast("短網址服務暫時忙碌，已先提供完整分享連結", 4200);
+      return;
+    }
     field.value = short;
     if ($("compactBox")) $("compactBox").checked = true;
     if ($("embedBox")) $("embedBox").checked = false;
@@ -4461,13 +5724,18 @@ function boot() {
   kit.load(rememberedKit()).then(() => setSampleStatus("")).catch(() => setSampleStatus("音色載入失敗"));
   bindSheetGridSplit();
   bindBarNow();
+  bindVocalMelody();
   bindLoopSelect();
   bindSheetLoopSelect();
   bindStickyPlayer();
   if (startInVoiceMode) {
-    if (startVoiceSound) setVoiceModeSound(startVoiceSound);
+    if (startVoiceSound) setVocalBeatSound(startVoiceSound);
     setVoiceMode(true, { quiet: true });
   }
+  initGridFold();
+  installSingleMeasureTap();
+  syncTopUndo();
+  paint();
   // 用瀏覽器選單（Ctrl+P／⌘P）列印時，也用紙張版面重畫（方向由列印視窗決定）。
   window.addEventListener("beforeprint", () => {
     if (printing) return;
@@ -4551,19 +5819,13 @@ function boot() {
       touchCellPress = false;
       const inst = cell.dataset.inst;
       const index = Number(cell.dataset.i);
-      // 編輯格子模式：點已有音符先選取它、底部出現 ＋／－ 調長度，不直接刪除；
-      // 再點同一格才刪除。點空格照舊寫上音，並選取它方便馬上調長度。
+      // 20261224d：老師要求圓圈點一下就輸入／刪除。點空格＝寫上音並選取它（方便底部 ＋／－ 調長度）；
+      // 點已有音符＝第一下就直接刪除（不再先選取、再點第二下才刪）。
       // 手法（sticking）維持原本點選循環，不進長度列。
       if (inst !== "sticking") {
         const isOn = !!state.groove[inst][index];
-        const isSel = state.noteSel && state.noteSel.inst === inst && state.noteSel.index === index;
-        if (isOn && !isSel) {
-          selectNote(inst, index);
-          preview(inst, state.groove[inst][index]);
-          return;
-        }
-        if (isOn && isSel) {
-          state.noteSel = null;
+        if (isOn) {
+          if (state.noteSel && state.noteSel.inst === inst && state.noteSel.index === index) state.noteSel = null;
           setCell(inst, index, "toggle");
           return;
         }
@@ -4696,6 +5958,18 @@ function boot() {
       writeUrl();
     });
   }
+
+  const vocalSel = $("vocalSound");
+  if (vocalSel) {
+    vocalSel.value = vocalBeatSound();
+    vocalSel.addEventListener("change", () => {
+      setVocalBeatSound(vocalSel.value);
+      previewVocalBeat(vocalSel.value);
+      retimeSoon();
+      toast(`Vocal 模式拍點音色：${VOCAL_SOUND_LABELS[vocalSel.value] || vocalSel.value}`, 2200);
+    });
+  }
+
   $("abc").addEventListener("input", () => {
     state.abcDirty = true;
   });
@@ -4719,13 +5993,41 @@ function boot() {
     } else if (!typing && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
       event.preventDefault();
       redo();
+    } else if (!typing && gpEditActive() && event.key === "Enter") {
+      if (state.gpSel) { event.preventDefault(); gpToggleCursorDrum(); }
+    } else if (!typing && gpEditActive() && event.key === "ArrowUp") {
+      event.preventDefault();
+      gpMoveDrum(-1);
+    } else if (!typing && gpEditActive() && event.key === "ArrowDown") {
+      event.preventDefault();
+      gpMoveDrum(1);
+    } else if (!typing && gpEditActive() && (event.key === "Delete" || event.key === "Backspace")) {
+      if (state.gpSel) { event.preventDefault(); gpDeleteSelected(); }
+    } else if (!typing && voiceMode && !state.loopSelecting && (event.key === "Delete" || event.key === "Backspace")) {
+      // 20261224a：Vocal 標記拍點模式，Delete／Backspace 取消最近點到的拍點（原地變休止，不移動）
+      if (voiceLastIndex != null) { event.preventDefault(); voiceDeleteAtCursor(); }
+    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "r") {
+      if (state.gpSel) { event.preventDefault(); gpMakeRestSelected(); }
+    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && (event.key === "+" || event.key === "=" || event.key === "]" || event.code === "NumpadAdd")) {
+      // 20261224c：對齊 GP8，＋ 縮短時值（8分 → 16分），－ 延長時值（16分 → 8分）
+      if (state.gpSel) { event.preventDefault(); gpAdjustDurSelected(-1); }
+    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract")) {
+      if (state.gpSel) { event.preventDefault(); gpAdjustDurSelected(1); }
+    } else if (!typing && gpEditActive() && !event.ctrlKey && !event.metaKey && event.key === ".") {
+      if (state.gpSel) { event.preventDefault(); gpToggleDotSelected(); }
+    } else if (!typing && gpEditActive() && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+      if (state.gpSel) { event.preventDefault(); gpCopySelected(); }
+    } else if (!typing && gpEditActive() && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") {
+      if (state.gpClip && state.gpClip.length) { event.preventDefault(); gpPasteAtCursor(); }
     } else if (!typing && event.key === "ArrowLeft") {
+      if (gpEditActive()) { event.preventDefault(); gpMoveCursor(-1); return; }
       const next = M.cloneGroove(state.groove);
       next.tempo = Math.max(M.MIN_TEMPO, next.tempo - 1);
       state.speed.base = null;
       commit(next, { history: false });
       retimeSoon();
     } else if (!typing && event.key === "ArrowRight") {
+      if (gpEditActive()) { event.preventDefault(); gpMoveCursor(1); return; }
       const next = M.cloneGroove(state.groove);
       next.tempo = Math.min(M.MAX_TEMPO, next.tempo + 1);
       state.speed.base = null;
@@ -4734,6 +6036,7 @@ function boot() {
     } else if (event.key === "Escape") {
       if (sheetDrag && sheetDrag.active) cancelSheetDrag();
       else if (loopPending) cancelLoopPending();
+      else if (state.gpSel) { state.gpSel = null; paintNoteLenBar(); }
       else if (state.loopSelecting) setLoopSelecting(false);
       closeFloaters();
       closeModal();
@@ -5101,3 +6404,408 @@ function impLoaded(song, name) {
     if (el) el.addEventListener("input", applySound);
   }
 })();
+
+
+// ---- 20261223g：Vocal 簡譜旋律 ----
+var pitchPopIndex = null;
+var pitchPopAcc = "";
+function vocalPitchAt(i) {
+  const g = state.groove;
+  return M.normalizePitch(g.pitches && g.pitches[i]);
+}
+function paintVocalMelody() {
+  const wrap = $("vocalMelodyWrap");
+  if (wrap) wrap.hidden = !voiceMode;
+  const sel = $("vocalKeySel");
+  const key = state.groove.vocalKey || "C";
+  if (sel && sel.value !== key) sel.value = key;
+  const panel = $("vocalPitchPaste");
+  if (panel && !voiceMode) panel.hidden = true;
+  if (!voiceMode) closePitchPop();
+}
+function setVocalKey(key) {
+  if (!M.VOCAL_KEYS.includes(key)) return;
+  if ((state.groove.vocalKey || "C") === key) return;
+  const next = M.cloneGroove(state.groove);
+  next.vocalKey = key;
+  commit(next);
+  retimeSoon();
+  const f = M.pitchToFreq(key, "1");
+  previewPitchFreq(f);
+  toast("簡譜調性：" + (M.VOCAL_KEY_LABELS[key] || key), 2000);
+}
+function previewPitchFreq(freq) {
+  const sound = vocalBeatSound();
+  if (transport.playing || sound === "mute" || sound === "clap") return;
+  try {
+    const ctx = kit.ensure();
+    kit.playVocalBeat(sound, ctx.currentTime + 0.01, freq || 0, 0);
+  } catch { /* ignore */ }
+}
+function togglePitchPaste(force) {
+  const panel = $("vocalPitchPaste");
+  if (!panel) return;
+  const open = force != null ? force : panel.hidden;
+  panel.hidden = !open;
+  const btn = $("vocalPastePitchBtn");
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) { const inp = $("vocalPitchInput"); if (inp) inp.focus(); }
+}
+function applyPitchPaste() {
+  const inp = $("vocalPitchInput");
+  const tokens = M.tokenizePitches(inp ? inp.value : "");
+  if (!tokens.length) { toast("請先貼上一串簡譜，例如 1 2 3 5 6 5", 2400); return; }
+  const res = M.applyPitchesToVoiceMarks(state.groove, tokens);
+  if (!res.slots.length) { toast("還沒有標記的拍點：請先點圓圈標記要唱的拍點", 3000); return; }
+  commit(res.groove);
+  retimeSoon();
+  toast("已把 " + res.applied + " 個簡譜音對到拍點" + (res.extra ? "（多出 " + res.extra + " 個沒有拍點可放）" : res.applied < res.slots.length ? "（後面 " + (res.slots.length - res.applied) + " 個拍點沒有填）" : ""), 2600);
+}
+function clearPitchAll() {
+  if (!(state.groove.pitches || []).some((p) => M.normalizePitch(p))) { toast("目前沒有簡譜旋律", 1800); return; }
+  commit(M.clearPitches(state.groove));
+  retimeSoon();
+  toast("已清除簡譜旋律（可按上方「↩ 復原」救回）", 2400);
+}
+function closePitchPop() {
+  const pop = $("vocalPitchPop");
+  if (pop) pop.hidden = true;
+  pitchPopIndex = null;
+}
+function openPitchPop(index, anchor) {
+  const pop = $("vocalPitchPop");
+  if (!pop) return;
+  pitchPopIndex = index;
+  const cur = vocalPitchAt(index);
+  pitchPopAcc = cur.startsWith("#") ? "#" : cur.startsWith("b") ? "b" : "";
+  renderPitchPop();
+  pop.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let left = r.left + r.width / 2 - pw / 2;
+  left = Math.max(6, Math.min(window.innerWidth - pw - 6, left));
+  let top = r.bottom + 6;
+  if (top + ph > window.innerHeight - 6) top = Math.max(6, r.top - ph - 6);
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+}
+function renderPitchPop() {
+  const pop = $("vocalPitchPop");
+  const cur = pitchPopIndex == null ? "" : vocalPitchAt(pitchPopIndex);
+  const curAcc = cur.startsWith("#") ? "#" : cur.startsWith("b") ? "b" : "";
+  const curBase = cur.replace(/^[#b]/, "");
+  const btn = (p, cls = "") => '<button type="button" class="' + cls + (curBase === p && curAcc === pitchPopAcc ? " on" : "") + '" data-pitch="' + pitchPopAcc + p + '">' + pitchPopAcc + p + "</button>";
+  pop.innerHTML = '<div class="vp-title">簡譜音高（' + (M.VOCAL_KEY_LABELS[state.groove.vocalKey || "C"] || "") + "）</div>"
+    + '<div class="vp-row vp-low">' + ["5,", "6,", "7,"].map((p) => btn(p)).join("") + "</div>"
+    + '<div class="vp-row">' + ["1", "2", "3", "4", "5", "6", "7"].map((p) => btn(p)).join("") + "</div>"
+    + '<div class="vp-row vp-high">' + ["1'", "2'", "3'", "4'", "5'"].map((p) => btn(p)).join("") + "</div>"
+    + '<div class="vp-row"><button type="button" class="vp-acc' + (pitchPopAcc === "#" ? " on" : "") + '" data-acc="#">♯ 升</button>'
+    + '<button type="button" class="vp-acc' + (pitchPopAcc === "b" ? " on" : "") + '" data-acc="b">♭ 降</button>'
+    + '<button type="button" data-pitch="">清除</button></div>';
+}
+function choosePitch(pitch) {
+  if (pitchPopIndex == null) return;
+  const i = pitchPopIndex;
+  const clean = M.normalizePitch(pitch);
+  if (vocalPitchAt(i) !== clean) {
+    commit(M.setPitchAt(state.groove, i, clean));
+    retimeSoon();
+  }
+  if (clean) previewPitchFreq(M.pitchToFreq(state.groove.vocalKey || "C", clean));
+  renderPitchPop();
+}
+function bindVocalMelody() {
+  const sel = $("vocalKeySel");
+  if (sel) sel.addEventListener("change", () => setVocalKey(sel.value));
+  // 20261223g 修正：#vocalPitchPop 在 index.html 裡放在 app.js 之後，boot 當下還不存在，
+  // 直接綁在它身上的 click 從未生效（選盤任何音高都點不動）。改用 document 事件委派。
+  const pop = $("vocalPitchPop");
+  document.addEventListener("click", (event) => {
+    if (!(event.target.closest && event.target.closest("#vocalPitchPop"))) return;
+    const b = event.target.closest("button");
+    if (!b) return;
+    event.stopPropagation();
+    if (b.dataset.acc != null) {
+      pitchPopAcc = pitchPopAcc === b.dataset.acc ? "" : b.dataset.acc;
+      renderPitchPop();
+      return;
+    }
+    if (b.dataset.pitch != null) choosePitch(b.dataset.pitch);
+  });
+  // 音高標籤：搶在框選拖曳與圓圈切換之前處理
+  document.addEventListener("pointerdown", (event) => {
+    const tag = event.target.closest && event.target.closest(".voice-pitch");
+    if (tag) { event.stopPropagation(); return; }
+    if (pop && !pop.hidden && !(event.target.closest && event.target.closest("#vocalPitchPop"))) closePitchPop();
+  }, true);
+  document.addEventListener("click", (event) => {
+    const tag = event.target.closest && event.target.closest(".voice-pitch");
+    if (!tag || !voiceMode) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const dot = tag.closest(".voice-dot");
+    if (!dot || !dot.classList.contains("on")) return;
+    const i = Number(dot.dataset.i);
+    if (pitchPopIndex === i && pop && !pop.hidden) { closePitchPop(); return; }
+    openPitchPop(i, tag);
+  }, true);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") closePitchPop(); });
+  window.addEventListener("resize", closePitchPop);
+  const inp = $("vocalPitchInput");
+  if (inp) inp.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); applyPitchPaste(); } });
+}
+
+// 五線譜上同步標簡譜：在每個有音高的 Vocal 拍點音符正上方畫簡譜數字（避開歌詞與小節標籤由 layoutStaffText 統一排）。
+function paintStaffPitches() {
+  const svgs = [...document.querySelectorAll("#sheet svg")];
+  svgs.forEach((svg) => svg.querySelectorAll(".vp-staff").forEach((el) => el.remove()));
+  if (!voiceMode || state.perm.kind !== "none") return;
+  const g = state.groove;
+  if (!g.pitches || !g.pitches.some((p) => M.normalizePitch(p))) return;
+  let anchors = null;
+  try { anchors = buildSheetAnchors(); } catch { anchors = null; }
+  if (!anchors || !anchors.systems) return;
+  const narrow = window.innerWidth <= 520;
+  const size = narrow ? 11 : 15;
+  for (let i = 0; i < g.hh.length; i++) {
+    if (!g.voiceMarks || !g.voiceMarks[i]) continue;
+    const pitch = vocalPitchAt(i);
+    if (!pitch) continue;
+    const q = M.slotTimeQuarters(g, i);
+    let best = null;
+    for (const sys of anchors.systems) {
+      for (const a of sys.anchors) {
+        const d = Math.abs(a.q - q);
+        if (d < 1e-4 && (!best || d < best.d)) best = { d, a, sys };
+      }
+    }
+    if (!best) continue;
+    const svg = anchors.svg || svgs[0];
+    // 手機一行只有一小節，各行左右範圍相同，不能用 x 找行；改用錨點所屬的行。
+    const sysWrap = svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")[best.sys.index];
+    const staffEl = (sysWrap && sysWrap.querySelector(".abcjs-staff")) || [...svg.querySelectorAll(".abcjs-staff")].find((st) => {
+      const rr = st.getBoundingClientRect();
+      const mid = (rr.top + rr.bottom) / 2;
+      return best.a.x >= rr.left - 2 && best.a.x <= rr.right + 2 && mid >= best.sys.top - 2 && mid <= best.sys.bottom + 2;
+    }) || svg.querySelector(".abcjs-staff");
+    if (!staffEl) continue;
+    const sr = staffEl.getBoundingClientRect();
+    const box = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    const kx = vb.width / box.width, ky = vb.height / box.height;
+    const x = vb.x + (best.a.x - box.left) * kx;
+    const staffTop = vb.y + (sr.top - box.top) * ky;
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("class", "vp-staff");
+    t.setAttribute("x", String(x));
+    t.setAttribute("y", String(staffTop - 4));
+    t.setAttribute("text-anchor", "middle");
+    t.setAttribute("font-size", String(size));
+    t.setAttribute("font-weight", "800");
+    t.setAttribute("font-family", "'Noto Sans TC','PingFang TC',Arial,sans-serif");
+    t.setAttribute("fill", "#b3470f");
+    t.textContent = pitch;
+    (staffEl.closest(".abcjs-staff-wrapper") || svg).appendChild(t);
+  }
+}
+
+// ---- 20261223g：五線譜文字分層防重疊 ----
+// 每一行由上到下固定分成：速度記號（♩ = 80）→ 黃色「第N小節」標籤 → 譜上方歌詞（鼓譜）／Vocal 簡譜
+// → 五線譜本體（含符桿、符尾、鼓記號）→ 譜下方歌詞（Vocal）與棒法。各層垂直高度帶互不交集，
+// 行與行之間依上一行下緣與下一行最上層動態拉開，整行用 translate(0, dy) 位移，並同步加高 viewBox。
+function layoutShiftY(el, dy) {
+  if (!el || Math.abs(dy) < 0.01) return;
+  const prev = parseFloat(el.dataset.layDy || "0") || 0;
+  const next = prev + dy;
+  el.dataset.layDy = String(next);
+  const base = el.dataset.layBase != null ? el.dataset.layBase : (el.getAttribute("transform") || "");
+  if (el.dataset.layBase == null) el.dataset.layBase = base;
+  el.setAttribute("transform", (`translate(0 ${Math.round(next * 100) / 100}) ` + base).trim());
+}
+function layoutBoxOf(els) {
+  let box = null;
+  for (const el of els) {
+    if (el.closest && el.closest("defs, clipPath, mask")) continue;
+    let b;
+    try { b = el.getBBox(); } catch { continue; }
+    if (!b || (!b.width && !b.height)) continue;
+    const dy = parseFloat(el.dataset.layDy || "0") || 0;
+    const top = b.y + dy, bottom = b.y + b.height + dy;
+    if (!box) box = { top, bottom, left: b.x, right: b.x + b.width };
+    else { box.top = Math.min(box.top, top); box.bottom = Math.max(box.bottom, bottom); box.left = Math.min(box.left, b.x); box.right = Math.max(box.right, b.x + b.width); }
+  }
+  return box;
+}
+function layoutStaffText(svg) {
+  if (!svg) return;
+  const wrappers = [...svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")];
+  if (!wrappers.length) return;
+  // 20261223i：同一個 system（abcjs-lN）若拆成多個 staff-wrapper（例如上下分行的手、腳譜表），
+  // 視為同一組一起計算、一起位移，不把手部與腳部譜表拆散。
+  const groups = [];
+  for (const w of wrappers) {
+    const lm = /(?:^|\s)abcjs-l(\d+)(?:\s|$)/.exec(w.getAttribute("class") || "");
+    const key = lm ? lm[1] : null;
+    const last = groups[groups.length - 1];
+    if (last && key != null && last.key === key) last.list.push(w);
+    else groups.push({ key, list: [w] });
+  }
+  const gap = 4;
+  let prevBottom = null;
+  for (const grpItem of groups) {
+    const grp = grpItem.list;
+    const w = grp[0];
+    const staff = grp.map((x) => x.querySelector(".abcjs-staff")).find(Boolean);
+    if (!staff) continue;
+    let sb;
+    try { sb = staff.getBBox(); } catch { continue; }
+    const staffMid = sb.y + sb.height / 2;
+    const tempo = grp.flatMap((x) => [...x.querySelectorAll(".abcjs-tempo"), ...x.querySelectorAll(".abcjs-tempo *")]);
+    const labels = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-bar-number, .bar-label-bg")]);
+    const pitches = grp.flatMap((x) => [...x.querySelectorAll(".vp-staff")]);
+    const annos = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-annotation")]);
+    const lyricAbove = [], lyricBelow = [];
+    for (const a of annos) {
+      let b; try { b = a.getBBox(); } catch { continue; }
+      (b.y + b.height / 2 < staffMid ? lyricAbove : lyricBelow).push(a);
+    }
+    const special = new Set([...tempo, ...labels, ...pitches, ...annos]);
+    const body = grp.flatMap((x) => [...x.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle")]).filter((el) => {
+      if (special.has(el)) return false;
+      if (el.closest(".abcjs-tempo") || el.closest("text.abcjs-annotation")) return false;
+      return true;
+    });
+    layoutSeparateRows(svg, pitches, -1);
+    layoutSeparateRows(svg, lyricAbove, -1);
+    layoutSeparateRows(svg, lyricBelow, 1);
+    const bodyBox = layoutBoxOf(body) || { top: sb.y, bottom: sb.y + sb.height };
+    // 由下而上排譜上方各層
+    let cursor = bodyBox.top - gap;
+    const placeAbove = (els) => {
+      const box = layoutBoxOf(els);
+      if (!box) return;
+      const dy = cursor - box.bottom;
+      els.forEach((el) => layoutShiftY(el, dy));
+      cursor = box.top + dy - gap;
+    };
+    placeAbove(pitches);
+    placeAbove(lyricAbove);
+    placeAbove(labels);
+    placeAbove(tempo);
+    const topLocal = cursor + gap;
+    // 譜下方
+    let bottomLocal = bodyBox.bottom;
+    const belowBox = layoutBoxOf(lyricBelow);
+    if (belowBox) {
+      const dy = bodyBox.bottom + gap + 1 - belowBox.top;
+      lyricBelow.forEach((el) => layoutShiftY(el, dy));
+      bottomLocal = Math.max(bottomLocal, belowBox.bottom + dy);
+    }
+    let dyW = 0;
+    if (prevBottom != null) dyW = prevBottom + gap * 2 - topLocal;
+    for (const gw of grp) {
+      if (Math.abs(dyW) > 0.01) gw.setAttribute("transform", `translate(0 ${Math.round(dyW * 100) / 100})`);
+      else gw.removeAttribute("transform");
+      gw.dataset.layDy = String(dyW);
+    }
+    prevBottom = bottomLocal + dyW;
+  }
+  refitStaffViewBox(svg);
+}
+// 同一層相鄰的歌詞或簡譜若水平快撞在一起：先縮小字級（最多縮到 72%），仍不夠就把同一層拆成上下交錯的兩排以上。
+// 回傳這一層因為交錯多出來的高度（SVG 單位），呼叫端據此把整層往外推。
+function layoutSeparateRows(svg, list, direction) {
+  const items = list.map((el) => {
+    let b; try { b = el.getBBox(); } catch { b = null; }
+    return b && b.width ? { el, x: b.x, w: b.width, h: b.height, lane: 0 } : null;
+  }).filter(Boolean);
+  if (items.length < 2) return 0;
+  // 0) abcjs 遇到相鄰太密的歌詞會自己把部分字往外推成另一層；先把同一行歌詞全部拉回最靠近五線譜的基準線，
+  //    再由下面的縮字級／交錯邏輯統一決定排法，避免兩套分層疊在一起造成錯位重疊。
+  if (list.length && list.every((el) => el.classList && el.classList.contains("abcjs-annotation"))) {
+    const ys = list.map((el) => parseFloat(el.getAttribute("y"))).filter((y) => Number.isFinite(y));
+    if (ys.length) {
+      const baseY = direction < 0 ? Math.max(...ys) : Math.min(...ys);
+      for (const el of list) {
+        const y = parseFloat(el.getAttribute("y"));
+        if (Number.isFinite(y) && Math.abs(y - baseY) > 0.01) el.setAttribute("y", String(baseY));
+      }
+      for (const it of items) { let b; try { b = it.el.getBBox(); it.x = b.x; it.w = b.width; it.h = b.height; } catch { /* ignore */ } }
+    }
+  }
+  items.sort((a, b) => a.x - b.x);
+  // 1) 縮字級
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i - 1], b = items[i];
+    const gapX = b.x - a.x;
+    const need = (a.w + b.w) / 2 + 1.2;
+    if (gapX >= need || gapX <= 0) continue;
+    const f = Math.max(0.72, gapX / need);
+    for (const it of [a, b]) {
+      const size = parseFloat(it.el.getAttribute("font-size") || getComputedStyle(it.el).fontSize) || 12;
+      const cur = parseFloat(it.el.dataset.layFs || "1") || 1;
+      if (f < cur) {
+        const base = parseFloat(it.el.dataset.layFsBase || "") || size / cur;
+        it.el.dataset.layFsBase = String(base);
+        it.el.dataset.layFs = String(f);
+        it.el.setAttribute("font-size", String(Math.round(base * f * 10) / 10));
+      }
+    }
+  }
+  for (const it of items) { let b; try { b = it.el.getBBox(); it.x = b.x; it.w = b.width; it.h = b.height; } catch { /* ignore */ } }
+  // 2) 交錯排：貪心放進第一個不會撞到的排
+  const laneRight = [];
+  for (const it of items) {
+    let lane = 0;
+    while (lane < laneRight.length && laneRight[lane] + 1.2 > it.x) lane++;
+    it.lane = lane;
+    laneRight[lane] = it.x + it.w;
+  }
+  const lanes = laneRight.length;
+  if (lanes < 2) return 0;
+  const h = Math.max(...items.map((it) => it.h));
+  const step = h * 0.95 + 1.5;
+  for (const it of items) {
+    if (!it.lane) continue;
+    layoutShiftY(it.el, direction * it.lane * step);
+  }
+  return (lanes - 1) * step;
+}
+function refitStaffViewBox(svg) {
+  const sheet = svg.closest("#sheet");
+  if (!sheet) return;
+  const sr = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  if (!sr.width || !sr.height || !vb.width) return;
+  const kx = vb.width / sr.width, ky = vb.height / sr.height;
+  let top = Infinity, bottom = -Infinity;
+  svg.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle").forEach((el) => {
+    if (el.closest("defs, clipPath, mask")) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    top = Math.min(top, vb.y + (r.top - sr.top) * ky);
+    bottom = Math.max(bottom, vb.y + (r.bottom - sr.top) * ky);
+  });
+  if (!(top < bottom)) return;
+  const padTop = window.innerWidth <= 600 ? 3 : 4;
+  const padBottom = window.innerWidth <= 600 ? 5 : 6;
+  const nextY = top - padTop;
+  const nextH = bottom - top + padTop + padBottom;
+  svg.setAttribute("viewBox", `${vb.x} ${nextY} ${vb.width} ${nextH}`);
+  const zoom = parseFloat(svg.dataset.staffZoom || "1") || 1;
+  const narrow = window.innerWidth <= 520;
+  const fitPhone = narrow && (document.body.classList.contains("viewing") || phoneBarsPerLine > 1) && sheet.clientWidth > 0;
+  const displayWidth = narrow
+    ? (fitPhone ? Math.min(vb.width * zoom, sheet.clientWidth) : vb.width * zoom)
+    : Math.max(1, sheet.clientWidth || vb.width);
+  const displayHeight = displayWidth * (nextH / vb.width);
+  svg.setAttribute("width", String(displayWidth));
+  svg.setAttribute("height", String(displayHeight));
+  svg.style.width = narrow ? `${displayWidth}px` : "100%";
+  svg.style.height = `${displayHeight}px`;
+  svg.style.aspectRatio = `${vb.width} / ${nextH}`;
+}
+function layoutAllStaffText() {
+  try { paintStaffPitches(); } catch (e) { /* 簡譜畫不出來不影響譜面 */ }
+  document.querySelectorAll("#sheet svg").forEach((svg) => { try { layoutStaffText(svg); } catch (e) { /* ignore */ } });
+}

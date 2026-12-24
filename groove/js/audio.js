@@ -130,14 +130,35 @@ function createKit() {
     } catch {
       cache = null;
     }
-    let response = cache ? await cache.match(url) : null;
+    let fromCache = false;
+    let response = null;
+    try {
+      response = cache ? await cache.match(url) : null;
+      if (response) fromCache = true;
+    } catch {
+      response = null;
+    }
     if (!response) {
       response = await fetch(url);
       if (!response.ok) throw new Error(`Missing drum sample ${kit}/${voice}`);
-      if (cache) await cache.put(url, response.clone());
+      if (cache) {
+        try { await cache.put(url, response.clone()); } catch { /* ignore cache write error */ }
+      }
     }
-    const raw = await response.arrayBuffer();
-    return context.decodeAudioData(raw.slice(0));
+    try {
+      const raw = await response.arrayBuffer();
+      return await context.decodeAudioData(raw.slice(0));
+    } catch (decodeErr) {
+      if (!fromCache) throw decodeErr;
+      // Stale/corrupt cache entry: re-fetch once
+      const fresh = await fetch(url);
+      if (!fresh.ok) throw new Error(`Missing drum sample ${kit}/${voice}`);
+      if (cache) {
+        try { await cache.put(url, fresh.clone()); } catch { /* ignore */ }
+      }
+      const raw2 = await fresh.arrayBuffer();
+      return await context.decodeAudioData(raw2.slice(0));
+    }
   }
 
   function load(id) {
@@ -278,6 +299,131 @@ function createKit() {
 
   let lastRecordedBuzzAt = null;
 
+
+  // 20261223b：Vocal 模式獨立旋律拍點音色（Web Audio 合成，跟節拍器完全分離）
+  // 預設鋼琴單音（piano），另有合成人聲啊（ah）、清亮鐘琴（bell）、拍手（clap）、靜音（mute）。
+  // 20261223g：freqHz > 0 時鋼琴／人聲啊／鐘琴改用該頻率（簡譜旋律）；durSec 為到下一個拍點的秒數，讓旋律自然延音。
+  function playVocalBeat(kind, when = 0, freqHz = 0, durSec = 0) {
+    if (kind === "mute") return;
+    const mode = (kind === "ah" || kind === "bell" || kind === "clap" || kind === "piano") ? kind : "piano";
+    ensure();
+    unmute();
+    const at = Math.max(ctx.currentTime, when || 0);
+    const melodic = Number(freqHz) > 0 && Number.isFinite(Number(freqHz));
+    const hold = Number(durSec) > 0 && Number.isFinite(Number(durSec)) ? Math.min(1.2, Number(durSec)) : 0;
+    const out = ctx.createGain();
+    out.connect(master);
+    const track = (node, stopAt) => {
+      node.startAt = at;
+      active.add(node);
+      node.onended = () => active.delete(node);
+      node.start(at);
+      node.stop(stopAt);
+    };
+    if (mode === "clap") {
+      const len = Math.floor(ctx.sampleRate * 0.22);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 1400;
+      bp.Q.value = 0.9;
+      const g = ctx.createGain();
+      const bursts = [0, 0.011, 0.022];
+      g.gain.setValueAtTime(0.0001, at);
+      for (const b of bursts) {
+        g.gain.setValueAtTime(0.0001, at + b);
+        g.gain.exponentialRampToValueAtTime(0.92, at + b + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.08, at + b + 0.009);
+      }
+      g.gain.exponentialRampToValueAtTime(0.58, at + 0.034);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      track(src, at + 0.22);
+    } else if (mode === "ah") {
+      // 合成人聲（啊）：鋸齒波＋三角波經三組母音「啊」共振峰帶通濾波（F1=730 / F2=1090 / F3=2440 Hz）
+      const f0 = melodic ? Number(freqHz) : 440;
+      const dur = hold ? Math.max(0.3, Math.min(1.2, hold * 0.95)) : 0.38;
+      const srcMix = ctx.createGain();
+      srcMix.gain.setValueAtTime(0.0001, at);
+      srcMix.gain.exponentialRampToValueAtTime(0.95, at + 0.018);
+      srcMix.gain.setValueAtTime(0.85, at + Math.min(0.14, dur * 0.4));
+      srcMix.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      const o1 = ctx.createOscillator();
+      o1.type = "sawtooth";
+      o1.frequency.setValueAtTime(f0, at);
+      const g1 = ctx.createGain();
+      g1.gain.value = 0.55;
+      o1.connect(g1);
+      g1.connect(srcMix);
+      const o2 = ctx.createOscillator();
+      o2.type = "triangle";
+      o2.frequency.setValueAtTime(f0 * 2, at);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.18;
+      o2.connect(g2);
+      g2.connect(srcMix);
+      [[730, 5.0, 1.0], [1090, 7.0, 0.75], [2440, 9.0, 0.3]].forEach(([freq, q, lvl]) => {
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(freq, at);
+        bp.Q.setValueAtTime(q, at);
+        const fg = ctx.createGain();
+        fg.gain.value = lvl * 1.6;
+        srcMix.connect(bp);
+        bp.connect(fg);
+        fg.connect(out);
+      });
+      track(o1, at + dur + 0.04);
+      track(o2, at + dur + 0.04);
+    } else if (mode === "bell") {
+      // 清亮鐘琴（C6 = 1046.5 Hz）：清脆明亮、自然長尾音
+      let f0 = 1046.5;
+      if (melodic) { f0 = Number(freqHz); while (f0 < 523) f0 *= 2; }
+      const dur = hold ? Math.max(0.45, Math.min(1.2, hold * 1.05)) : 0.58;
+      [[1, 0.55, "sine", 1.0], [2, 0.28, "sine", 0.72], [3.01, 0.14, "sine", 0.45], [4.18, 0.08, "sine", 0.28]].forEach(([mult, amp, type, decayMul]) => {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.setValueAtTime(f0 * mult, at);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(amp, at + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur * decayMul);
+        o.connect(g);
+        g.connect(out);
+        track(o, at + dur * decayMul + 0.04);
+      });
+    } else {
+      // 鋼琴單音（預設，C5 = 523.25 Hz）：清亮有明顯音高與自然延音，與短促節拍器完全區隔
+      const f0 = melodic ? Number(freqHz) : 523.25;
+      const dur = hold ? Math.max(0.4, Math.min(1.2, hold * 1.05)) : 0.68;
+      [
+        [1, 0.62, "triangle", 1.0],
+        [2, 0.34, "sine", 0.76],
+        [3, 0.16, "sine", 0.55],
+        [4, 0.09, "sine", 0.38],
+        [5, 0.04, "sine", 0.25],
+      ].forEach(([h, amp, type, decayMul]) => {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.setValueAtTime(f0 * h, at);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(amp, at + 0.004);
+        g.gain.exponentialRampToValueAtTime(amp * 0.45, at + 0.09);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur * decayMul);
+        o.connect(g);
+        g.connect(out);
+        track(o, at + dur * decayMul + 0.04);
+      });
+    }
+  }
+
   // 人聲模式拍點音色：鋼琴／木魚用合成聲（不用另外載樣本），第一拍音高一點分強弱。
   function playSynth(inst, vel, when) {
     const context = ensure();
@@ -405,6 +551,7 @@ function createKit() {
   return {
     ensure,
     play,
+    playVocalBeat,
     setSound(next) {
       Object.assign(sound, next || {});
       if (wetGain) wetGain.gain.value = sound.enabled ? sound.reverb * 0.5 : 0;
@@ -469,6 +616,9 @@ function createTransport(kit) {
   async function start(buildLoop, { skipLoad = false } = {}) {
     if (!skipLoad) await kit.load(kit.current);
     const ctx = kit.ensure();
+    if (ctx && ctx.state === "suspended") {
+      try { await ctx.resume(); } catch { /* ignore */ }
+    }
     if (timer) clearInterval(timer);
     playing = true;
     prevLoop = null;
@@ -498,7 +648,10 @@ function createTransport(kit) {
       loopDur = plan.duration;
       countIn = plan.countIn || 0;
       slotTimes = plan.slotTimes || [];
-      for (const hit of plan.hits) kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
+      for (const hit of plan.hits) {
+        if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, scheduledUntil + hit.time, hit.freq || 0, hit.dur || 0);
+        else kit.play(hit.inst, hit.vel, scheduledUntil + hit.time, hit.metronome);
+      }
       scheduledUntil += Math.max(0.05, plan.duration);
     };
 
@@ -527,12 +680,20 @@ function createTransport(kit) {
       slotTimes = plan.slotTimes || [];
       for (const hit of plan.hits) {
         const at = start + hit.time;
-        if (at >= cut && at >= start) kit.play(hit.inst, hit.vel, at, hit.metronome);
+        if (at >= cut && at >= start) {
+          if (hit.vocalBeat) kit.playVocalBeat(hit.vocalBeat, at, hit.freq || 0, hit.dur || 0);
+          else kit.play(hit.inst, hit.vel, at, hit.metronome);
+        }
       }
       scheduledUntil = start + Math.max(0.05, plan.duration);
     };
 
-    pump();
+    try {
+      pump();
+    } catch (err) {
+      stop(false);
+      throw err;
+    }
     timer = setInterval(() => {
       if (!playing) return;
       const now = kit.context.currentTime;

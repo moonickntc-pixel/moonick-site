@@ -6697,7 +6697,10 @@ function layoutStaffText(svg) {
     });
     layoutSeparateRows(svg, pitches, -1);
     layoutSeparateRows(svg, lyricAbove, -1);
-    layoutSeparateRows(svg, lyricBelow, 1);
+    // 20261225R19：鼓譜譜下方的手法（R／L 等）不再上下交錯分行，一律同一條水平線，太密時只縮小字。
+    // Vocal 模式譜下方是歌詞，維持原本排法。
+    const stickBelow = lyricBelow.length > 0 && !(voiceMode && state.perm.kind === "none");
+    layoutSeparateRows(svg, lyricBelow, 1, stickBelow);
     const bodyBox = layoutBoxOf(body) || { top: sb.y, bottom: sb.y + sb.height };
     // 由下而上排譜上方各層
     let cursor = bodyBox.top - gap;
@@ -6734,7 +6737,7 @@ function layoutStaffText(svg) {
 }
 // 同一層相鄰的歌詞或簡譜若水平快撞在一起：先縮小字級（最多縮到 72%），仍不夠就把同一層拆成上下交錯的兩排以上。
 // 回傳這一層因為交錯多出來的高度（SVG 單位），呼叫端據此把整層往外推。
-function layoutSeparateRows(svg, list, direction) {
+function layoutSeparateRows(svg, list, direction, singleLine = false) {
   const items = list.map((el) => {
     let b; try { b = el.getBBox(); } catch { b = null; }
     return b && b.width ? { el, x: b.x, w: b.width, h: b.height, lane: 0 } : null;
@@ -6755,12 +6758,24 @@ function layoutSeparateRows(svg, list, direction) {
   }
   items.sort((a, b) => a.x - b.x);
   // 1) 縮字級
+  // 20261225R19：手法單行時整行用同一個縮小比例（取最擠的一對所需的比例），字才會一樣大、好讀。
+  let lineScale = 1;
   for (let i = 1; i < items.length; i++) {
     const a = items[i - 1], b = items[i];
     const gapX = b.x - a.x;
     const need = (a.w + b.w) / 2 + 1.2;
+    if (singleLine) {
+      // 手法是靠左對齊（text-anchor: start），縮小時左緣不動、只往右縮；
+      // 所以用左緣距離和左邊那個字的寬度算比例，寬窄不一（例如數拍子的 ti、ta、&）也不會重疊或縮過頭。
+      if (gapX <= 0) continue;
+      if (gapX >= a.w + 1.2) continue;
+      const fc = Math.max(0.22, (gapX - 1.2) / a.w);
+      if (fc < lineScale) lineScale = fc;
+      continue;
+    }
     if (gapX >= need || gapX <= 0) continue;
-    const f = Math.max(0.72, gapX / need);
+    // 手法單行：可以縮得比 72% 更小（最小 22%，例如每個 16 分都標 R/L 時），換取全部留在同一行。
+    const f = singleLine ? Math.max(0.22, gapX / need) : Math.max(0.72, gapX / need);
     for (const it of [a, b]) {
       const size = parseFloat(it.el.getAttribute("font-size") || getComputedStyle(it.el).fontSize) || 12;
       const cur = parseFloat(it.el.dataset.layFs || "1") || 1;
@@ -6769,6 +6784,18 @@ function layoutSeparateRows(svg, list, direction) {
         it.el.dataset.layFsBase = String(base);
         it.el.dataset.layFs = String(f);
         it.el.setAttribute("font-size", String(Math.round(base * f * 10) / 10));
+      }
+    }
+  }
+  if (singleLine && lineScale < 1) {
+    for (const it of items) {
+      const size = parseFloat(it.el.getAttribute("font-size") || getComputedStyle(it.el).fontSize) || 12;
+      const cur = parseFloat(it.el.dataset.layFs || "1") || 1;
+      if (lineScale < cur) {
+        const base = parseFloat(it.el.dataset.layFsBase || "") || size / cur;
+        it.el.dataset.layFsBase = String(base);
+        it.el.dataset.layFs = String(lineScale);
+        it.el.setAttribute("font-size", String(Math.round(base * lineScale * 10) / 10));
       }
     }
   }
@@ -6782,7 +6809,7 @@ function layoutSeparateRows(svg, list, direction) {
     laneRight[lane] = it.x + it.w;
   }
   const lanes = laneRight.length;
-  if (lanes < 2) return 0;
+  if (lanes < 2 || singleLine) return 0;
   const h = Math.max(...items.map((it) => it.h));
   const step = h * 0.95 + 1.5;
   for (const it of items) {

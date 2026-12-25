@@ -601,7 +601,7 @@ function paintSpeedBadge() {
   }
   const sp = state.speed;
   badge.hidden = !sp.on;
-  badge.textContent = sp.on ? `自動加速：每 ${sp.minutes} 分鐘 +${sp.bpm}` : "";
+  badge.textContent = sp.on ? `自動加速：每 ${sp.minutes} 分鐘平均 +${sp.bpm}` : "";
 }
 
 // Only swap the play/stop icon when it really changes. Rewriting it on every
@@ -4143,6 +4143,17 @@ function revealStaffTop(svg) {
   sheet.style.overflowY = "visible";
 }
 
+// 20261225R18：自動加速的目標速度＝起始速度＋依經過時間平均累積的 BPM（無條件捨去到整數，滿 1 BPM 才加）。
+// 「Keep increasing」沒勾時，最多只加一次設定的 BPM。
+function speedTargetTempo(speed, elapsed) {
+  const windowSec = Math.max(1, speed.minutes) * 60;
+  const since = Math.max(0, elapsed - speed.anchor);
+  let gained = Math.floor((since * speed.bpm) / windowSec + 1e-6);
+  if (!speed.keep) gained = Math.min(gained, speed.bpm);
+  return Math.min(M.MAX_TEMPO, speed.base + gained);
+}
+let speedClockStart = null;
+
 function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = false }) {
   let tempo = state.groove.tempo;
   if (state.speed.on) {
@@ -4154,10 +4165,9 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
       speed.base = state.groove.tempo;
       speed.anchor = elapsed;
     }
-    const windowSec = Math.max(1, speed.minutes) * 60;
-    const since = Math.max(0, elapsed - speed.anchor) + 1e-6;
-    const steps = speed.keep ? Math.floor(since / windowSec) : since >= windowSec ? 1 : 0;
-    tempo = Math.min(M.MAX_TEMPO, speed.base + steps * speed.bpm);
+    // 20261225R18：改成平均慢慢加速。原本要等滿整個區間才一次加上全部 BPM（例如 1 分鐘後瞬間 +40），
+    // 現在依經過時間按比例累積，每累積滿 1 BPM 就加 1（例如每 1 分鐘 +40 約每 1.5 秒 +1）。
+    tempo = speedTargetTempo(speed, elapsed);
     speed.applied = tempo;
     if (tempo !== state.groove.tempo) {
       state.groove.tempo = tempo;
@@ -4246,6 +4256,8 @@ async function togglePlay() {
     state.speed.applied = null;
     state.rotate = "1";
     await transport.toggle(buildLoop, { skipLoad: synthOnly });
+    // 排在開始播放之後讀，這個時間才不會早於播放器內部的起算時間（否則會一直重複重排）。
+    speedClockStart = kit.context ? kit.context.currentTime : null;
     startMp3Sync();
     setSampleStatus("");
   } catch (err) {
@@ -4299,6 +4311,14 @@ transport.onFrame(({ playing, slot, local, countIn, loopDur }) => {
   // 五線譜游標跟格子高亮同一拍位（一般／Vocal 模式都畫；停止或預備拍 slot<0 自動隱藏）。
   try { paintSheetCursor(playing && sameGrid ? slot : -1); } catch { /* 譜面還沒畫好就先不畫游標 */ }
   if (playing && sameGrid) { try { singleFollowPlaySlot(slot); } catch { /* ignore */ } }
+  // 20261225R18：自動加速不必等到下一圈開頭才變快；每累積滿 1 BPM 就立刻套用新速度並更新畫面。
+  if (playing && state.speed.on && speedClockStart != null && kit.context) {
+    const speed = state.speed;
+    if (speed.base != null && speed.applied === state.groove.tempo) {
+      const target = speedTargetTempo(speed, kit.context.currentTime - speedClockStart);
+      if (target > state.groove.tempo) transport.retime();
+    }
+  }
 });
 
 async function preview(inst, value) {
@@ -4929,7 +4949,7 @@ function openSpeed() {
   const s = state.speed;
   openModal(`
     <h2>Auto speed up</h2>
-    <p>Increase <b id="bpmOut">${s.bpm}</b> bpm every <b id="minOut">${s.minutes}</b> min, starting from the tempo you press play at.</p>
+    <p>Gradually increase <b id="bpmOut">${s.bpm}</b> bpm every <b id="minOut">${s.minutes}</b> min, starting from the tempo you press play at.</p>
     <label>Amount in BPM <input id="bpmRange" type="range" min="1" max="40" value="${s.bpm}"/></label>
     <label>Interval in minutes <input id="minRange" type="range" min="1" max="20" value="${s.minutes}"/></label>
     <label class="checkline"><input id="keepGoing" type="checkbox" ${s.keep ? "checked" : ""}/> Keep increasing after the first interval</label>
@@ -5443,7 +5463,7 @@ function handleAction(el, event) {
     state.speed.base = null;
     closeModal();
     paintChrome();
-    toast(`已開啟自動加速：播放時每 ${state.speed.minutes} 分鐘加快 ${state.speed.bpm}，速度列旁會顯示提示`);
+    toast(`已開啟自動加速：播放時每 ${state.speed.minutes} 分鐘平均加快 ${state.speed.bpm}，會慢慢一格一格往上加，速度列旁會顯示提示`);
   } else if (action === "speed-off") {
     state.speed.on = false;
     state.speed.base = null;

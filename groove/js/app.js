@@ -1785,12 +1785,67 @@ function paintSheetCursor(slot) {
 // 編輯模式選到的音符在五線譜上加橘框，跟下方格子橘框、底部 ＋／－ 列同一顆音。
 let lastSheetNoteKey = "";
 let lastSheetNoteSvg = null;
+// 20261228R20：下方格子與五線譜 GP 游標共用同一個選取位置
+function gpBeatAtSlot(g, index) {
+  const npm = M.notesPerMeasureOf(g);
+  const m = Math.max(0, Math.min(g.measures - 1, Math.floor(index / npm)));
+  const beats = (g.gpMeasures && g.gpMeasures[m]) || [];
+  if (!beats.length) return { m, b: 0 };
+  const barStartQ = m * g.top * (4 / g.bottom);
+  const tick = Math.round((M.slotTimeQuarters(g, index) - barStartQ) * 24);
+  let cursor = 0;
+  let best = 0;
+  for (let b = 0; b < beats.length; b++) {
+    const dur = beats[b].dur || 0;
+    if (tick >= cursor && tick < cursor + dur) return { m, b };
+    if (tick >= cursor) best = b;
+    cursor += dur;
+  }
+  return { m, b: best };
+}
+function slotFromGpBeat(g, m, b) {
+  const npm = M.notesPerMeasureOf(g);
+  let tick = 0;
+  const beats = (g.gpMeasures && g.gpMeasures[m]) || [];
+  for (let i = 0; i < b && i < beats.length; i++) tick += beats[i].dur || 0;
+  const targetQ = m * g.top * (4 / g.bottom) + tick / 24;
+  let best = m * npm;
+  let bestD = Infinity;
+  for (let i = m * npm; i < (m + 1) * npm; i++) {
+    const d = Math.abs(M.slotTimeQuarters(g, i) - targetQ);
+    if (d < bestD - 1e-9) { bestD = d; best = i; }
+  }
+  return best;
+}
+function syncGpSelFromGrid(inst, index) {
+  if (!gpEditActive() || inst === "sticking" || !Number.isFinite(index)) return;
+  const g = state.groove;
+  if (!M.gpHasAny(g)) return;
+  const pos = gpBeatAtSlot(g, index);
+  state.gpSel = { anchor: { m: pos.m, b: pos.b }, focus: { m: pos.m, b: pos.b } };
+  if (gpDrumLanes(g).some((l) => l.id === inst)) state.gpDrum = inst;
+  try { paintNoteLenBar(); } catch { /* ignore */ }
+}
+function paintGpGridSel() {
+  document.querySelectorAll("#grid .cell.gp-grid-sel").forEach((el) => el.classList.remove("gp-grid-sel"));
+  if (!gpEditActive() || !state.gpSel || !state.gpSel.focus || !M.gpHasAny(state.groove)) return;
+  const g = state.groove;
+  const f = state.gpSel.focus;
+  if (!g.gpMeasures[f.m] || !g.gpMeasures[f.m][f.b]) return;
+  const index = slotFromGpBeat(g, f.m, f.b);
+  const inst = gpCurrentLane(g).inst;
+  const cell = document.querySelector('#grid .cell[data-inst="' + inst + '"][data-i="' + index + '"]');
+  document.querySelectorAll("#grid .cell.note-sel").forEach((el) => { if (el !== cell) el.classList.remove("note-sel"); });
+  if (cell) cell.classList.add("gp-grid-sel");
+}
+
 function paintSheetNoteSel() {
   const overlay = sheetLoopOverlay();
   if (!overlay) return;
   const sel = state.noteSel;
   const g = state.groove;
-  const valid = sel && !state.loopSelecting && !voiceMode && !g.viewMode
+  // 20261228R20：編輯音符模式只留 GP 游標那一個淡藍框，不再另外畫格子選取的橘色框與「已選」標籤
+  const valid = sel && !gpEditActive() && !state.loopSelecting && !voiceMode && !g.viewMode
     && state.perm.kind === "none" && !printing && g[sel.inst] && g[sel.inst][sel.index];
   const svg = $("sheet") ? $("sheet").querySelector("svg") : null;
   const len = valid ? M.writtenNoteLen(g, sel.index, noteVoiceOf(sel.inst, sel.index)) : 0;
@@ -2896,6 +2951,7 @@ function gpCollectDomBeats() {
 }
 
 function paintGpOverlays() {
+  try { paintGpGridSel(); } catch { /* ignore */ }
   const overlay = sheetLoopOverlay();
   if (!overlay) return;
   overlay.querySelectorAll(".gp-sel-box, .gp-bar-warn").forEach((el) => el.remove());
@@ -5481,6 +5537,7 @@ function handleAction(el, event) {
     if (state.perm.kind !== "none") state.perm.kind = "none";
     closeFloaters();
     commit(next);
+    if (value && inst !== "sticking") syncGpSelFromGrid(inst, index);
     preview(inst, value);
   } else if (action === "batch") {
     const inst = el.dataset.inst;
@@ -5847,10 +5904,12 @@ function boot() {
         if (isOn) {
           if (state.noteSel && state.noteSel.inst === inst && state.noteSel.index === index) state.noteSel = null;
           setCell(inst, index, "toggle");
+          syncGpSelFromGrid(inst, index);
           return;
         }
         state.noteSel = { inst, index };
         setCell(inst, index, "toggle");
+        syncGpSelFromGrid(inst, index);
         return;
       }
       setCell(inst, index, "toggle");

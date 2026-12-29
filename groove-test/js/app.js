@@ -20,6 +20,7 @@ let startInVoiceMode = false;
 let startVoiceSound = "";
 // 20261229R26：Vocal 模式預設同時播放原本的鼓組；VocalDrums=0 表示關閉。
 let vocalDrums = true;
+let melodyStaffOn = true; // 20261230R29：人聲模式「顯示旋律譜」，預設開
 function loadInitialGroove() {
   const search = location.search || "";
   const voiceOf = (text) => /(?:^|[?&])Voice=1(?:&|$)/.test(text || "");
@@ -1561,7 +1562,9 @@ function buildSheetAnchors() {
     const startQ = minMeasure * parsed.barQ;
     const endQ = (maxMeasure + 1) * parsed.barQ;
     // 小節線當額外對位點：空小節、整小節休止符也對得到位置。
+    const melodyPair = voiceMode && melodyStaffOn && wrap.querySelector(".abcjs-staff.abcjs-v1");
     const barXs = [...wrap.querySelectorAll(".abcjs-bar")]
+      .filter((el) => !melodyPair || /(^|\s)abcjs-v0(\s|$)/.test(el.getAttribute("class") || ""))
       .map((el) => el.getBoundingClientRect())
       .filter((r) => r.height > 8)
       .map((r) => r.left + r.width / 2)
@@ -3974,7 +3977,7 @@ function renderNotation() {
   // 18pt is 1.5×. 20pt already lifted a four-letter word into a second lane at 1280.
   // Phones keep the default so the tighter systems do not get more crowded.
   const annotSize = compactType ? 12 : 18;
-  const staffSep = !compactType && hasAnnot ? 16 : 8;
+  let staffSep = !compactType && hasAnnot ? 16 : 8;
   const scale = narrow && !printing
     ? roomy ? 1.18 : g.division >= 48 ? 0.92 : 1.02
     : 1;
@@ -4005,7 +4008,8 @@ function renderNotation() {
   })();
   // Vocal 模式（非排列練習時）：五線譜畫標記的拍點音符＋音符下方歌詞，不畫鼓。
   const voiceStaff = voiceMode && state.perm.kind === "none";
-  const text2 = state.abcDirty ? text : M.toAbc(g, { systems, voiceMode: voiceStaff });
+  if (voiceStaff && melodyStaffOn) staffSep = Math.max(staffSep, 28);
+  const text2 = state.abcDirty ? text : M.toAbc(g, { systems, voiceMode: voiceStaff, melodyStaff: voiceStaff && melodyStaffOn });
   if (!state.abcDirty) $("abc").value = text2;
   // 畫的寬度：至少是版面的 56%（字和符頭夠大），格子越密就畫越寬，避免音符擠在一起重疊。
   const width = printing
@@ -4016,7 +4020,7 @@ function renderNotation() {
   const sheetText = text2
     .replace(/%%staffsep \d+/, `%%staffsep ${staffSep}`)
     .replace(/%%sysstaffsep \d+/, `%%sysstaffsep ${staffSep}`)
-    .replace(/\nK:C perc/, `\n%%annotationfont * ${annotSize}\n%%barnumbers 1\nK:C perc`);
+    .replace(/\nK:[^\n]+/, (m) => `\n%%annotationfont * ${annotSize}\n%%barnumbers 1${m}`);
   try {
     const tunes = window.ABCJS.renderAbc("sheet", sheetText, {
       add_classes: true,
@@ -4041,6 +4045,10 @@ function renderNotation() {
     $("warnings").textContent = `The chart could not be drawn. ${error.message || error}`;
   }
   enlargeNoteheads();
+  // 20261230R29：調號只留在下方旋律譜，人聲節奏譜上的調號藏起來（保留原本佔的寬度，小節仍對齊）。
+  if (voiceStaff && melodyStaffOn) {
+    document.querySelectorAll("#sheet .abcjs-key-signature.abcjs-v0").forEach((el) => { el.style.visibility = "hidden"; });
+  }
   // 人聲音符不是鼓，不畫幽靈音／開鈸等鼓記號上去。
   if (!state.abcDirty && !voiceStaff) paintRockschoolMarks(sourceGroove());
   shrinkShortLastLine();
@@ -5939,6 +5947,11 @@ function handleAction(el, event) {
     togglePitchPaste(false);
   } else if (action === "voice-mark") {
     toggleVoiceMark(Number(el.dataset.i));
+  } else if (action === "melody-staff") {
+    if (!voiceMode) return;
+    melodyStaffOn = !melodyStaffOn;
+    paintVocalMelody();
+    renderNotation();
   } else if (action === "vocal-drums") {
     if (!voiceMode) return;
     vocalDrums = !vocalDrums;
@@ -7109,6 +7122,14 @@ function paintVocalMelody() {
   if (drumsBtn) {
     drumsBtn.hidden = !voiceMode;
     drumsBtn.textContent = vocalDrums ? "鼓聲：開" : "鼓聲：關";
+  }
+  const melodyBtn = $("melodyStaffBtn");
+  if (melodyBtn) {
+    melodyBtn.hidden = !voiceMode;
+    melodyBtn.textContent = melodyStaffOn ? "顯示旋律譜：開" : "顯示旋律譜：關";
+    melodyBtn.setAttribute("aria-pressed", melodyStaffOn ? "true" : "false");
+  }
+  if (drumsBtn) {
     drumsBtn.setAttribute("aria-pressed", vocalDrums ? "true" : "false");
   }
   const sel = $("vocalKeySel");

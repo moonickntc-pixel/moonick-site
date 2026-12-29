@@ -2070,7 +2070,7 @@ function planSystems(g, { maxBars = 4, capacity = 64, minBars = 2 } = {}) {
   return out;
 }
 
-function toAbc(g, { systems = null, voiceMode = false } = {}) {
+function toAbc(g, { systems = null, voiceMode = false, melodyStaff = false } = {}) {
   const npm = notesPerMeasureOf(g);
   const unit = abcUnitFor(g);
   const lines = [
@@ -2089,7 +2089,7 @@ function toAbc(g, { systems = null, voiceMode = false } = {}) {
   ].filter(Boolean);
   const group = groupSize(g.division, g.top, g.bottom);
   // 人聲模式：五線譜改畫標記的拍點（單一聲部），不畫鼓；鼓的資料不動，關閉人聲模式就回來。
-  if (voiceMode) return toAbcVoice(g, lines, npm, unit, group, systems);
+  if (voiceMode) return toAbcVoice(g, lines, npm, unit, group, systems, melodyStaff);
   if (gpHasAny(g) && !g.split) return toAbcGp(g, systems);
   if (g.split && gpHasAny(g)) {
     const li = lines.findIndex((l) => l.startsWith("L:"));
@@ -2139,22 +2139,46 @@ function toAbc(g, { systems = null, voiceMode = false } = {}) {
  * 第 1 拍後半拍就是兩個 8 分音符，只標第 1 拍就是一個 4 分音符、其餘休止。
  * 整小節沒標記也沒歌詞才畫全休止符；取消標記，音符立刻跟著消失。
  */
-function toAbcVoice(g, lines, npm, unit, group, systems) {
-  const ctx = { hasHands: true, hasFeet: false };
+function voiceBarsOf(g, npm, unit, group, voice) {
   const bars = [];
   for (let m = 0; m < g.measures; m++) {
-    if (isSingleBeam32(g)) bars.push(sustainBar32(g, m, npm, ctx, "voice"));
-    else if (hasBeatDivs(g)) bars.push(layoutMixedBar(g, m, unit, "voice", ctx));
-    else bars.push(layoutUniformBar(g, m, npm, group, "voice", ctx));
+    // 每一小節重新計算臨時升降記號。
+    const ctx = { hasHands: true, hasFeet: false, melState: {} };
+    if (isSingleBeam32(g)) bars.push(sustainBar32(g, m, npm, ctx, voice));
+    else if (hasBeatDivs(g)) bars.push(layoutMixedBar(g, m, unit, voice, ctx));
+    else bars.push(layoutUniformBar(g, m, npm, group, voice, ctx));
   }
-  lines.push("V:1 perc stem=up");
-  if (!systems) {
-    lines.push(joinBars(bars));
+  return bars;
+}
+
+function toAbcVoice(g, lines, npm, unit, group, systems, melodyStaff = false) {
+  const bars = voiceBarsOf(g, npm, unit, group, "voice");
+  if (!melodyStaff) {
+    lines.push("V:1 perc stem=up");
+    if (!systems) {
+      lines.push(joinBars(bars));
+      return lines.join("\n");
+    }
+    let at = 0;
+    for (const count of systems) {
+      lines.push(bars.slice(at, at + count).map((bar) => bar + "|").join(""));
+      at += count;
+    }
     return lines.join("\n");
   }
+  // 20261230R29：旋律譜放在人聲節奏譜下方，原本那一行仍是第一個譜表，選取與簡譜位置不動。
+  const key = MELODY_ABC_KEY[VOCAL_KEYS.includes(g.vocalKey) ? g.vocalKey : "C"] || "C";
+  const ki = lines.findIndex((l) => l.startsWith("K:"));
+  if (ki >= 0) lines[ki] = "K:" + key;
+  const melody = voiceBarsOf(g, npm, unit, group, "melody");
+  lines.push("%%score 1 2");
+  lines.push("V:1 perc stem=up");
+  lines.push("V:2 treble");
+  const plan = systems || [g.measures];
   let at = 0;
-  for (const count of systems) {
-    lines.push(bars.slice(at, at + count).map((bar) => bar + "|").join(""));
+  for (const count of plan) {
+    lines.push("[V:1] " + bars.slice(at, at + count).map((bar) => bar + "|").join(""));
+    lines.push("[V:2] " + melody.slice(at, at + count).map((bar) => bar + "|").join(""));
     at += count;
   }
   return lines.join("\n");
@@ -2394,7 +2418,7 @@ function sustainBar32(g, m, npm, ctx, voice = "all") {
     let limit = start % 8 === 0 && next % 8 === 0 ? span : Math.min(span, beatEnd - start);
     // 32 分單聲部手腳合一：兩個聲部的上限都看，取小的。
     if (g.noteLens) {
-      for (const v of voice === "all" ? ["hands", "feet"] : [voice]) {
+      for (const v of voice === "all" ? ["hands", "feet"] : [voice === "melody" ? "voice" : voice]) {
         const cap32 = Number(g.noteLens[noteLenKey(v, m * npm + start)]);
         if (Number.isInteger(cap32) && cap32 >= 1) limit = Math.min(limit, cap32);
       }
@@ -2693,7 +2717,7 @@ function layoutMixedBar(g, m, unit, voice, ctx) {
     for (let c = 0; c < cells; c++) {
       const idx = tickIndex(g, m, b, c);
       tokens.push(abcToken(g, idx, voice, ctx));
-      const cap = g.noteLens ? Number(g.noteLens[noteLenKey(voice, idx)]) : NaN;
+      const cap = g.noteLens ? Number(g.noteLens[noteLenKey(voice === "melody" ? "voice" : voice, idx)]) : NaN;
       caps.push(Number.isInteger(cap) && cap >= 1 ? cap : null);
     }
     all.push(...tokens);
@@ -2932,7 +2956,7 @@ function barNoteCaps(g, m, npm, voice) {
   if (!g.noteLens || !Object.keys(g.noteLens).length) return null;
   const caps = [];
   for (let i = 0; i < npm; i++) {
-    const cap = Number(g.noteLens[noteLenKey(voice, m * npm + i)]);
+    const cap = Number(g.noteLens[noteLenKey(voice === "melody" ? "voice" : voice, m * npm + i)]);
     caps.push(Number.isInteger(cap) && cap >= 1 ? cap : null);
   }
   return caps.some((c) => c != null) ? caps : null;
@@ -3071,10 +3095,63 @@ function shouldAttachMark(voice, kind, parts, otherParts, ctx) {
   return true;
 }
 
+
+// 20261230R29：人聲旋律五線譜。簡譜音高依調性寫成高音譜表音名，調號已有的升降不重複寫，
+// 同一小節內前面改過的升降若不再適用，補上還原或新的升降記號。
+const MELODY_LETTERS = "CDEFGAB";
+const MELODY_LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const MELODY_TONIC_LETTER = { C: "C", G: "G", D: "D", A: "A", E: "E", B: "B", "F#": "F", F: "F", Bb: "B", Eb: "E", Ab: "A", Db: "D" };
+const MELODY_KEYSIG = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, "F#": 6, F: -1, Bb: -2, Eb: -3, Ab: -4, Db: -5 };
+const MELODY_ABC_KEY = { C: "C", G: "G", D: "D", A: "A", E: "E", B: "B", "F#": "F#", F: "F", Bb: "Bb", Eb: "Eb", Ab: "Ab", Db: "Db" };
+
+function melodyKeyAlter(key, letter) {
+  const n = MELODY_KEYSIG[key] || 0;
+  if (n > 0) return "FCGDAEB".slice(0, n).includes(letter) ? 1 : 0;
+  if (n < 0) return "BEADGCF".slice(0, -n).includes(letter) ? -1 : 0;
+  return 0;
+}
+
+function melodyAbcPitch(vocalKey, pitchStr, barState) {
+  const p = normalizePitch(pitchStr);
+  if (!p) return null;
+  const m = /^([#b]?)([1-7])(.*)$/.exec(p);
+  if (!m) return null;
+  const key = VOCAL_KEYS.includes(vocalKey) ? vocalKey : "C";
+  const midi = pitchToMidi(key, p);
+  if (midi == null) return null;
+  const tonicLetter = MELODY_TONIC_LETTER[key] || "C";
+  const letter = MELODY_LETTERS[(MELODY_LETTERS.indexOf(tonicLetter) + Number(m[2]) - 1) % 7];
+  let best = null;
+  for (let octave = 1; octave <= 8; octave++) {
+    const natural = (octave + 1) * 12 + MELODY_LETTER_PC[letter];
+    const alt = midi - natural;
+    if (Math.abs(alt) <= 2 && (!best || Math.abs(alt) < Math.abs(best.alt))) best = { octave, alt };
+  }
+  if (!best) return null;
+  const stateKey = letter + best.octave;
+  const current = barState && Object.prototype.hasOwnProperty.call(barState, stateKey)
+    ? barState[stateKey]
+    : melodyKeyAlter(key, letter);
+  let acc = "";
+  if (best.alt !== current) {
+    acc = best.alt === 2 ? "^^" : best.alt === 1 ? "^" : best.alt === 0 ? "=" : best.alt === -1 ? "_" : "__";
+  }
+  if (barState) barState[stateKey] = best.alt;
+  let name;
+  if (best.octave >= 5) name = letter.toLowerCase() + "'".repeat(best.octave - 5);
+  else name = letter + ",".repeat(Math.max(0, 4 - best.octave));
+  return acc + name;
+}
+
 function abcToken(g, idx, voice = "all", ctx = null) {
   // 人聲聲部：標記的拍點畫成中間線的音符 B（不對應任何鼓），沒標記就是休止符。
-  const isVoice = voice === "voice";
-  const parts = isVoice
+  const isMelody = voice === "melody";
+  const isVoice = voice === "voice" || isMelody;
+  const parts = isMelody
+    ? g.voiceMarks && g.voiceMarks[idx] && normalizePitch(g.pitches && g.pitches[idx])
+      ? [melodyAbcPitch(g.vocalKey || "C", g.pitches[idx], ctx && ctx.melState) || "z"]
+      : []
+    : isVoice
     ? g.voiceMarks && g.voiceMarks[idx]
       ? ["B"]
       : []
@@ -3110,7 +3187,7 @@ function abcToken(g, idx, voice = "all", ctx = null) {
       : "";
   const otherVoice = voice === "hands" ? "feet" : voice === "feet" ? "hands" : null;
   const otherParts = otherVoice ? abcVoiceParts(g, idx, otherVoice) : [];
-  const useLyric = lyric && (isVoice || shouldAttachMark(voice, "lyric", parts, otherParts, ctx));
+  const useLyric = lyric && !isMelody && (isVoice || shouldAttachMark(voice, "lyric", parts, otherParts, ctx));
   const useStick = stick && shouldAttachMark(voice, "stick", parts, otherParts, ctx);
   // 人聲模式歌詞寫在音符正下方，一個字對它標記的那個音符；鼓譜歌詞維持在上方。
   // Stickings always sit under the staff. Putting them above when there was no

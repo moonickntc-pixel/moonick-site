@@ -4452,6 +4452,15 @@ function shrinkShortLastLine() {
   const ref = units.reduce((a, b) => (b.bars > a.bars ? b : a), units[0]);
   for (const last of units.slice(-1)) {
     if (!(last.bars < ref.bars) || last.bars === 0) continue;
+    // 20261230R28：前一行為手動換行時，最後一行保留原本的整行寬度。
+    const indices = [];
+    last.w.querySelectorAll('[class*="abcjs-mm"]').forEach(e => {
+      const m = /abcjs-mm(\d+)/.exec(e.getAttribute('class'));
+      if (m) indices.push(+m[1]);
+    });
+    const first = indices.length ? Math.min(...indices) : 0;
+    const groove = sourceGroove();
+    if (first > 0 && M.hasBreakAfter(groove, first - 1)) continue;
     const f = last.bars / ref.bars;
     const targetRight = ref.left + f * (ref.right - ref.left);
     const span = last.right - last.left;

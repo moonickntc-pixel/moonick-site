@@ -6854,6 +6854,48 @@ function openPitchPop(index, anchor) {
   left = Math.max(6, Math.min(window.innerWidth - pw - 6, left));
   let top = r.bottom + 6;
   if (top + ph > window.innerHeight - 6) top = Math.max(6, r.top - ph - 6);
+  // 20261229R25：選音視窗避開拍點列，開著時也能直接點下一拍。
+  const dots = Array.from(document.querySelectorAll("#grid .voice-dot")).map((d) => ({
+    rect: d.getBoundingClientRect(), marked: d.classList.contains("on")
+  })).filter(({ rect }) => rect.width > 0 && rect.height > 0 &&
+    rect.bottom > 0 && rect.top < window.innerHeight &&
+    rect.right > 0 && rect.left < window.innerWidth);
+  if (dots.length) {
+    const rows = [];
+    dots.forEach(({ rect }) => {
+      const row = rows.find((q) => Math.abs(q.top - rect.top) < 8);
+      if (row) row.bottom = Math.max(row.bottom, rect.bottom);
+      else rows.push({ top: rect.top, bottom: rect.bottom });
+    });
+    const maxTop = Math.max(6, window.innerHeight - ph - 6);
+    const maxLeft = Math.max(6, window.innerWidth - pw - 6);
+    const tops = [top, 6, maxTop];
+    rows.forEach((q) => tops.push(q.bottom + 6, q.top - ph - 6));
+    let safeTop = 6;
+    ["brandbar", "top", "player", "loopSelBar"].forEach((id) => {
+      const el = $(id);
+      if (!el || el.hidden) return;
+      const q = el.getBoundingClientRect();
+      if (q.height > 0 && q.bottom > 0 && q.top < r.top) safeTop = Math.max(safeTop, q.bottom + 6);
+    });
+    tops.push(safeTop);
+    const lefts = [left, 6, maxLeft];
+    let best = null;
+    tops.forEach((t) => {
+      if (t < 6 || t > maxTop) return;
+      lefts.forEach((l) => {
+        let score = Math.abs(t - top) + Math.abs(l - left) * 0.5;
+        if (t < safeTop) score += 2000 + (safeTop - t);
+        dots.forEach(({ rect, marked }) => {
+          if (l < rect.right && l + pw > rect.left && t < rect.bottom && t + ph > rect.top) {
+            score += marked ? 10000 : 100;
+          }
+        });
+        if (!best || score < best.score) best = { top: t, left: l, score };
+      });
+    });
+    if (best) { top = best.top; left = best.left; }
+  }
   pop.style.left = left + "px";
   pop.style.top = top + "px";
 }
@@ -6887,7 +6929,6 @@ function bindVocalMelody() {
   if (sel) sel.addEventListener("change", () => setVocalKey(sel.value));
   // 20261223g 修正：#vocalPitchPop 在 index.html 裡放在 app.js 之後，boot 當下還不存在，
   // 直接綁在它身上的 click 從未生效（選盤任何音高都點不動）。改用 document 事件委派。
-  const pop = $("vocalPitchPop");
   document.addEventListener("click", (event) => {
     if (!(event.target.closest && event.target.closest("#vocalPitchPop"))) return;
     const b = event.target.closest("button");
@@ -6901,20 +6942,61 @@ function bindVocalMelody() {
     if (b.dataset.pitch != null) choosePitch(b.dataset.pitch);
   });
   // 音高標籤：搶在框選拖曳與圓圈切換之前處理
+  // 20261229R25：選音視窗開著時，點其他已標記圓圈直接換拍，不改動標記。
+  let dotPress = null;
   document.addEventListener("pointerdown", (event) => {
-    const tag = event.target.closest && event.target.closest(".voice-pitch");
+    if (event.isPrimary === false) return;
+    dotPress = null;
+    const target = event.target;
+    const current = $("vocalPitchPop"); // popup 在 app.js 之後，綁定時還不存在
+    const tag = target.closest && target.closest(".voice-pitch");
     if (tag) { event.stopPropagation(); return; }
-    if (pop && !pop.hidden && !(event.target.closest && event.target.closest("#vocalPitchPop"))) closePitchPop();
+    if (!current || current.hidden) return;
+    const dot = voiceMode && target.closest && target.closest(".voice-dot");
+    if (dot && event.button === 0) {
+      dotPress = { index: Number(dot.dataset.i), marked: dot.classList.contains("on") };
+      event.stopPropagation();
+      // 未標記的圓圈只收起視窗，不順手新增標記。
+      if (!dotPress.marked) closePitchPop();
+      return;
+    }
+    if (!(target.closest && target.closest("#vocalPitchPop"))) closePitchPop();
+  }, true);
+  document.addEventListener("touchstart", (event) => {
+    if (!voiceMode || !dotPress) return;
+    const dot = event.target.closest && event.target.closest(".voice-dot");
+    if (dot && Number(dot.dataset.i) === dotPress.index) event.stopPropagation();
   }, true);
   document.addEventListener("click", (event) => {
-    const tag = event.target.closest && event.target.closest(".voice-pitch");
-    if (!tag || !voiceMode) return;
+    if (!voiceMode || !event.target.closest) return;
+    const current = $("vocalPitchPop");
+    const tag = event.target.closest(".voice-pitch");
+    const press = event.detail === 0 ? null : dotPress;
+    dotPress = null;
+    if (!tag) {
+      const dot = event.target.closest(".voice-dot");
+      const open = current && !current.hidden;
+      if (!press && !(open && dot && event.detail === 0)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!dot || !dot.classList.contains("on")) {
+        closePitchPop();
+        return;
+      }
+      const i = Number(dot.dataset.i);
+      if (press && (press.index !== i || !press.marked)) {
+        closePitchPop();
+        return;
+      }
+      openPitchPop(i, dot.querySelector(".voice-pitch") || dot);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const dot = tag.closest(".voice-dot");
     if (!dot || !dot.classList.contains("on")) return;
     const i = Number(dot.dataset.i);
-    if (pitchPopIndex === i && pop && !pop.hidden) { closePitchPop(); return; }
+    if (pitchPopIndex === i && current && !current.hidden) { closePitchPop(); return; }
     openPitchPop(i, tag);
   }, true);
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") closePitchPop(); });
@@ -6989,6 +7071,12 @@ function layoutShiftY(el, dy) {
   const base = el.dataset.layBase != null ? el.dataset.layBase : (el.getAttribute("transform") || "");
   if (el.dataset.layBase == null) el.dataset.layBase = base;
   el.setAttribute("transform", (`translate(0 ${Math.round(next * 100) / 100}) ` + base).trim());
+  // 20261229R25：速度記號的符頭以內嵌 CSS 縮放，CSS 會蓋過 SVG 的 transform 屬性。
+  // 把同樣的位移加進 CSS，讓符頭跟符桿一起移動。
+  if (el.style && el.style.transform && el.closest && el.closest(".abcjs-tempo")) {
+    if (el.dataset.layCssBase == null) el.dataset.layCssBase = el.style.transform;
+    el.style.transform = "translateY(" + (Math.round(next * 100) / 100) + "px) " + el.dataset.layCssBase;
+  }
 }
 function layoutBoxOf(els) {
   let box = null;

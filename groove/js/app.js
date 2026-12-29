@@ -18,14 +18,18 @@ function readDraft() {
 
 let startInVoiceMode = false;
 let startVoiceSound = "";
+// 20261229R26：Vocal 模式預設同時播放原本的鼓組；VocalDrums=0 表示關閉。
+let vocalDrums = true;
 function loadInitialGroove() {
   const search = location.search || "";
   const voiceOf = (text) => /(?:^|[?&])Voice=1(?:&|$)/.test(text || "");
+  const drumsOf = (text) => !/(?:^|[?&])VocalDrums=0(?:&|$)/.test(text || "");
   const soundOf = (text) => {
     const m = /(?:^|[?&])(?:VocalSound|VoiceSound)=(piano|ah|bell|clap|mute)(?:&|$)/.exec(text || "");
     return m ? m[1] : "";
   };
   if (M.queryHasGroove(search)) {
+    vocalDrums = drumsOf(search);
     startInVoiceMode = voiceOf(search);
     startVoiceSound = soundOf(search);
     return M.fromQuery(search);
@@ -34,12 +38,14 @@ function loadInitialGroove() {
   try { draftRaw = localStorage.getItem(DRAFT_KEY) || ""; } catch { /* private mode */ }
   const draft = readDraft();
   if (draft) {
+    vocalDrums = drumsOf(draftRaw);
     startInVoiceMode = voiceOf(draftRaw);
     startVoiceSound = soundOf(draftRaw);
     return draft;
   }
   startInVoiceMode = voiceOf(search);
   startVoiceSound = soundOf(search);
+  vocalDrums = drumsOf(search);
   return M.fromQuery(search);
 }
 
@@ -156,6 +162,7 @@ function toQuery() {
   let q = M.toQuery(state.groove, { viewMode: document.body.classList.contains("viewing") });
   if (voiceMode) {
     q += "&Voice=1";
+    if (!vocalDrums) q += "&VocalDrums=0";
     const sound = metroSound();
     if (sound !== "voice") q += `&VoiceSound=${sound}`;
   }
@@ -945,9 +952,38 @@ function paintLoopSel(previewSel) {
   try { paintSheetLoopSel(sel, sheetDrag && sheetDrag.active ? sheetDrag.anchors : null); } catch { /* 譜面還沒畫好時先跳過，畫好會再補 */ }
 }
 
+// 20261229R26：鼓譜與 Vocal 分別記住使用者選的編輯／框選模式，不放進分享網址。
+const EDIT_MODES_KEY = "drumgrid-edit-modes";
+const editModes = { drum: null, vocal: null };
+try {
+  const saved = JSON.parse(localStorage.getItem(EDIT_MODES_KEY) || "null");
+  if (saved && typeof saved === "object") {
+    if (typeof saved.drum === "boolean") editModes.drum = saved.drum;
+    if (typeof saved.vocal === "boolean") editModes.vocal = saved.vocal;
+  }
+} catch { /* private mode */ }
+
+function saveEditModes() {
+  try { localStorage.setItem(EDIT_MODES_KEY, JSON.stringify(editModes)); } catch { /* private mode */ }
+}
+
+function prepareRestoredEditing() {
+  if (state.loopSelecting) return;
+  if (voiceMode) {
+    if (state.loopSel) state.loopSel = null;
+  } else if (!state.groove.viewMode) {
+    if (!M.gpHasAny(state.groove)) commit(M.ensureGpMeasures(state.groove), { history: false });
+    if (!state.gpSel && state.groove.gpMeasures && state.groove.gpMeasures[0] && state.groove.gpMeasures[0].length) {
+      state.gpSel = { anchor: { m: 0, b: 0 }, focus: { m: 0, b: 0 } };
+    }
+  }
+}
+
 function setLoopSelecting(on) {
   if (sheetDrag) cancelSheetDrag(false);
   state.loopSelecting = on;
+  editModes[voiceMode ? "vocal" : "drum"] = !!on;
+  saveEditModes();
   loopPending = null;
   loopDrag = null;
   if (!on && voiceMode) {
@@ -4516,9 +4552,12 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
   } else state.rotate = "1";
   // Vocal 模式：只放所選音色的拍點（人聲數拍／鋼琴／木魚／節拍音），大小鼓等鼓組一律不出聲；
   // 節拍器被關掉也照樣給拍點（預設 16 分），關閉Vocal 模式就恢復原本鼓聲。
-  const solo = g.metronomeSolo || voiceMode;
+  // 20261229R26：Vocal 模式可同時播放原本鼓組；節拍器關閉時不播節拍器。
+  const solo = g.metronomeSolo || (voiceMode && !vocalDrums);
   let hits = M.hitsForGroove(g, { solo });
-  const rate = voiceMode ? g.metronome || 16 : g.metronome || (solo ? 4 : 0);
+  const rate = voiceMode
+    ? g.metronome || (g.metronomeSolo ? 4 : 0)
+    : g.metronome || (solo ? 4 : 0);
   if (rate) hits = hits.concat(M.metronomeHits(g, { offset, rate, sound: metroTimbre() }));
   // 20261229R26：Vocal 模式開 Solo metronome 時只播節拍器。
   if (voiceMode && !g.metronomeSolo) hits = hits.concat(M.voiceMarkHits(g, { vocalSound: vocalBeatSound() }));
@@ -4595,7 +4634,7 @@ async function togglePlay() {
   if (playStarting) return;
   playStarting = true;
   kit.ensure();
-  const synthOnly = voiceMode && (metroSound() === "piano" || metroSound() === "wood");
+  const synthOnly = voiceMode && !vocalDrums && (metroSound() === "piano" || metroSound() === "wood");
   if (!synthOnly && !kit.has(kit.current)) setSampleStatus("載入音色中");
   try {
     if (!synthOnly) await kit.load(kit.current);
@@ -5179,10 +5218,23 @@ function paintVoiceBtn() {
   btn.setAttribute("aria-pressed", voiceMode ? "true" : "false");
   btn.textContent = voiceMode ? "🎤 Vocal 模式：開" : "🎤 Vocal 模式：關";
 }
-function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
+function setVoiceMode(on, { keepVoice = false, quiet = false, preserveMetronome = false } = {}) {
   if (on === voiceMode) { paintVoiceBtn(); return; }
   if (sheetDrag) cancelSheetDrag(false);
-  state.loopSelecting = true;
+  const fromKey = voiceMode ? "vocal" : "drum";
+  const toKey = on ? "vocal" : "drum";
+  if (preserveMetronome) {
+    // 開啟 Vocal 分享連結或草稿時，讀取 Vocal 自己記住的模式。
+    state.loopSelecting = typeof editModes.vocal === "boolean" ? editModes.vocal : true;
+  } else {
+    editModes[fromKey] = state.loopSelecting;
+    // 尚未選過的另一邊沿用目前模式，切換時不會突然跳回框選循環。
+    if (typeof editModes[toKey] === "boolean") state.loopSelecting = editModes[toKey];
+    else editModes[toKey] = state.loopSelecting;
+    try {
+      if (localStorage.getItem(EDIT_MODES_KEY) !== null) saveEditModes();
+    } catch { /* private mode */ }
+  }
   loopPending = null;
   loopDrag = null;
   state.noteSel = null;
@@ -5193,13 +5245,14 @@ function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
     document.body.classList.add("voice-mode");
     if (!state.groove.metronome || state.groove.viewMode) {
       const next = M.cloneGroove(state.groove);
-      if (!next.metronome) next.metronome = 16;
+      if (!next.metronome && !preserveMetronome) next.metronome = 16;
+      if (preserveMetronome && !next.metronome && next.metronomeSolo) next.metronome = 4;
       next.viewMode = false;
       commit(next, { history: false });
     } else {
       paint();
     }
-    if (!quiet) toast(`🎤 Vocal 模式：拍點音色「${VOCAL_SOUND_LABELS[vocalBeatSound()]}」與節拍器分開發聲、不放鼓；按播放列模式鈕可切到標記拍點`, 4200);
+    if (!quiet) toast(`🎤 Vocal 模式：拍點音色「${VOCAL_SOUND_LABELS[vocalBeatSound()]}」與節拍器分開發聲`, 4200);
   } else {
     const prev = voicePrev || { metronome: state.groove.metronome };
     voiceMode = false;
@@ -5219,6 +5272,7 @@ function setVoiceMode(on, { keepVoice = false, quiet = false } = {}) {
     }
     if (!quiet) toast("Vocal 模式關閉：鼓組格子與鼓聲都回來了。按播放列模式鈕可切到「目前：✏️ 編輯音符」", 3200);
   }
+  prepareRestoredEditing();
   paintVoiceBtn();
   paintLoopSel();
   paintNoteLenBar();
@@ -5638,6 +5692,17 @@ function handleAction(el, event) {
     togglePitchPaste(false);
   } else if (action === "voice-mark") {
     toggleVoiceMark(Number(el.dataset.i));
+  } else if (action === "vocal-drums") {
+    if (!voiceMode) return;
+    vocalDrums = !vocalDrums;
+    paintVocalMelody();
+    writeUrl();
+    retimeSoon();
+    if (vocalDrums && transport.playing) {
+      kit.load(kit.current).then(() => {
+        if (voiceMode && vocalDrums) retimeSoon();
+      }).catch(() => setSampleStatus("載入音色失敗"));
+    }
   } else if (action === "metro-options") openMetroOptions(event);
   else if (action === "permutations") {
     state.permOpen = !state.permOpen;
@@ -5848,7 +5913,7 @@ function handleAction(el, event) {
 }
 
 function openShare(compact) {
-  const voiceQ = voiceMode ? `&Voice=1&VocalSound=${vocalBeatSound()}` : "";
+  const voiceQ = voiceMode ? "&Voice=1&VocalSound=" + vocalBeatSound() + (vocalDrums ? "" : "&VocalDrums=0") : "";
   const query = compact ? `c=${encodeURIComponent(M.toCompact(state.groove))}${voiceQ}` : toQuery();
   const url = `${location.origin}${location.pathname}?${query}`;
   const embed = `<iframe src="${url}${url.includes("Mode=view") ? "" : "&Mode=view"}" width="100%" height="460" style="border:0" title="Drumgrid groove"></iframe>`;
@@ -6091,6 +6156,7 @@ function applySchool(school) {
 }
 
 function boot() {
+  if (!startInVoiceMode && typeof editModes.drum === "boolean") state.loopSelecting = editModes.drum;
   applySchool(initialSchool());
   renderDivisions();
   paint();
@@ -6105,8 +6171,9 @@ function boot() {
   bindStickyPlayer();
   if (startInVoiceMode) {
     if (startVoiceSound) setVocalBeatSound(startVoiceSound);
-    setVoiceMode(true, { quiet: true });
+    setVoiceMode(true, { quiet: true, preserveMetronome: true });
   }
+  if (!startInVoiceMode) prepareRestoredEditing();
   initGridFold();
   installSingleMeasureTap();
   syncTopUndo();
@@ -6791,6 +6858,12 @@ function vocalPitchAt(i) {
 function paintVocalMelody() {
   const wrap = $("vocalMelodyWrap");
   if (wrap) wrap.hidden = !voiceMode;
+  const drumsBtn = $("vocalDrumsBtn");
+  if (drumsBtn) {
+    drumsBtn.hidden = !voiceMode;
+    drumsBtn.textContent = vocalDrums ? "鼓聲：開" : "鼓聲：關";
+    drumsBtn.setAttribute("aria-pressed", vocalDrums ? "true" : "false");
+  }
   const sel = $("vocalKeySel");
   const key = state.groove.vocalKey || "C";
   if (sel && sel.value !== key) sel.value = key;

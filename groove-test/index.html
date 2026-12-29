@@ -415,6 +415,13 @@ body.voice-mode .voice-hint{display:none!important}
   body.voice-mode #vocalPastePitchBtn{justify-self:start;min-height:32px}
 }
 </style>
+    <!-- 20261229R25：Vocal 模式拍點下方的拍子唸法 -->
+    <style id="vocalCountStyle">
+.voice-count{display:none}
+body.voice-mode #grid .voice-count{display:block;flex:none;width:100%;height:18px;margin:0;padding:0;line-height:18px;text-align:center;font-size:12px;font-weight:600;color:#333;white-space:nowrap;letter-spacing:-.3px;pointer-events:none;user-select:none;-webkit-user-select:none}
+body.voice-mode #grid .voice-count.downbeat{font-weight:800;color:#222}
+@media(max-width:600px){body.voice-mode #grid .voice-count{font-size:11px;height:17px;line-height:17px;letter-spacing:-.5px}body.voice-mode #grid .voice-count.dense{height:32px;line-height:16px;position:relative}body.voice-mode #grid .voice-count.alternate{padding-top:16px;box-sizing:border-box}}
+    </style>
 </head>
   <body>
     <div id="app">

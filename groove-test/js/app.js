@@ -722,6 +722,12 @@ function paintGrid() {
         }
         const marked = !!(g.voiceMarks && g.voiceMarks[i]);
         cells += `<button type="button" class="voice-dot${marked ? " on" : ""}" data-action="voice-mark" data-i="${i}" aria-pressed="${marked ? "true" : "false"}" aria-label="第 ${m + 1} 小節第 ${b + 1} 拍${c ? `第 ${c + 1} 格` : ""}拍點${marked ? "，已標記，再點一次取消" : "，點一下標記"}">${voiceMode && marked ? (() => { const vp = M.normalizePitch(g.pitches && g.pitches[i]); return `<i class="voice-pitch${vp ? "" : " empty"}" aria-hidden="true" title="點這裡選簡譜音高">${vp || "♪"}</i>` })() : ""}<span aria-hidden="true"></span></button>`;
+        if (voiceMode) {
+          const count = M.countSyllable(g, i);
+          let dense = false;
+          for (let k = 0; k < g.top; k++) if (M.cellsPerBeat(g, m, k) >= 6) dense = true;
+          cells += '<div class="voice-count' + (c === 0 ? ' downbeat' : '') + (dense ? ' dense' : '') + (dense && c % 2 ? ' alternate' : '') + '" data-i="' + i + '" aria-hidden="true">' + escapeAttr(String(count == null ? "" : count)) + '</div>';
+        }
         if (showStick) cells += cellHtml("sticking", i, g.sticking[i], true);
         for (const [inst, , shown] of rows) {
           cells += cellHtml(inst, i, g[inst][i], shown);
@@ -7059,6 +7065,85 @@ function paintStaffPitches() {
   }
 }
 
+// 20261229R25：鼓譜手法列選了 Counts 時，Vocal 模式也在五線譜下方顯示既有的拍子唸法。
+function paintStaffCounts() {
+  const svgs = [...document.querySelectorAll("#sheet svg")];
+  svgs.forEach((svg) => svg.querySelectorAll(".voice-staff-count").forEach((el) => el.remove()));
+  if (!voiceMode || state.perm.kind !== "none") return;
+  const g = state.groove;
+  if (!g.showStickings || !Array.isArray(g.sticking) || !g.sticking.includes("C")) return;
+  const anchors = buildSheetAnchors();
+  if (!anchors || !anchors.systems) return;
+  const size = 12;
+  for (let m = 0; m < g.measures; m++) {
+    for (let b = 0; b < g.top; b++) {
+      const cells = M.cellsPerBeat(g, m, b);
+      for (let c = 0; c < cells; c++) {
+        const i = M.tickIndex(g, m, b, c);
+        if (g.sticking[i] !== "C") continue;
+        const q = M.slotTimeQuarters(g, i);
+        const si = anchors.systems.findIndex((sys) => q >= sys.startQ - 1e-6 && q < sys.endQ - 1e-6);
+        if (si < 0) continue;
+        const sys = anchors.systems[si];
+        let sx = null;
+        const exact = sys.anchors.find((a) => Math.abs(a.q - q) < 1e-4);
+        if (exact) sx = exact.x;
+        else {
+          const pts = sys.points;
+          for (let k = 0; k < pts.length - 1; k++) {
+            const a = pts[k], z = pts[k + 1];
+            if (q >= a.q && q <= z.q && z.q > a.q) {
+              sx = a.x + (z.x - a.x) * (q - a.q) / (z.q - a.q);
+              break;
+            }
+          }
+          if (sx == null && pts.length) {
+            if (q < pts[0].q) sx = Math.max(sys.left, pts[0].x - (pts[0].q - q) * 12);
+            else sx = pts[pts.length - 1].x;
+          }
+        }
+        if (sx == null) continue;
+        const svg = anchors.svg || svgs[0];
+        const wrap = svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")[sys.index];
+        const staff = wrap && wrap.querySelector(".abcjs-staff");
+        if (!staff) continue;
+        const box = svg.getBoundingClientRect(), sr = staff.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+        if (!box.width || !box.height) continue;
+        const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        t.setAttribute("class", "voice-staff-count");
+        t.setAttribute("data-i", String(i));
+        t.setAttribute("x", String(vb.x + (sx - box.left) * vb.width / box.width));
+        t.setAttribute("y", String(vb.y + (sr.bottom - box.top) * vb.height / box.height + size + 4));
+        t.setAttribute("text-anchor", "middle");
+        t.setAttribute("font-size", String(size));
+        t.setAttribute("font-weight", c === 0 ? "800" : "600");
+        t.setAttribute("font-family", "'Noto Sans TC','PingFang TC',Arial,sans-serif");
+        t.setAttribute("fill", "#333333");
+        t.style.pointerEvents = "none";
+        t.textContent = M.countSyllable(g, i);
+        wrap.appendChild(t);
+      }
+    }
+  }
+  // 手機窄譜上的密集唸法分成上下兩行，保留原本字級。
+  document.querySelectorAll("#sheet .abcjs-staff-wrapper").forEach((wrap) => {
+    const counts = [...wrap.querySelectorAll(".voice-staff-count")];
+    let crowded = false;
+    if (window.innerWidth <= 600 && counts.length) {
+      for (let k = 0; k < g.top * g.measures; k++) {
+        if (M.cellsPerBeat(g, Math.floor(k / g.top), k % g.top) >= 6) crowded = true;
+      }
+    }
+    for (let k = 1; k < counts.length; k++) {
+      const a = counts[k - 1].getBoundingClientRect(), b = counts[k].getBoundingClientRect();
+      if (a.right > b.left - 2) { crowded = true; break; }
+    }
+    if (crowded) counts.forEach((el, k) => {
+      if (k % 2) el.setAttribute("y", String(parseFloat(el.getAttribute("y")) + size + 2));
+    });
+  });
+}
+
 // ---- 20261223g：五線譜文字分層防重疊 ----
 // 每一行由上到下固定分成：速度記號（♩ = 80）→ 黃色「第N小節」標籤 → 譜上方歌詞（鼓譜）／Vocal 簡譜
 // → 五線譜本體（含符桿、符尾、鼓記號）→ 譜下方歌詞（Vocal）與棒法。各層垂直高度帶互不交集，
@@ -7120,12 +7205,13 @@ function layoutStaffText(svg) {
     const labels = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-bar-number, .bar-label-bg")]);
     const pitches = grp.flatMap((x) => [...x.querySelectorAll(".vp-staff")]);
     const annos = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-annotation")]);
+    const counts = grp.flatMap((x) => [...x.querySelectorAll(".voice-staff-count")]);
     const lyricAbove = [], lyricBelow = [];
     for (const a of annos) {
       let b; try { b = a.getBBox(); } catch { continue; }
       (b.y + b.height / 2 < staffMid ? lyricAbove : lyricBelow).push(a);
     }
-    const special = new Set([...tempo, ...labels, ...pitches, ...annos]);
+    const special = new Set([...tempo, ...labels, ...pitches, ...annos, ...counts]);
     const body = grp.flatMap((x) => [...x.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle")]).filter((el) => {
       if (special.has(el)) return false;
       if (el.closest(".abcjs-tempo") || el.closest("text.abcjs-annotation")) return false;
@@ -7154,9 +7240,15 @@ function layoutStaffText(svg) {
     const topLocal = cursor + gap;
     // 譜下方
     let bottomLocal = bodyBox.bottom;
+    const countBox = layoutBoxOf(counts);
+    if (countBox) {
+      const dy = bodyBox.bottom + gap + 1 - countBox.top;
+      counts.forEach((el) => layoutShiftY(el, dy));
+      bottomLocal = countBox.bottom + dy;
+    }
     const belowBox = layoutBoxOf(lyricBelow);
     if (belowBox) {
-      const dy = bodyBox.bottom + gap + 1 - belowBox.top;
+      const dy = bottomLocal + gap + 1 - belowBox.top;
       lyricBelow.forEach((el) => layoutShiftY(el, dy));
       bottomLocal = Math.max(bottomLocal, belowBox.bottom + dy);
     }
@@ -7290,5 +7382,6 @@ function refitStaffViewBox(svg) {
 }
 function layoutAllStaffText() {
   try { paintStaffPitches(); } catch (e) { /* 簡譜畫不出來不影響譜面 */ }
+  try { paintStaffCounts(); } catch (e) { /* 數拍標示畫不出來不影響譜面 */ }
   document.querySelectorAll("#sheet svg").forEach((svg) => { try { layoutStaffText(svg); } catch (e) { /* ignore */ } });
 }

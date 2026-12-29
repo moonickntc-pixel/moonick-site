@@ -5937,13 +5937,13 @@ function startPressWatch(event) {
 }
 const SCHOOLS = {
   rhythm: {
-    name: "慕尼克",
-    logo: "images/moonick-logo.png",
-    home: "https://moonickmusic.com/",
-    homeLabel: "← 回慕尼克官網",
-    og: "og-moonick.png",
+    name: "節奏感",
+    logo: "images/musicdance-logo.png",
+    home: "https://www.musicdance.com.tw/",
+    homeLabel: "← 回節奏感官網",
+    og: "og-rhythm.png",
     color: "#2c4a3c",
-    alt: "慕尼克鼓譜編寫工具：格子鼓譜與歌詞",
+    alt: "節奏感鼓譜編寫工具：格子鼓譜與歌詞",
   },
   moonick: {
     name: "慕尼克",
@@ -5958,7 +5958,7 @@ const SCHOOLS = {
 
 function hostSchool() {
   const host = location.hostname.toLowerCase().replace(/\.$/, "");
-  if (host === "musicdance.com.tw" || host.endsWith(".musicdance.com.tw")) return "moonick";
+  if (host === "musicdance.com.tw" || host.endsWith(".musicdance.com.tw")) return "rhythm";
   if (host === "moonickmusic.com" || host.endsWith(".moonickmusic.com")) return "moonick";
   return "";
 }

@@ -4520,7 +4520,8 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
   let hits = M.hitsForGroove(g, { solo });
   const rate = voiceMode ? g.metronome || 16 : g.metronome || (solo ? 4 : 0);
   if (rate) hits = hits.concat(M.metronomeHits(g, { offset, rate, sound: metroTimbre() }));
-  if (voiceMode) hits = hits.concat(M.voiceMarkHits(g, { vocalSound: vocalBeatSound() }));
+  // 20261229R26：Vocal 模式開 Solo metronome 時只播節拍器。
+  if (voiceMode && !g.metronomeSolo) hits = hits.concat(M.voiceMarkHits(g, { vocalSound: vocalBeatSound() }));
   hits.sort((a, b) => a.time - b.time);
   const spq = 60 / tempo;
   // 框選循環：只留框內的鼓點和節拍器，時間平移到框選起點為 0，這一圈長度就是框的長度。

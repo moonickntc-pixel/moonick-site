@@ -986,7 +986,7 @@ function cancelLoopPending() {
   paintLoopSel();
 }
 
-function applyLoopSel(sel) {
+function applyLoopSel(sel, silent) {
   state.loopSel = sel;
   if (!applyingLabelLoop) labelLoopAnchor = null;
   loopPending = null;
@@ -999,7 +999,7 @@ function applyLoopSel(sel) {
     mp3ForceSeek = true;
   }
   // 20261223f：框選完成時上方框選列已顯示狀態，不再彈黑框 toast 蓋住五線譜；清除時只給短提示
-  if (!sel) toast("已清除框選", 1400);
+  if (!sel) { if (!silent) toast("已清除框選", 1400); }
   else { const t = $("toast"); if (t) { clearTimeout(toast._t); t.hidden = true; } } // 20261223f：框選完成就收掉「起點已標記」提示
   if (sel) touchFocusLoop();
   try { paintGridFold(); } catch { /* ignore */ } // 20261223f：更新框選列「編輯格子」鈕
@@ -2316,7 +2316,11 @@ function bindSheetLoopSelect() {
       const tapMoved = Math.max(drag.moved || 0,
         point && point.clientX != null ? Math.hypot(point.clientX - drag.startX, point.clientY - drag.startY) : 0);
       if (!cancelled && !drag.scrolled && tapMoved < LOOP_TAP_MAX_PX) {
-        if (gpEditActive()) gpClickAt({ x: drag.startX, y: drag.startY, shiftKey: !!(event && event.shiftKey) });
+        if (gpEditActive()) {
+          const clickPoint = { x: drag.startX, y: drag.startY, shiftKey: !!(event && event.shiftKey), touch: drag.pointerType !== "mouse" };
+          gpClickAt(clickPoint);
+          if (!gpIsStaffEditPoint(clickPoint, clickPoint.touch)) return;
+        }
         else editSheetNoteAt({ x: drag.startX, y: drag.startY });
         touchFocusMeasure({ x: drag.startX, y: drag.startY });
       }
@@ -2519,6 +2523,38 @@ function bindSheetLoopSelect() {
   wrap.addEventListener("touchcancel", onTouchEnd(true), { passive: false });
   window.addEventListener("touchend", onTouchEnd(false), { passive: false });
   window.addEventListener("touchcancel", onTouchEnd(true), { passive: false });
+
+  // 20261229R24：編輯模式點譜面以外的頁面空白處，取消選取；捲動、拖曳與操作控制項不算。
+  let outsideBlankPress = null;
+  const outsideBlankTarget = (target) => !!(target && target.closest
+    && !wrap.contains(target)
+    && !target.closest("#grid, #rail, #player, #top, #toolbar, #noteLenBar, #loopSelBar, #splitter, #menu, #popover, #modal, #vocalPitchPop, #vocalPitchPaste, #permPanel, [data-label-m], [data-label], [data-action], [data-metro], button, a, input, select, textarea, label, summary, [contenteditable], [role='button'], [role='dialog'], [role='menu'], .voice-dot"));
+  document.addEventListener("pointerdown", (event) => {
+    outsideBlankPress = null;
+    if (!gpEditActive() || !event.isPrimary) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!outsideBlankTarget(event.target)) return;
+    if (event.target === document.documentElement) {
+      const root = document.documentElement;
+      if (event.clientX >= root.clientWidth || event.clientY >= root.clientHeight) return;
+    }
+    outsideBlankPress = { id: event.pointerId, x: event.clientX, y: event.clientY, touch: event.pointerType !== "mouse" };
+  }, true);
+  document.addEventListener("pointermove", (event) => {
+    if (outsideBlankPress && event.pointerId === outsideBlankPress.id
+        && Math.hypot(event.clientX - outsideBlankPress.x, event.clientY - outsideBlankPress.y) >= (outsideBlankPress.touch ? LOOP_TAP_MAX_PX : 6)) {
+      outsideBlankPress = null;
+    }
+  }, true);
+  document.addEventListener("pointercancel", () => { outsideBlankPress = null; }, true);
+  document.addEventListener("pointerup", (event) => {
+    const press = outsideBlankPress;
+    outsideBlankPress = null;
+    if (!press || press.id !== event.pointerId || !gpEditActive()) return;
+    const limit = press.touch ? LOOP_TAP_MAX_PX : 6;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= limit) return;
+    if (outsideBlankTarget(event.target)) gpClearSelectionFromBlank();
+  }, true);
 
   wrap.addEventListener("contextmenu", (event) => {
     if (sheetDrag && sheetDrag.active) event.preventDefault();
@@ -3138,8 +3174,56 @@ function gpNearestBeatAtPoint(point) {
   return best;
 }
 
+// 20261229R24：編輯模式只有點在五線譜（含上下一點的鼓位）或實際音符、休止符上才移動游標。
+function gpIsStaffEditPoint(point, touch) {
+  const sheet = $("sheet");
+  if (!sheet) return true;
+  const staffs = Array.from(sheet.querySelectorAll(".abcjs-staff"))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0);
+  if (!staffs.length) return true;
+  for (const r of staffs) {
+    const stepPx = Math.max(1, r.height / 8);
+    if (point.x >= r.left && point.x <= r.right
+        && point.y >= r.top - stepPx * (touch ? 3.6 : 3.2)
+        && point.y <= r.bottom + stepPx * (touch ? 2.4 : 2.2)) return true;
+  }
+  const pad = touch ? 6 : 3;
+  const marks = sheet.querySelectorAll(
+    "g.abcjs-note .abcjs-notehead, g.abcjs-note .abcjs-stem, g.abcjs-rest, .abcjs-beam-elem"
+  );
+  for (const el of marks) {
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    if (point.x >= r.left - pad && point.x <= r.right + pad
+        && point.y >= r.top - pad && point.y <= r.bottom + pad) return true;
+  }
+  return false;
+}
+
+function gpClearSelectionFromBlank() {
+  const hadSelection = !!(state.gpSel || state.noteSel);
+  state.gpSel = null;
+  state.noteSel = null;
+  if (state.loopSel || loopPending) {
+    applyLoopSel(null, true);
+    labelLoopAnchor = null;
+    loopPending = null;
+  }
+  if (hadSelection) {
+    document.querySelectorAll("#grid .cell.note-sel").forEach((el) => el.classList.remove("note-sel"));
+  }
+  paintNoteLenBar();
+  paintGpOverlays();
+  paintSheetNoteSel();
+}
+
 function gpClickAt(point) {
   if (!gpEditActive()) return;
+  if (!gpIsStaffEditPoint(point, !!point.touch)) {
+    gpClearSelectionFromBlank();
+    return;
+  }
   gpEnsureCurrentGroove();
   const hit = gpNearestBeatAtPoint(point);
   if (!hit) return;

@@ -3129,6 +3129,21 @@ function gpDeleteSelected() {
   };
   const items = range.items.filter(({ m, b }) => next.gpMeasures[m] && next.gpMeasures[m][b]);
   if (!items.length) return false;
+  // 20261229R21：框選一段（兩個以上拍位）時，刪除只把框到的拍位原地清成休止符，
+  // 保留時值、小節拍數不變、後面不往前擠；單選一顆維持原本兩段刪除。
+  if (items.length > 1) {
+    let changed = false;
+    for (const { m, b } of items) {
+      const beat = next.gpMeasures[m][b];
+      if (beat.notes && Object.keys(beat.notes).length) { beat.notes = {}; changed = true; }
+      touched.add(m);
+    }
+    if (changed) {
+      for (const m of touched) M.syncGpMeasureToGrid(next, m);
+      commit(next);
+    }
+    return true;
+  }
   const what = voice === 'feet' ? '腳部' : voice === 'hands' ? '手部' : '';
   const anyVoiceNotes = items.some(({ m, b }) => voiceHas(next.gpMeasures[m][b]));
   if (anyVoiceNotes) {
@@ -3225,9 +3240,34 @@ function gpAdjustDurSelected(delta) {
   for (const { m, b } of range.items) {
     const beat = next.gpMeasures[m] && next.gpMeasures[m][b];
     if (!beat) continue;
+    const oldDur = beat.dur;
     const nd = M.gpStepDur(beat.dur, delta);
     if (nd !== beat.dur) {
       beat.dur = nd;
+      const arr = next.gpMeasures[m];
+      if (nd < oldDur) {
+        // 縮短時值：空出來的時間補成休止符，小節拍數不變，後面才有位置可以繼續輸入。
+        let startTick = 0;
+        for (let i = 0; i < b; i++) startTick += arr[i].dur || 0;
+        const rests = M.gpSplitRestTicks(oldDur - nd, startTick + nd, M.gpBeatTicks(next));
+        arr.splice(b + 1, 0, ...rests);
+      } else if (nd > oldDur) {
+        // 延長時值：只吃掉後面的休止符，不吃掉後面的音符。
+        let need = nd - oldDur;
+        let j = b + 1;
+        while (need > 0 && j < arr.length) {
+          const nb = arr[j];
+          const empty = !nb.notes || !Object.keys(nb.notes).length;
+          if (!empty) break;
+          if (nb.dur <= need) {
+            need -= nb.dur;
+            arr.splice(j, 1);
+          } else {
+            nb.dur -= need;
+            need = 0;
+          }
+        }
+      }
       touched.add(m);
       changed = true;
     }
@@ -3347,6 +3387,30 @@ function gpMoveCursor(dir) {
   // dir > 0: move right, or append new beat / next measure just like GP8!
   const beats = g.gpMeasures[m] || [];
   if (b + 1 < beats.length) {
+    const cur = beats[b];
+    const nxt = beats[b + 1];
+    const nextEmpty = nxt && (!nxt.notes || !Object.keys(nxt.notes).length);
+    // 下一格是比較長的休止符時，依目前這顆的時值切開，八分音符才能一格一格往後寫。
+    if (cur && nextEmpty && nxt.dur > cur.dur && cur.dur >= 3) {
+      const next = M.ensureGpMeasures(g);
+      const arr = next.gpMeasures[m];
+      let startTick = 0;
+      for (let i = 0; i <= b; i++) startTick += arr[i].dur || 0;
+      const pieces = [];
+      let left = arr[b + 1].dur;
+      let pos = startTick;
+      while (left > 0) {
+        const take = Math.min(cur.dur, left);
+        pieces.push({ dur: take, notes: {}, lyric: "" });
+        left -= take;
+        pos += take;
+      }
+      arr.splice(b + 1, 1, ...pieces);
+      M.syncGpMeasureToGrid(next, m);
+      state.gpSel = { anchor: { m, b: b + 1 }, focus: { m, b: b + 1 } };
+      commit(next);
+      return true;
+    }
     b++;
     state.gpSel = { anchor: { m, b }, focus: { m, b } };
     paintNoteLenBar();
@@ -4210,6 +4274,34 @@ function speedTargetTempo(speed, elapsed) {
 }
 let speedClockStart = null;
 
+// 20261229R21：編輯音符模式下沒有框選循環時，按播放從五線譜游標那一拍開始，
+// 播到最後一圈結束後照原本整首循環回第 1 小節。有框選循環時仍只循環框選段。
+let playFromQ = 0;
+let playFromPending = false;
+let playFromLoop = null; // 從游標開始的那一圈：{ start, end } 音訊時間
+function gpCursorStartQ(g) {
+  if (!gpEditActive() || !state.gpSel || !state.gpSel.focus) return 0;
+  if (!M.gpHasAny(g)) return 0;
+  const f = state.gpSel.focus;
+  const beats = g.gpMeasures[f.m];
+  if (!Array.isArray(beats)) return 0;
+  let tick = 0;
+  for (let i = 0; i < f.b && i < beats.length; i++) tick += beats[i].dur || 0;
+  const q = f.m * g.top * (4 / g.bottom) + tick / 24;
+  const total = g.measures * g.top * (4 / g.bottom);
+  return q > 1e-6 && q < total - 1e-6 ? q : 0;
+}
+function playFromActiveNow() {
+  if (!playFromLoop || !kit.context) return false;
+  const now = kit.context.currentTime;
+  return now >= playFromLoop.start - 0.05 && now < playFromLoop.end - 0.005;
+}
+function playbackStartQ() {
+  const sel = state.perm.kind === "none" ? normalizedLoopSel() : null;
+  if (sel) return sel.startQ;
+  return playFromActiveNow() ? playFromQ : 0;
+}
+
 function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = false }) {
   let tempo = state.groove.tempo;
   if (state.speed.on) {
@@ -4251,7 +4343,14 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
   const spq = 60 / tempo;
   // 框選循環：只留框內的鼓點和節拍器，時間平移到框選起點為 0，這一圈長度就是框的長度。
   // 排列練習播放的是練習譜，框選不套用。
-  const sel = state.perm.kind === "none" ? normalizedLoopSel(g) : null;
+  let sel = state.perm.kind === "none" ? normalizedLoopSel(g) : null;
+  if (!sel && playFromPending && playFromQ > 0 && (first || (retime && playFromActiveNow()))) {
+    sel = { startQ: playFromQ, endQ: g.measures * g.top * (4 / g.bottom), fromCursor: true };
+  }
+  if (first) {
+    playFromPending = !!(sel && sel.fromCursor);
+    playFromLoop = null;
+  }
   if (sel) {
     hits = hits
       .filter((hit) => hit.q != null && hit.q >= sel.startQ - 1e-9 && hit.q < sel.endQ - 1e-9)
@@ -4279,6 +4378,15 @@ function buildLoop({ first, elapsed, retime = false, countIn: keepCountIn = fals
     });
     countIn = introDur;
     duration += introDur;
+  }
+  if (kit.context) {
+    const nowT = kit.context.currentTime;
+    if (first && sel && sel.fromCursor) {
+      playFromLoop = { start: nowT - 0.1, end: nowT + duration + 0.15 };
+    } else if (retime && sel && sel.fromCursor && playFromLoop) {
+      // 播放中改速度：這一圈長度跟著變，結束時間重估
+      playFromLoop.end = Math.max(nowT, playFromLoop.start) + duration + 0.15;
+    }
   }
   return { hits, duration, countIn, slotTimes };
 }
@@ -4311,6 +4419,13 @@ async function togglePlay() {
     state.speed.base = null;
     state.speed.applied = null;
     state.rotate = "1";
+    playFromQ = 0;
+    playFromPending = false;
+    playFromLoop = null;
+    if (!(state.perm.kind === "none" && normalizedLoopSel())) {
+      const cq = gpCursorStartQ(state.groove);
+      if (cq > 0) { playFromQ = cq; playFromPending = true; }
+    }
     await transport.toggle(buildLoop, { skipLoad: synthOnly });
     // 排在開始播放之後讀，這個時間才不會早於播放器內部的起算時間（否則會一直重複重排）。
     speedClockStart = kit.context ? kit.context.currentTime : null;
@@ -6272,8 +6387,7 @@ function mp3SecAtQuarters(q) {
   return mp3.offset + (q * 60) / base;
 }
 function mp3LoopStartSec() {
-  const sel = state.perm.kind === "none" ? normalizedLoopSel() : null;
-  return mp3SecAtQuarters(sel ? sel.startQ : 0);
+  return mp3SecAtQuarters(playFromPending && playFromQ > 0 && !(state.perm.kind === "none" && normalizedLoopSel()) ? playFromQ : playbackStartQ());
 }
 function startMp3Sync() {
   if (!mp3Ready()) return;
@@ -6317,8 +6431,7 @@ function startMp3Sync() {
     let pos = lastFrame.local + (kit.context.currentTime - lastFrame.at);
     if (lastFrame.loopDur > 0 && pos >= lastFrame.loopDur) pos %= lastFrame.loopDur;
     if (pos < lastFrame.countIn) return;
-    const sel = state.perm.kind === "none" ? normalizedLoopSel() : null;
-    const startQ = sel ? sel.startQ : 0;
+    const startQ = playbackStartQ();
     const heardQ = startQ + (pos - lastFrame.countIn) / (60 / state.groove.tempo);
     const expected = mp3SecAtQuarters(heardQ);
     if (a2.duration && expected > a2.duration) return;

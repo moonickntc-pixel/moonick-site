@@ -2637,10 +2637,8 @@ function bindSheetLoopSelect() {
     if (!press || press.id !== event.pointerId || state.perm.kind !== "none") return;
     const limit = LOOP_TAP_MAX_PX;
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= limit) return;
-    // 從空白處按下，滑鼠只移動一點點：即使放開時落在旁邊，也當成單點取消。
-    const end = event.target;
-    const control = end && end.closest && end.closest(".col, #brandbar, #rail, #player, #top, #noteLenBar, #loopSelBar, #splitter, #menu, #popover, #modal, #vocalPitchPop, #vocalPitchPaste, #permPanel, [data-label-m], [data-label], [data-action], [data-metro], button, a, input, select, textarea, label, summary, [contenteditable], [role='button'], [role='dialog'], [role='menu'], .voice-dot");
-    if (outsideBlankTarget(end) || !control) gpClearSelectionFromBlank();
+    // 從空白處按下，滑鼠只移動一點點：即使放開時落在旁邊的欄位上，也當成單點取消。
+    gpClearSelectionFromBlank();
   }, true);
 
   wrap.addEventListener("contextmenu", (event) => {

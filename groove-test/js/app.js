@@ -1562,9 +1562,7 @@ function buildSheetAnchors() {
     const startQ = minMeasure * parsed.barQ;
     const endQ = (maxMeasure + 1) * parsed.barQ;
     // 小節線當額外對位點：空小節、整小節休止符也對得到位置。
-    const melodyPair = voiceMode && melodyStaffOn && wrap.querySelector(".abcjs-staff.abcjs-v1");
     const barXs = [...wrap.querySelectorAll(".abcjs-bar")]
-      .filter((el) => !melodyPair || /(^|\s)abcjs-v0(\s|$)/.test(el.getAttribute("class") || ""))
       .map((el) => el.getBoundingClientRect())
       .filter((r) => r.height > 8)
       .map((r) => r.left + r.width / 2)
@@ -3977,7 +3975,7 @@ function renderNotation() {
   // 18pt is 1.5×. 20pt already lifted a four-letter word into a second lane at 1280.
   // Phones keep the default so the tighter systems do not get more crowded.
   const annotSize = compactType ? 12 : 18;
-  let staffSep = !compactType && hasAnnot ? 16 : 8;
+  const staffSep = !compactType && hasAnnot ? 16 : 8;
   const scale = narrow && !printing
     ? roomy ? 1.18 : g.division >= 48 ? 0.92 : 1.02
     : 1;
@@ -4008,7 +4006,6 @@ function renderNotation() {
   })();
   // Vocal 模式（非排列練習時）：五線譜畫標記的拍點音符＋音符下方歌詞，不畫鼓。
   const voiceStaff = voiceMode && state.perm.kind === "none";
-  if (voiceStaff && melodyStaffOn) staffSep = Math.max(staffSep, 28);
   const text2 = state.abcDirty ? text : M.toAbc(g, { systems, voiceMode: voiceStaff, melodyStaff: voiceStaff && melodyStaffOn });
   if (!state.abcDirty) $("abc").value = text2;
   // 畫的寬度：至少是版面的 56%（字和符頭夠大），格子越密就畫越寬，避免音符擠在一起重疊。
@@ -4045,10 +4042,7 @@ function renderNotation() {
     $("warnings").textContent = `The chart could not be drawn. ${error.message || error}`;
   }
   enlargeNoteheads();
-  // 20261230R29：調號只留在下方旋律譜，人聲節奏譜上的調號藏起來（保留原本佔的寬度，小節仍對齊）。
-  if (voiceStaff && melodyStaffOn) {
-    document.querySelectorAll("#sheet .abcjs-key-signature.abcjs-v0").forEach((el) => { el.style.visibility = "hidden"; });
-  }
+  if (voiceStaff && melodyStaffOn && !state.abcDirty) paintUnpitchedMelodyNotes();
   // 人聲音符不是鼓，不畫幽靈音／開鈸等鼓記號上去。
   if (!state.abcDirty && !voiceStaff) paintRockschoolMarks(sourceGroove());
   shrinkShortLastLine();
@@ -4219,6 +4213,72 @@ function labelBarNumbers(svg) {
     rect.setAttribute("fill", "#ffe08a");
     t.parentNode.insertBefore(rect, t);
   });
+}
+
+// 20261230R30：旋律譜上有標記、但還沒選音高的拍點，畫成灰色叉號音符。
+function paintUnpitchedMelodyNotes() {
+  const parsed = parseAbcTokens();
+  if (!parsed) return;
+  const g = sourceGroove();
+  const unpitched = new Map();
+  const pitched = new Set();
+  for (let i = 0; i < (g.voiceMarks || []).length; i++) {
+    if (!g.voiceMarks[i]) continue;
+    if (M.hasBeatDivs(g) && !M.isVisibleIndex(g, i)) continue;
+    const key = Math.round(M.slotTimeQuarters(g, i) * 1000000);
+    if (M.normalizePitch(g.pitches && g.pitches[i])) pitched.add(key);
+    else unpitched.set(key, i);
+  }
+  if (!unpitched.size) return;
+  const groups = new Map();
+  document.querySelectorAll("#sheet g.abcjs-note, #sheet g.abcjs-rest").forEach((el) => {
+    if (el.classList.contains("abcjs-grace") || el.closest(".abcjs-grace")) return;
+    const cls = el.getAttribute("class") || "";
+    const mm = /(?:^|\s)abcjs-mm(\d+)(?:\s|$)/.exec(cls);
+    if (!mm) return;
+    const m = Number(mm[1]);
+    if (!groups.has(m)) groups.set(m, []);
+    groups.get(m).push(el);
+  });
+  const tokenGroups = new Map();
+  for (const t of parsed.tokens) {
+    if (!tokenGroups.has(t.measure)) tokenGroups.set(t.measure, []);
+    tokenGroups.get(t.measure).push(t);
+  }
+  const NS = "http://www.w3.org/2000/svg";
+  for (const [m, els] of groups) {
+    const all = tokenGroups.get(m) || [];
+    const visible = all.filter((t) => !t.hidden);
+    const tokens = els.length === all.length ? all : els.length === visible.length ? visible : null;
+    if (!tokens) continue;
+    els.forEach((el, k) => {
+      const t = tokens[k];
+      const key = Math.round(t.q * 1000000);
+      if (t.rest || !unpitched.has(key) || pitched.has(key)) return;
+      el.classList.add("melody-unpitched");
+      el.setAttribute("data-unpitched-i", String(unpitched.get(key)));
+      const title = document.createElementNS(NS, "title");
+      title.textContent = "尚未選音高的拍點";
+      el.appendChild(title);
+      for (const child of el.children) {
+        if (child.classList.contains("abcjs-annotation")) continue;
+        child.style.fill = "#777777";
+        if (child.getAttribute("stroke") && child.getAttribute("stroke") !== "none") child.style.stroke = "#777777";
+      }
+      const head = el.querySelector(".abcjs-notehead");
+      if (head) {
+        const box = head.getBBox();
+        const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+        const r = 4.6;
+        head.setAttribute("d", "M " + (cx-r) + " " + (cy-r) + " L " + (cx+r) + " " + (cy+r) + " M " + (cx-r) + " " + (cy+r) + " L " + (cx+r) + " " + (cy-r));
+        head.style.fill = "none";
+        head.style.stroke = "#666666";
+        head.style.strokeWidth = "2.4";
+        head.style.strokeLinecap = "round";
+      }
+      el.querySelectorAll(".abcjs-accidental").forEach((acc) => { acc.style.display = "none"; });
+    });
+  }
 }
 
 function enlargeNoteheads() {
@@ -5950,6 +6010,7 @@ function handleAction(el, event) {
   } else if (action === "melody-staff") {
     if (!voiceMode) return;
     melodyStaffOn = !melodyStaffOn;
+    closePitchPop();
     paintVocalMelody();
     renderNotation();
   } else if (action === "vocal-drums") {

@@ -1707,6 +1707,20 @@ function toggleBreak(g, m) {
 
 function fromQuery(query) {
   const g = fromQueryBase(query);
+  if (query && param(query, "c", null)) {
+    // 20261230R30：精簡分享連結的調性、簡譜、換行等資料已由內層讀出，
+    // 只有外層另外帶的參數才覆蓋。
+    if (param(query, "Br", null) !== null) g.breaks = parseBreaks(param(query, "Br", ""), g.measures);
+    if (param(query, "Split", null) !== null) g.split = param(query, "Split", "") === "1";
+    if (param(query, "NL", null) !== null) g.noteLens = parseNoteLens(param(query, "NL", ""), g);
+    const gpParam = param(query, "GP", null);
+    if (gpParam) g.gpMeasures = gpFromParam(gpParam, g.measures);
+    const vk = param(query, "VK", null);
+    if (vk && VOCAL_KEYS.includes(vk)) g.vocalKey = vk;
+    const vp = param(query, "Vp", null);
+    if (vp !== null) g.pitches = pitchesFromParam(vp, g.hh.length);
+    return g;
+  }
   if (query) {
     g.breaks = parseBreaks(param(query, "Br", ""), g.measures);
     g.split = param(query, "Split", "") === "1";
@@ -2152,33 +2166,21 @@ function voiceBarsOf(g, npm, unit, group, voice) {
 }
 
 function toAbcVoice(g, lines, npm, unit, group, systems, melodyStaff = false) {
-  const bars = voiceBarsOf(g, npm, unit, group, "voice");
-  if (!melodyStaff) {
-    lines.push("V:1 perc stem=up");
-    if (!systems) {
-      lines.push(joinBars(bars));
-      return lines.join("\n");
-    }
-    let at = 0;
-    for (const count of systems) {
-      lines.push(bars.slice(at, at + count).map((bar) => bar + "|").join(""));
-      at += count;
-    }
+  if (melodyStaff) {
+    // 20261230R30：開啟旋律譜時只畫高音譜表，點選、播放與文字都以這一行為準。
+    const key = MELODY_ABC_KEY[VOCAL_KEYS.includes(g.vocalKey) ? g.vocalKey : "C"] || "C";
+    const ki = lines.findIndex((l) => l.startsWith("K:"));
+    if (ki >= 0) lines[ki] = "K:" + key;
+  }
+  const bars = voiceBarsOf(g, npm, unit, group, melodyStaff ? "melody" : "voice");
+  lines.push(melodyStaff ? "V:1 treble" : "V:1 perc stem=up");
+  if (!systems) {
+    lines.push(joinBars(bars));
     return lines.join("\n");
   }
-  // 20261230R29：旋律譜放在人聲節奏譜下方，原本那一行仍是第一個譜表，選取與簡譜位置不動。
-  const key = MELODY_ABC_KEY[VOCAL_KEYS.includes(g.vocalKey) ? g.vocalKey : "C"] || "C";
-  const ki = lines.findIndex((l) => l.startsWith("K:"));
-  if (ki >= 0) lines[ki] = "K:" + key;
-  const melody = voiceBarsOf(g, npm, unit, group, "melody");
-  lines.push("%%score 1 2");
-  lines.push("V:1 perc stem=up");
-  lines.push("V:2 treble");
-  const plan = systems || [g.measures];
   let at = 0;
-  for (const count of plan) {
-    lines.push("[V:1] " + bars.slice(at, at + count).map((bar) => bar + "|").join(""));
-    lines.push("[V:2] " + melody.slice(at, at + count).map((bar) => bar + "|").join(""));
+  for (const count of systems) {
+    lines.push(bars.slice(at, at + count).map((bar) => bar + "|").join(""));
     at += count;
   }
   return lines.join("\n");
@@ -3147,9 +3149,12 @@ function abcToken(g, idx, voice = "all", ctx = null) {
   // 人聲聲部：標記的拍點畫成中間線的音符 B（不對應任何鼓），沒標記就是休止符。
   const isMelody = voice === "melody";
   const isVoice = voice === "voice" || isMelody;
+  // 20261230R30：有標記但還沒選音高的拍點，畫成中間線的灰色叉號音符，不當成休止符。
   const parts = isMelody
-    ? g.voiceMarks && g.voiceMarks[idx] && normalizePitch(g.pitches && g.pitches[idx])
-      ? [melodyAbcPitch(g.vocalKey || "C", g.pitches[idx], ctx && ctx.melState) || "z"]
+    ? g.voiceMarks && g.voiceMarks[idx]
+      ? [normalizePitch(g.pitches && g.pitches[idx])
+          ? (melodyAbcPitch(g.vocalKey || "C", g.pitches[idx], ctx && ctx.melState) || "B")
+          : "B"]
       : []
     : isVoice
     ? g.voiceMarks && g.voiceMarks[idx]
@@ -3187,7 +3192,7 @@ function abcToken(g, idx, voice = "all", ctx = null) {
       : "";
   const otherVoice = voice === "hands" ? "feet" : voice === "feet" ? "hands" : null;
   const otherParts = otherVoice ? abcVoiceParts(g, idx, otherVoice) : [];
-  const useLyric = lyric && !isMelody && (isVoice || shouldAttachMark(voice, "lyric", parts, otherParts, ctx));
+  const useLyric = lyric && (isVoice || shouldAttachMark(voice, "lyric", parts, otherParts, ctx));
   const useStick = stick && shouldAttachMark(voice, "stick", parts, otherParts, ctx);
   // 人聲模式歌詞寫在音符正下方，一個字對它標記的那個音符；鼓譜歌詞維持在上方。
   // Stickings always sit under the staff. Putting them above when there was no

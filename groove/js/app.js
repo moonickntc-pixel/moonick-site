@@ -722,6 +722,12 @@ function paintGrid() {
         }
         const marked = !!(g.voiceMarks && g.voiceMarks[i]);
         cells += `<button type="button" class="voice-dot${marked ? " on" : ""}" data-action="voice-mark" data-i="${i}" aria-pressed="${marked ? "true" : "false"}" aria-label="第 ${m + 1} 小節第 ${b + 1} 拍${c ? `第 ${c + 1} 格` : ""}拍點${marked ? "，已標記，再點一次取消" : "，點一下標記"}">${voiceMode && marked ? (() => { const vp = M.normalizePitch(g.pitches && g.pitches[i]); return `<i class="voice-pitch${vp ? "" : " empty"}" aria-hidden="true" title="點這裡選簡譜音高">${vp || "♪"}</i>` })() : ""}<span aria-hidden="true"></span></button>`;
+        if (voiceMode) {
+          const count = M.countSyllable(g, i);
+          let dense = false;
+          for (let k = 0; k < g.top; k++) if (M.cellsPerBeat(g, m, k) >= 6) dense = true;
+          cells += '<div class="voice-count' + (c === 0 ? ' downbeat' : '') + (dense ? ' dense' : '') + (dense && c % 2 ? ' alternate' : '') + '" data-i="' + i + '" aria-hidden="true">' + escapeAttr(String(count == null ? "" : count)) + '</div>';
+        }
         if (showStick) cells += cellHtml("sticking", i, g.sticking[i], true);
         for (const [inst, , shown] of rows) {
           cells += cellHtml(inst, i, g[inst][i], shown);
@@ -6854,6 +6860,48 @@ function openPitchPop(index, anchor) {
   left = Math.max(6, Math.min(window.innerWidth - pw - 6, left));
   let top = r.bottom + 6;
   if (top + ph > window.innerHeight - 6) top = Math.max(6, r.top - ph - 6);
+  // 20261229R25：選音視窗避開拍點列，開著時也能直接點下一拍。
+  const dots = Array.from(document.querySelectorAll("#grid .voice-dot")).map((d) => ({
+    rect: d.getBoundingClientRect(), marked: d.classList.contains("on")
+  })).filter(({ rect }) => rect.width > 0 && rect.height > 0 &&
+    rect.bottom > 0 && rect.top < window.innerHeight &&
+    rect.right > 0 && rect.left < window.innerWidth);
+  if (dots.length) {
+    const rows = [];
+    dots.forEach(({ rect }) => {
+      const row = rows.find((q) => Math.abs(q.top - rect.top) < 8);
+      if (row) row.bottom = Math.max(row.bottom, rect.bottom);
+      else rows.push({ top: rect.top, bottom: rect.bottom });
+    });
+    const maxTop = Math.max(6, window.innerHeight - ph - 6);
+    const maxLeft = Math.max(6, window.innerWidth - pw - 6);
+    const tops = [top, 6, maxTop];
+    rows.forEach((q) => tops.push(q.bottom + 6, q.top - ph - 6));
+    let safeTop = 6;
+    ["brandbar", "top", "player", "loopSelBar"].forEach((id) => {
+      const el = $(id);
+      if (!el || el.hidden) return;
+      const q = el.getBoundingClientRect();
+      if (q.height > 0 && q.bottom > 0 && q.top < r.top) safeTop = Math.max(safeTop, q.bottom + 6);
+    });
+    tops.push(safeTop);
+    const lefts = [left, 6, maxLeft];
+    let best = null;
+    tops.forEach((t) => {
+      if (t < 6 || t > maxTop) return;
+      lefts.forEach((l) => {
+        let score = Math.abs(t - top) + Math.abs(l - left) * 0.5;
+        if (t < safeTop) score += 2000 + (safeTop - t);
+        dots.forEach(({ rect, marked }) => {
+          if (l < rect.right && l + pw > rect.left && t < rect.bottom && t + ph > rect.top) {
+            score += marked ? 10000 : 100;
+          }
+        });
+        if (!best || score < best.score) best = { top: t, left: l, score };
+      });
+    });
+    if (best) { top = best.top; left = best.left; }
+  }
   pop.style.left = left + "px";
   pop.style.top = top + "px";
 }
@@ -6887,7 +6935,6 @@ function bindVocalMelody() {
   if (sel) sel.addEventListener("change", () => setVocalKey(sel.value));
   // 20261223g 修正：#vocalPitchPop 在 index.html 裡放在 app.js 之後，boot 當下還不存在，
   // 直接綁在它身上的 click 從未生效（選盤任何音高都點不動）。改用 document 事件委派。
-  const pop = $("vocalPitchPop");
   document.addEventListener("click", (event) => {
     if (!(event.target.closest && event.target.closest("#vocalPitchPop"))) return;
     const b = event.target.closest("button");
@@ -6901,20 +6948,61 @@ function bindVocalMelody() {
     if (b.dataset.pitch != null) choosePitch(b.dataset.pitch);
   });
   // 音高標籤：搶在框選拖曳與圓圈切換之前處理
+  // 20261229R25：選音視窗開著時，點其他已標記圓圈直接換拍，不改動標記。
+  let dotPress = null;
   document.addEventListener("pointerdown", (event) => {
-    const tag = event.target.closest && event.target.closest(".voice-pitch");
+    if (event.isPrimary === false) return;
+    dotPress = null;
+    const target = event.target;
+    const current = $("vocalPitchPop"); // popup 在 app.js 之後，綁定時還不存在
+    const tag = target.closest && target.closest(".voice-pitch");
     if (tag) { event.stopPropagation(); return; }
-    if (pop && !pop.hidden && !(event.target.closest && event.target.closest("#vocalPitchPop"))) closePitchPop();
+    if (!current || current.hidden) return;
+    const dot = voiceMode && target.closest && target.closest(".voice-dot");
+    if (dot && event.button === 0) {
+      dotPress = { index: Number(dot.dataset.i), marked: dot.classList.contains("on") };
+      event.stopPropagation();
+      // 未標記的圓圈只收起視窗，不順手新增標記。
+      if (!dotPress.marked) closePitchPop();
+      return;
+    }
+    if (!(target.closest && target.closest("#vocalPitchPop"))) closePitchPop();
+  }, true);
+  document.addEventListener("touchstart", (event) => {
+    if (!voiceMode || !dotPress) return;
+    const dot = event.target.closest && event.target.closest(".voice-dot");
+    if (dot && Number(dot.dataset.i) === dotPress.index) event.stopPropagation();
   }, true);
   document.addEventListener("click", (event) => {
-    const tag = event.target.closest && event.target.closest(".voice-pitch");
-    if (!tag || !voiceMode) return;
+    if (!voiceMode || !event.target.closest) return;
+    const current = $("vocalPitchPop");
+    const tag = event.target.closest(".voice-pitch");
+    const press = event.detail === 0 ? null : dotPress;
+    dotPress = null;
+    if (!tag) {
+      const dot = event.target.closest(".voice-dot");
+      const open = current && !current.hidden;
+      if (!press && !(open && dot && event.detail === 0)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!dot || !dot.classList.contains("on")) {
+        closePitchPop();
+        return;
+      }
+      const i = Number(dot.dataset.i);
+      if (press && (press.index !== i || !press.marked)) {
+        closePitchPop();
+        return;
+      }
+      openPitchPop(i, dot.querySelector(".voice-pitch") || dot);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     const dot = tag.closest(".voice-dot");
     if (!dot || !dot.classList.contains("on")) return;
     const i = Number(dot.dataset.i);
-    if (pitchPopIndex === i && pop && !pop.hidden) { closePitchPop(); return; }
+    if (pitchPopIndex === i && current && !current.hidden) { closePitchPop(); return; }
     openPitchPop(i, tag);
   }, true);
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") closePitchPop(); });
@@ -6977,6 +7065,85 @@ function paintStaffPitches() {
   }
 }
 
+// 20261229R25：鼓譜手法列選了 Counts 時，Vocal 模式也在五線譜下方顯示既有的拍子唸法。
+function paintStaffCounts() {
+  const svgs = [...document.querySelectorAll("#sheet svg")];
+  svgs.forEach((svg) => svg.querySelectorAll(".voice-staff-count").forEach((el) => el.remove()));
+  if (!voiceMode || state.perm.kind !== "none") return;
+  const g = state.groove;
+  if (!g.showStickings || !Array.isArray(g.sticking) || !g.sticking.includes("C")) return;
+  const anchors = buildSheetAnchors();
+  if (!anchors || !anchors.systems) return;
+  const size = 12;
+  for (let m = 0; m < g.measures; m++) {
+    for (let b = 0; b < g.top; b++) {
+      const cells = M.cellsPerBeat(g, m, b);
+      for (let c = 0; c < cells; c++) {
+        const i = M.tickIndex(g, m, b, c);
+        if (g.sticking[i] !== "C") continue;
+        const q = M.slotTimeQuarters(g, i);
+        const si = anchors.systems.findIndex((sys) => q >= sys.startQ - 1e-6 && q < sys.endQ - 1e-6);
+        if (si < 0) continue;
+        const sys = anchors.systems[si];
+        let sx = null;
+        const exact = sys.anchors.find((a) => Math.abs(a.q - q) < 1e-4);
+        if (exact) sx = exact.x;
+        else {
+          const pts = sys.points;
+          for (let k = 0; k < pts.length - 1; k++) {
+            const a = pts[k], z = pts[k + 1];
+            if (q >= a.q && q <= z.q && z.q > a.q) {
+              sx = a.x + (z.x - a.x) * (q - a.q) / (z.q - a.q);
+              break;
+            }
+          }
+          if (sx == null && pts.length) {
+            if (q < pts[0].q) sx = Math.max(sys.left, pts[0].x - (pts[0].q - q) * 12);
+            else sx = pts[pts.length - 1].x;
+          }
+        }
+        if (sx == null) continue;
+        const svg = anchors.svg || svgs[0];
+        const wrap = svg.querySelectorAll(":scope > g.abcjs-staff-wrapper")[sys.index];
+        const staff = wrap && wrap.querySelector(".abcjs-staff");
+        if (!staff) continue;
+        const box = svg.getBoundingClientRect(), sr = staff.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+        if (!box.width || !box.height) continue;
+        const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        t.setAttribute("class", "voice-staff-count");
+        t.setAttribute("data-i", String(i));
+        t.setAttribute("x", String(vb.x + (sx - box.left) * vb.width / box.width));
+        t.setAttribute("y", String(vb.y + (sr.bottom - box.top) * vb.height / box.height + size + 4));
+        t.setAttribute("text-anchor", "middle");
+        t.setAttribute("font-size", String(size));
+        t.setAttribute("font-weight", c === 0 ? "800" : "600");
+        t.setAttribute("font-family", "'Noto Sans TC','PingFang TC',Arial,sans-serif");
+        t.setAttribute("fill", "#333333");
+        t.style.pointerEvents = "none";
+        t.textContent = M.countSyllable(g, i);
+        wrap.appendChild(t);
+      }
+    }
+  }
+  // 手機窄譜上的密集唸法分成上下兩行，保留原本字級。
+  document.querySelectorAll("#sheet .abcjs-staff-wrapper").forEach((wrap) => {
+    const counts = [...wrap.querySelectorAll(".voice-staff-count")];
+    let crowded = false;
+    if (window.innerWidth <= 600 && counts.length) {
+      for (let k = 0; k < g.top * g.measures; k++) {
+        if (M.cellsPerBeat(g, Math.floor(k / g.top), k % g.top) >= 6) crowded = true;
+      }
+    }
+    for (let k = 1; k < counts.length; k++) {
+      const a = counts[k - 1].getBoundingClientRect(), b = counts[k].getBoundingClientRect();
+      if (a.right > b.left - 2) { crowded = true; break; }
+    }
+    if (crowded) counts.forEach((el, k) => {
+      if (k % 2) el.setAttribute("y", String(parseFloat(el.getAttribute("y")) + size + 2));
+    });
+  });
+}
+
 // ---- 20261223g：五線譜文字分層防重疊 ----
 // 每一行由上到下固定分成：速度記號（♩ = 80）→ 黃色「第N小節」標籤 → 譜上方歌詞（鼓譜）／Vocal 簡譜
 // → 五線譜本體（含符桿、符尾、鼓記號）→ 譜下方歌詞（Vocal）與棒法。各層垂直高度帶互不交集，
@@ -6989,6 +7156,12 @@ function layoutShiftY(el, dy) {
   const base = el.dataset.layBase != null ? el.dataset.layBase : (el.getAttribute("transform") || "");
   if (el.dataset.layBase == null) el.dataset.layBase = base;
   el.setAttribute("transform", (`translate(0 ${Math.round(next * 100) / 100}) ` + base).trim());
+  // 20261229R25：速度記號的符頭以內嵌 CSS 縮放，CSS 會蓋過 SVG 的 transform 屬性。
+  // 把同樣的位移加進 CSS，讓符頭跟符桿一起移動。
+  if (el.style && el.style.transform && el.closest && el.closest(".abcjs-tempo")) {
+    if (el.dataset.layCssBase == null) el.dataset.layCssBase = el.style.transform;
+    el.style.transform = "translateY(" + (Math.round(next * 100) / 100) + "px) " + el.dataset.layCssBase;
+  }
 }
 function layoutBoxOf(els) {
   let box = null;
@@ -7032,12 +7205,13 @@ function layoutStaffText(svg) {
     const labels = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-bar-number, .bar-label-bg")]);
     const pitches = grp.flatMap((x) => [...x.querySelectorAll(".vp-staff")]);
     const annos = grp.flatMap((x) => [...x.querySelectorAll("text.abcjs-annotation")]);
+    const counts = grp.flatMap((x) => [...x.querySelectorAll(".voice-staff-count")]);
     const lyricAbove = [], lyricBelow = [];
     for (const a of annos) {
       let b; try { b = a.getBBox(); } catch { continue; }
       (b.y + b.height / 2 < staffMid ? lyricAbove : lyricBelow).push(a);
     }
-    const special = new Set([...tempo, ...labels, ...pitches, ...annos]);
+    const special = new Set([...tempo, ...labels, ...pitches, ...annos, ...counts]);
     const body = grp.flatMap((x) => [...x.querySelectorAll("path, line, rect, text, ellipse, polygon, polyline, circle")]).filter((el) => {
       if (special.has(el)) return false;
       if (el.closest(".abcjs-tempo") || el.closest("text.abcjs-annotation")) return false;
@@ -7066,9 +7240,15 @@ function layoutStaffText(svg) {
     const topLocal = cursor + gap;
     // 譜下方
     let bottomLocal = bodyBox.bottom;
+    const countBox = layoutBoxOf(counts);
+    if (countBox) {
+      const dy = bodyBox.bottom + gap + 1 - countBox.top;
+      counts.forEach((el) => layoutShiftY(el, dy));
+      bottomLocal = countBox.bottom + dy;
+    }
     const belowBox = layoutBoxOf(lyricBelow);
     if (belowBox) {
-      const dy = bodyBox.bottom + gap + 1 - belowBox.top;
+      const dy = bottomLocal + gap + 1 - belowBox.top;
       lyricBelow.forEach((el) => layoutShiftY(el, dy));
       bottomLocal = Math.max(bottomLocal, belowBox.bottom + dy);
     }
@@ -7202,5 +7382,6 @@ function refitStaffViewBox(svg) {
 }
 function layoutAllStaffText() {
   try { paintStaffPitches(); } catch (e) { /* 簡譜畫不出來不影響譜面 */ }
+  try { paintStaffCounts(); } catch (e) { /* 數拍標示畫不出來不影響譜面 */ }
   document.querySelectorAll("#sheet svg").forEach((svg) => { try { layoutStaffText(svg); } catch (e) { /* ignore */ } });
 }

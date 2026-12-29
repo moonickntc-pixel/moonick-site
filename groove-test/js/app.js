@@ -988,6 +988,7 @@ function cancelLoopPending() {
 
 function applyLoopSel(sel) {
   state.loopSel = sel;
+  if (!applyingLabelLoop) labelLoopAnchor = null;
   loopPending = null;
   loopDrag = null;
   paintLoopSel();
@@ -2049,6 +2050,46 @@ function editSheetNoteAt(point) {
   toast(`已加上 ${label}（${where}）：底部 ＋／－ 調長度，再點同一顆刪除`, 3000);
 }
 
+// 20261229R22：點小節標籤 → 整個小節成為循環區間；再點另一個標籤或 Shift＋點標籤 → 延伸成多個整小節。
+let labelLoopAnchor = null;
+let applyingLabelLoop = false;
+function selectMeasuresFromLabel(m, shiftKey) {
+  const g = state.groove;
+  if (state.perm.kind !== "none") {
+    toast("排列練習播放的是練習譜，先回到編輯再框選循環", 3000);
+    return;
+  }
+  const barQ = g.top * (4 / g.bottom);
+  let from = m;
+  let to = m;
+  const cur = normalizedLoopSel(g);
+  if (labelLoopAnchor != null && (shiftKey || labelLoopAnchor !== m)) {
+    from = Math.min(labelLoopAnchor, m);
+    to = Math.max(labelLoopAnchor, m);
+  } else if (shiftKey && cur) {
+    const a = Math.max(0, Math.min(g.measures - 1, Math.floor(cur.startQ / barQ + 1e-9)));
+    const z = Math.max(0, Math.min(g.measures - 1, Math.ceil(cur.endQ / barQ - 1e-9) - 1));
+    from = Math.min(a, m);
+    to = Math.max(z, m);
+  }
+  labelLoopAnchor = from === to ? m : null;
+  if (gpEditActive()) {
+    gpEnsureCurrentGroove();
+    const gm = state.groove.gpMeasures || [];
+    const lastLen = gm[to] && gm[to].length ? gm[to].length : 1;
+    state.gpSel = { anchor: { m: from, b: 0 }, focus: { m: to, b: lastLen - 1 } };
+    state.noteSel = null;
+  }
+  loopPending = null;
+  applyingLabelLoop = true;
+  applyLoopSel({ startQ: from * barQ, endQ: (to + 1) * barQ });
+  applyingLabelLoop = false;
+  if (gpEditActive()) {
+    paintNoteLenBar();
+    paintGpOverlays();
+  }
+}
+
 function bindSheetLoopSelect() {
   const wrap = $("sheetWrap");
   const sheet = $("sheet");
@@ -2359,6 +2400,55 @@ function bindSheetLoopSelect() {
 
   const excluded = (target) =>
     target && target.closest && target.closest("#barNowWrap, #legend, button, a, input, select, textarea");
+
+  // 20261229R22：點「第N小節」標籤選整個小節並設成循環區間（R17 以前的既有功能，20261223b 改版時漏掉）。
+  // 接著點另一個標籤或 Shift＋點標籤，延伸成從原本那一小節到這一小節的整小節範圍。
+  // 框選完成後「已框 N 拍」列（sticky）會蓋在第二行的小節標籤上，這時改用座標找出底下的標籤；
+  // 點到該列的按鈕或選單時照常操作，不當成點標籤。
+  const labelUnderPoint = (x, y) => {
+    if (x == null || y == null) return null;
+    const labs = document.querySelectorAll("#sheet [data-label-m]");
+    for (let i = 0; i < labs.length; i++) {
+      const r = labs[i].getBoundingClientRect();
+      if (r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return labs[i];
+    }
+    return null;
+  };
+  const labelMeasureOf = (target, x, y) => {
+    let lab = target && target.closest ? target.closest("[data-label-m]") : null;
+    if (!lab && target && target.closest && target.closest("#loopSelBar") && !target.closest("button, select, input, label, a")) {
+      lab = labelUnderPoint(x, y);
+    }
+    if (!lab) return null;
+    const m = Number(lab.getAttribute("data-label-m"));
+    return Number.isFinite(m) && m >= 0 && m < state.groove.measures ? m : null;
+  };
+  const onLabelDown = (event, target, shiftKey) => {
+    const m = labelMeasureOf(target, event && event.clientX, event && event.clientY);
+    if (m == null) return false;
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    if (sheetDrag) cancelSheetDrag(false);
+    selectMeasuresFromLabel(m, shiftKey);
+    return true;
+  };
+  document.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!event.isPrimary) return;
+    onLabelDown(event, event.target, !!event.shiftKey);
+  }, true);
+  document.addEventListener("touchstart", (event) => {
+    const t = event.changedTouches && event.changedTouches[0];
+    const target = t && document.elementFromPoint ? (document.elementFromPoint(t.clientX, t.clientY) || event.target) : event.target;
+    const m = labelMeasureOf(target, t ? t.clientX : null, t ? t.clientY : null);
+    if (m == null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (sheetDrag) cancelSheetDrag(false);
+    selectMeasuresFromLabel(m, false);
+  }, { capture: true, passive: false });
+  document.addEventListener("mousedown", (event) => {
+    if (labelMeasureOf(event.target, event.clientX, event.clientY) != null) event.preventDefault();
+  }, true);
 
   // ---- Pointer events（桌機滑鼠＋支援的手機瀏覽器）----
   wrap.addEventListener("pointerdown", (event) => {
@@ -3845,6 +3935,8 @@ function labelBarNumbers(svg) {
     try { box = t.getBBox(); } catch { return; }
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     rect.setAttribute("class", "bar-label-bg rs-mark");
+    rect.setAttribute("data-label-m", String(Number(n) - 1));
+    t.setAttribute("data-label-m", String(Number(n) - 1));
     rect.setAttribute("x", String(box.x - 4));
     rect.setAttribute("y", String(box.y - 1));
     rect.setAttribute("width", String(box.width + 8));

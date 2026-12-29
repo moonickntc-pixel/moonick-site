@@ -3800,6 +3800,16 @@ function gpSplitRestTicks(span, startTick, beatTicks) {
   return out;
 }
 
+// 游標所在的拍若是 3／6 連音，回傳一格連音的 tick 數；否則回傳 0。
+function tupletCellTicksAt(g, m, tick, beatTicks) {
+  if (!hasBeatDivs(g)) return 0;
+  const beat = Math.max(0, Math.min(g.top - 1, Math.floor(tick / beatTicks)));
+  const cells = cellsPerBeat(g, m, beat);
+  if (!isTupletCells(cells)) return 0;
+  const cell = beatTicks / cells;
+  return cell >= 3 ? cell : 0;
+}
+
 function measureToGpBeats(g, m) {
   const cap = gpBarCapacity(g);
   const beatTicks = gpBeatTicks(g);
@@ -3855,11 +3865,21 @@ function measureToGpBeats(g, m) {
       const withinBeat = GP_STANDARD_DURS.find((d) => d <= toBeatEnd);
       if (withinBeat) take = withinBeat;
     }
+    // 20261229R22：連音拍（3／6 連音）裡，格子點出來的每一顆音只佔一格連音時值，
+    // 後面的空格留給休止符，不會被拉長成跨過連音格的長度（例如六連音第 3 顆被畫成 16）。
+    const tupletCell = tupletCellTicksAt(g, m, cursor, beatTicks);
+    if (tupletCell && take > tupletCell) take = tupletCell;
+    // 最後一顆在正拍上、而且這一拍不是連音：本來就是整拍長（例如第 4 拍的四分音符），不沿用前面較短的音。
+    if (k === events.length - 1 && cursor % beatTicks === 0 && !tupletCell && cursor < cap && take > beatTicks) take = beatTicks;
     // 最後一顆音符後面若還有空拍，不要把空白併進這顆音符（格子點出來的音沒有自己的時值）。
-    // 時值沿用前一顆；沒有前一顆就用一拍。這樣第 4 拍會留下可選的休止符，方向鍵右才走得進去。
-    if (k === events.length - 1 && cursor < cap) {
+    // 時值沿用前一顆「音符」；沒有前一顆就用一拍。這樣第 4 拍會留下可選的休止符，方向鍵右才走得進去。
+    // 前面緊接的是休止符時，往前找最近一顆音符的時值，不要沿用休止符的長度。
+    if (k === events.length - 1 && cursor < cap && !(cursor % beatTicks === 0 && !tupletCell)) {
       let unit = beatTicks;
-      if (beats.length) unit = beats[beats.length - 1].dur || beatTicks;
+      for (let j = beats.length - 1; j >= 0; j--) {
+        const bj = beats[j];
+        if (bj && bj.notes && Object.keys(bj.notes).length) { unit = bj.dur || beatTicks; break; }
+      }
       if (unit >= 3 && unit < take) take = unit;
     }
     beats.push({ dur: take, notes: ev.notes, lyric: ev.lyric || "" });

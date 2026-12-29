@@ -911,6 +911,7 @@ function paintLoopSel(previewSel) {
   const sheetWrap = $("sheetWrap");
   if (sheetWrap) sheetWrap.classList.toggle("loop-selecting", !!loopPending);
   document.documentElement.classList.toggle("loop-armed", state.loopSelecting || !!loopPending);
+  document.documentElement.classList.toggle("voice-marking", !!voiceMode && !state.loopSelecting);
   const sheetHint = $("sheetLoopHint");
   if (sheetHint) {
     // 20261223d：GP8 編輯模式（非框選循環、非 Vocal 標記）不顯示橘色提示條，避免壓住五線譜
@@ -949,7 +950,12 @@ function paintLoopSel(previewSel) {
     document.documentElement.classList.toggle("loop-bar-open", !bar.hidden);
   }
   // 譜面上同步畫藍色範圍；拖曳中用拖曳開始時量好的座標，避免邊拖邊重量測。
-  try { paintSheetLoopSel(sel, sheetDrag && sheetDrag.active ? sheetDrag.anchors : null); } catch { /* 譜面還沒畫好時先跳過，畫好會再補 */ }
+  try {
+    const dragging = sheetDrag && sheetDrag.active;
+    const same = dragging && sheetDrag.origin && sheetDrag.origin.svg === $("sheet").querySelector("svg");
+    const stale = same && sheetDrag.origin && Math.abs(sheetDragOrigin().x - sheetDrag.origin.x) + Math.abs(sheetDragOrigin().y - sheetDrag.origin.y) > 0.5;
+    paintSheetLoopSel(sel, dragging && (!sheetDrag.origin || (same && !stale)) ? sheetDrag.anchors : null);
+  } catch { /* 譜面還沒畫好時先跳過，畫好會再補 */ }
 }
 
 // 20261229R26：鼓譜與 Vocal 分別記住使用者選的編輯／框選模式，不放進分享網址。
@@ -2157,6 +2163,12 @@ function bindSheetLoopSelect() {
     if (sheetDrag.pointerId != null) {
       try { wrap.setPointerCapture(sheetDrag.pointerId); } catch { /* 不支援就靠 window 監聽 */ }
     }
+    sheetDrag.origin = sheetDragOrigin();
+    // 從按下到開始拖曳之間若譜面已移動，將起點換算到目前座標。
+    if (sheetDrag.pressOrigin) {
+      sheetDrag.startX += sheetDrag.origin.x - sheetDrag.pressOrigin.x;
+      sheetDrag.startY += sheetDrag.origin.y - sheetDrag.pressOrigin.y;
+    }
     const overlay = sheetLoopOverlay();
     const rectEl = document.createElement("div");
     rectEl.className = "sheet-loop-rect";
@@ -2174,11 +2186,16 @@ function bindSheetLoopSelect() {
       sheetDrag.moved || 0,
       Math.hypot(point.clientX - sheetDrag.startX, point.clientY - sheetDrag.startY)
     );
+    const sel = stableSheetDragSelection(sheetDrag, point);
     const sheetRect = sheet.getBoundingClientRect();
-    const left = Math.min(sheetDrag.startX, sheetDrag.curX);
-    const top = Math.min(sheetDrag.startY, sheetDrag.curY);
-    const width = Math.abs(sheetDrag.curX - sheetDrag.startX);
-    const height = Math.abs(sheetDrag.curY - sheetDrag.startY);
+    const nowOrigin = sheetDragOrigin();
+    const origin = sheetDrag.origin || nowOrigin;
+    const visualStartX = sheetDrag.startX + nowOrigin.x - origin.x;
+    const visualStartY = sheetDrag.startY + nowOrigin.y - origin.y;
+    const left = Math.min(visualStartX, sheetDrag.curX);
+    const top = Math.min(visualStartY, sheetDrag.curY);
+    const width = Math.abs(sheetDrag.curX - visualStartX);
+    const height = Math.abs(sheetDrag.curY - visualStartY);
     if (sheetDrag.rectEl) {
       // 短點不畫拖框矩形（那是點選起／訖，靠藍色範圍＋起點旗標表示）；拖夠遠才出現藍框。
       sheetDrag.rectEl.style.visibility = sheetDrag.moved >= LOOP_TAP_MAX_PX ? "visible" : "hidden";
@@ -2187,13 +2204,18 @@ function bindSheetLoopSelect() {
       sheetDrag.rectEl.style.width = `${Math.max(2, width)}px`;
       sheetDrag.rectEl.style.height = `${Math.max(2, height)}px`;
     }
-    const sel = sheetSelectionFromPoints(
-      sheetDrag.anchors,
-      { x: sheetDrag.startX, y: sheetDrag.startY },
-      { x: sheetDrag.curX, y: sheetDrag.curY }
-    );
+    const previous = sheetDrag.sel;
+    const unchanged = !!(previous && sel && previous.startQ === sel.startQ && previous.endQ === sel.endQ
+      && sheetDrag.paintedSvg === sheet.querySelector("svg"));
     sheetDrag.sel = sel;
-    if (sel) {
+    if (sel && unchanged) {
+      if (sheetDrag.moved >= LOOP_TAP_MAX_PX) {
+        const preview = loopSelUnion(loopPending, sel);
+        const text = $("loopSelText");
+        if (text) text.textContent = "已框 " + loopBeatsText(preview) + " 拍";
+      }
+    } else if (sel) {
+      sheetDrag.paintedSvg = sheet.querySelector("svg");
       // 已點起點時預覽整段（起點到目前位置），放開前就看得出會框到哪。
       const preview = loopSelUnion(loopPending, sel);
       paintLoopSel(preview);
@@ -2262,6 +2284,8 @@ function bindSheetLoopSelect() {
       scrolled: false,
       startedAt: Date.now(),
       cancelTimer: null,
+      pressOrigin: sheetDragOrigin(),
+      outside: state.perm.kind === "none" && !sheetSelectionStart({ x: point.clientX, y: point.clientY }, pointerType !== "mouse"),
     };
     if (source === "pointer" && pointerType === "mouse") {
       try { wrap.setPointerCapture(id); } catch { /* 不支援就靠 window 監聽 */ }
@@ -2284,6 +2308,10 @@ function bindSheetLoopSelect() {
     const dx = point.clientX - sheetDrag.startX;
     const dy = point.clientY - sheetDrag.startY;
     const moved = Math.hypot(dx, dy);
+    if (sheetDrag.outside) {
+      sheetDrag.moved = Math.max(sheetDrag.moved || 0, moved);
+      return;
+    }
     if (sheetDrag.edit) {
       sheetDrag.moved = Math.max(sheetDrag.moved || 0, moved);
       if (gpEditActive()) {
@@ -2300,7 +2328,7 @@ function bindSheetLoopSelect() {
             sheetDrag.gpRectEl.style.width = `${Math.max(4, width)}px`;
             sheetDrag.gpRectEl.style.height = `${Math.max(4, height)}px`;
           }
-          gpDragSelectRange({ x: sheetDrag.startX, y: sheetDrag.startY }, { x: point.clientX, y: point.clientY });
+          stableGpDrag(sheetDrag, { x: point.clientX, y: point.clientY });
           return;
         }
         const canDrag = sheetDrag.pointerType === "mouse"
@@ -2319,7 +2347,8 @@ function bindSheetLoopSelect() {
           rectEl.className = "gp-drag-rect";
           overlay.appendChild(rectEl);
           sheetDrag.gpRectEl = rectEl;
-          gpDragSelectRange({ x: sheetDrag.startX, y: sheetDrag.startY }, { x: point.clientX, y: point.clientY });
+          sheetDrag.origin = sheetDragOrigin();
+          stableGpDrag(sheetDrag, { x: point.clientX, y: point.clientY });
         }
         return;
       }
@@ -2345,13 +2374,23 @@ function bindSheetLoopSelect() {
     if (!sheetDrag) return;
     const drag = sheetDrag;
     clearTimeout(drag.cancelTimer);
+    if (drag.outside) {
+      sheetDrag = null;
+      const moved = Math.max(drag.moved || 0,
+        point && point.clientX != null ? Math.hypot(point.clientX - drag.startX, point.clientY - drag.startY) : 0);
+      if (!cancelled && moved < LOOP_TAP_MAX_PX) {
+        gpClearSelectionFromBlank();
+        loopSuppressClickUntil = Date.now() + 600;
+      }
+      return;
+    }
     if (drag.edit) {
       if (drag.gpRectEl) drag.gpRectEl.remove();
       sheetDrag = null;
       if (drag.gpDragging) {
         if (event) event.preventDefault();
         if (point && point.clientX != null) {
-          gpDragSelectRange({ x: drag.startX, y: drag.startY }, { x: point.clientX, y: point.clientY });
+          stableGpDrag(drag, { x: point.clientX, y: point.clientY });
         }
         return;
       }
@@ -2416,8 +2455,10 @@ function bindSheetLoopSelect() {
         paintLoopSel();
         return;
       }
+      const nowOrigin = sheetDragOrigin();
+      const pressOrigin = drag.pressOrigin || nowOrigin;
       const sel = movedFar
-        ? sheetSelectionFromPoints(anchors, { x: drag.startX, y: drag.startY }, { x: point.clientX, y: point.clientY })
+        ? sheetSelectionFromPoints(anchors, { x: drag.startX + nowOrigin.x - pressOrigin.x, y: drag.startY + nowOrigin.y - pressOrigin.y }, { x: point.clientX, y: point.clientY })
         : sheetSelectionFromPoints(anchors, { x: point.clientX, y: point.clientY }, { x: point.clientX, y: point.clientY });
       if (sel && movedFar) applyLoopSel(loopSelUnion(loopPending, sel));
       else if (sel) loopTapRange(sel);
@@ -2534,6 +2575,7 @@ function bindSheetLoopSelect() {
   };
   wrap.addEventListener("touchstart", (event) => {
     if (excluded(event.target)) return;
+    if (voiceMode && event.target.closest && event.target.closest(".vp-staff")) return;
     if (sheetDrag && sheetDrag.active) event.preventDefault();
     const touch = event.changedTouches && event.changedTouches[0];
     if (!touch) return;
@@ -2570,10 +2612,10 @@ function bindSheetLoopSelect() {
   let outsideBlankPress = null;
   const outsideBlankTarget = (target) => !!(target && target.closest
     && !wrap.contains(target)
-    && !target.closest("#grid, #rail, #player, #top, #toolbar, #noteLenBar, #loopSelBar, #splitter, #menu, #popover, #modal, #vocalPitchPop, #vocalPitchPaste, #permPanel, [data-label-m], [data-label], [data-action], [data-metro], button, a, input, select, textarea, label, summary, [contenteditable], [role='button'], [role='dialog'], [role='menu'], .voice-dot"));
+    && !target.closest(".col, #brandbar, #rail, #player, #top, #noteLenBar, #loopSelBar, #splitter, #menu, #popover, #modal, #vocalPitchPop, #vocalPitchPaste, #permPanel, [data-label-m], [data-label], [data-action], [data-metro], button, a, input, select, textarea, label, summary, [contenteditable], [role='button'], [role='dialog'], [role='menu'], .voice-dot"));
   document.addEventListener("pointerdown", (event) => {
     outsideBlankPress = null;
-    if (!gpEditActive() || !event.isPrimary) return;
+    if (state.perm.kind !== "none" || !event.isPrimary) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (!outsideBlankTarget(event.target)) return;
     if (event.target === document.documentElement) {
@@ -2584,7 +2626,7 @@ function bindSheetLoopSelect() {
   }, true);
   document.addEventListener("pointermove", (event) => {
     if (outsideBlankPress && event.pointerId === outsideBlankPress.id
-        && Math.hypot(event.clientX - outsideBlankPress.x, event.clientY - outsideBlankPress.y) >= (outsideBlankPress.touch ? LOOP_TAP_MAX_PX : 6)) {
+        && Math.hypot(event.clientX - outsideBlankPress.x, event.clientY - outsideBlankPress.y) >= LOOP_TAP_MAX_PX) {
       outsideBlankPress = null;
     }
   }, true);
@@ -2592,10 +2634,13 @@ function bindSheetLoopSelect() {
   document.addEventListener("pointerup", (event) => {
     const press = outsideBlankPress;
     outsideBlankPress = null;
-    if (!press || press.id !== event.pointerId || !gpEditActive()) return;
-    const limit = press.touch ? LOOP_TAP_MAX_PX : 6;
+    if (!press || press.id !== event.pointerId || state.perm.kind !== "none") return;
+    const limit = LOOP_TAP_MAX_PX;
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= limit) return;
-    if (outsideBlankTarget(event.target)) gpClearSelectionFromBlank();
+    // 從空白處按下，滑鼠只移動一點點：即使放開時落在旁邊，也當成單點取消。
+    const end = event.target;
+    const control = end && end.closest && end.closest(".col, #brandbar, #rail, #player, #top, #noteLenBar, #loopSelBar, #splitter, #menu, #popover, #modal, #vocalPitchPop, #vocalPitchPaste, #permPanel, [data-label-m], [data-label], [data-action], [data-metro], button, a, input, select, textarea, label, summary, [contenteditable], [role='button'], [role='dialog'], [role='menu'], .voice-dot");
+    if (outsideBlankTarget(end) || !control) gpClearSelectionFromBlank();
   }, true);
 
   wrap.addEventListener("contextmenu", (event) => {
@@ -3228,7 +3273,7 @@ function gpIsStaffEditPoint(point, touch) {
     const stepPx = Math.max(1, r.height / 8);
     if (point.x >= r.left && point.x <= r.right
         && point.y >= r.top - stepPx * (touch ? 3.6 : 3.2)
-        && point.y <= r.bottom + stepPx * (touch ? 2.4 : 2.2)) return true;
+        && point.y <= r.bottom + stepPx * (touch ? 1.5 : 1)) return true;
   }
   const pad = touch ? 6 : 3;
   const marks = sheet.querySelectorAll(
@@ -3241,6 +3286,79 @@ function gpIsStaffEditPoint(point, touch) {
         && point.y >= r.top - pad && point.y <= r.bottom + pad) return true;
   }
   return false;
+}
+
+// 20261230R27：只有從五線譜（含實際音符、休止符、符桿）開始，才能選取。
+function sheetSelectionStart(point, touch) {
+  if (gpEditActive()) return gpIsStaffEditPoint(point, touch);
+  const sheet = $("sheet");
+  if (!sheet) return true;
+  const staffs = Array.from(sheet.querySelectorAll(".abcjs-staff"))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0);
+  if (!staffs.length) return true;
+  for (const r of staffs) {
+    const pad = Math.max(4, r.height / 8) * (touch ? 1.5 : 1);
+    if (point.x >= r.left && point.x <= r.right
+        && point.y >= r.top - pad && point.y <= r.bottom + pad) return true;
+  }
+  const pad = touch ? 6 : 3;
+  const marks = sheet.querySelectorAll(
+    "g.abcjs-note .abcjs-notehead, g.abcjs-note .abcjs-stem, g.abcjs-rest, .abcjs-beam-elem, g.abcjs-note [data-name^='flags.']"
+  );
+  for (const el of marks) {
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    if (point.x >= r.left - pad && point.x <= r.right + pad
+        && point.y >= r.top - pad && point.y <= r.bottom + pad) return true;
+  }
+  return false;
+}
+
+function sheetDragOrigin() {
+  const sheet = $("sheet");
+  const r = sheet.getBoundingClientRect();
+  return { x: r.left - sheet.scrollLeft, y: r.top - sheet.scrollTop, width: r.width, svg: sheet.querySelector("svg") };
+}
+
+// 拖曳期間譜面捲動、移位或重畫時，換算成同一組座標；邊界附近加少量遲滯，避免來回跳動。
+function stableSheetDragSelection(drag, point) {
+  const now = sheetDragOrigin();
+  if (!drag.origin) drag.origin = now;
+  if (drag.origin.svg !== now.svg || Math.abs(drag.origin.width - now.width) > 1) {
+    const fresh = buildSheetAnchors();
+    if (fresh) {
+      const oldStartX = drag.startX - drag.origin.x;
+      const oldStartY = drag.startY - drag.origin.y;
+      const scale = drag.origin.width > 0 ? now.width / drag.origin.width : 1;
+      drag.startX = now.x + oldStartX * scale;
+      drag.startY = now.y + oldStartY * scale;
+      drag.anchors = fresh;
+      drag.origin = now;
+      // 其他程式仍用 startX/startY，更新後需把後續計算基準設成目前畫面。
+    }
+  }
+  const dx = now.x - drag.origin.x;
+  const dy = now.y - drag.origin.y;
+  const a = { x: drag.startX, y: drag.startY };
+  const b = { x: point.clientX - dx, y: point.clientY - dy };
+  const next = sheetSelectionFromPoints(drag.anchors, a, b);
+  const prev = drag.sel;
+  if (!prev || !next || (prev.startQ === next.startQ && prev.endQ === next.endQ)) return next;
+  const sys = sheetSystemAt(drag.anchors, b.y);
+  const marks = sys.points.map((p) => p.x).filter((x) => Number.isFinite(x));
+  let spacing = Infinity;
+  for (let i = 1; i < marks.length; i++) {
+    const d = marks[i] - marks[i - 1];
+    if (d > 1 && marks[i - 1] <= b.x + 40 && marks[i] >= b.x - 40) spacing = Math.min(spacing, d);
+  }
+  const h = Math.min(8, (Number.isFinite(spacing) ? spacing : 30) * 0.22);
+  if (h <= 0) return next;
+  for (const offset of [-h, h]) {
+    const nearby = sheetSelectionFromPoints(drag.anchors, a, { x: b.x + offset, y: b.y });
+    if (nearby && nearby.startQ === prev.startQ && nearby.endQ === prev.endQ) return prev;
+  }
+  return next;
 }
 
 function gpClearSelectionFromBlank() {
@@ -3297,6 +3415,30 @@ function gpClickAt(point) {
   paintNoteLenBar();
   paintGpOverlays();
   singleFollowGpCursor();
+}
+
+function stableGpDrag(drag, curPt) {
+  const now = sheetDragOrigin();
+  const origin = drag.origin || now;
+  const start = { x: drag.startX + now.x - origin.x, y: drag.startY + now.y - origin.y };
+  const cur = state.gpSel;
+  if (cur && cur.focus && drag.gpLast) {
+    const { beats } = gpCollectDomBeats();
+    const hit = gpNearestBeatAtPoint(curPt);
+    if (hit && (hit.m !== cur.focus.m || hit.b !== cur.focus.b)) {
+      const previous = beats.find((b) => b.m === drag.gpLast.focus.m && b.b === drag.gpLast.focus.b);
+      const h = previous ? Math.min(8, Math.max(2, Math.abs(previous.cx - hit.cx) * 0.22)) : 4;
+      for (const dx of [-h, h]) {
+        const near = gpNearestBeatAtPoint({ x: curPt.x + dx, y: curPt.y });
+        if (near && near.m === drag.gpLast.focus.m && near.b === drag.gpLast.focus.b
+            && cur.focus.m === drag.gpLast.focus.m && cur.focus.b === drag.gpLast.focus.b) return;
+      }
+      // 已不在原先選取附近，使用新位置。
+    }
+    if (hit && hit.m === cur.focus.m && hit.b === cur.focus.b) return;
+  }
+  gpDragSelectRange(start, curPt);
+  if (state.gpSel) drag.gpLast = { anchor: state.gpSel.anchor, focus: state.gpSel.focus };
 }
 
 function gpDragSelectRange(startPt, curPt) {
@@ -4318,18 +4460,103 @@ function shrinkShortLastLine() {
     if (span <= 0) continue;
     const s = (targetRight - last.left) / span;
     if (!(s > 0 && s < 0.999)) continue;
-    const x0 = last.left;
+    // 20261230R27：譜號與拍號區保持原寬，只壓縮後面的拍位間距。
+    let prefixRight = last.left;
+    last.w.querySelectorAll(".abcjs-clef, .abcjs-time-signature, .abcjs-key-signature").forEach((group) => {
+      group.querySelectorAll("path").forEach((el) => {
+        const b = el.getBBox();
+        if (b.width > 0) prefixRight = Math.max(prefixRight, b.x + b.width);
+      });
+    });
+    const firstMusic = [...last.w.querySelectorAll("g.abcjs-note, g.abcjs-rest")][0];
+    if (firstMusic && prefixRight > last.left) {
+      const fb = firstMusic.getBBox();
+      prefixRight = Math.max(last.left, Math.min(fb.x, prefixRight + 4));
+    }
+    const x0 = prefixRight;
+    const lineScale = (targetRight - x0) / Math.max(1, last.right - x0);
+    let ratio = lineScale > 0 && lineScale < 1 ? lineScale : s;
+    const noteAxis = (g) => {
+      const head = g.querySelector('.abcjs-notehead, .abcjs-rest, [data-name^="rests."]');
+      const b = g.getBBox();
+      let ax = b.x + b.width / 2;
+      if (head) {
+        try {
+          const hb = head.getBBox();
+          ax = hb.x + hb.width / 2;
+          if (head.getAttribute('transform')) {
+            const m = g.getCTM(), hm = head.getCTM();
+            if (m && hm) {
+              const pt = g.ownerSVGElement.createSVGPoint();
+              pt.x = ax; pt.y = hb.y + hb.height / 2;
+              ax = pt.matrixTransform(m.inverse().multiply(hm)).x;
+            }
+          }
+        } catch (e) {}
+      }
+      return ax;
+    };
+    // 密集音符與重音需要空間時，讓最後一行寬一點，避免記號互相重疊。
+    {
+      const wm = last.w.getScreenCTM();
+      if (wm) {
+        const inv = wm.inverse();
+        const localRect = (el) => {
+          const r = el.getBoundingClientRect();
+          const p1 = el.ownerSVGElement.createSVGPoint(), p2 = el.ownerSVGElement.createSVGPoint();
+          p1.x = r.left; p1.y = r.top; p2.x = r.right; p2.y = r.bottom;
+          const a = p1.matrixTransform(inv), c = p2.matrixTransform(inv);
+          return { l: a.x, r: c.x, t: a.y, b: c.y };
+        };
+        const voices = new Map();
+        last.w.querySelectorAll('g.abcjs-note, g.abcjs-rest').forEach((g) => {
+          if (g.closest('.abcjs-grace')) return;
+          const v = (g.getAttribute('class') || '').match(/abcjs-v(\d+)/);
+          const key = v ? v[1] : '0';
+          if (!voices.has(key)) voices.set(key, []);
+          const glyphs = [...g.querySelectorAll('path, text')]
+            .filter((el) => !el.classList.contains('abcjs-stem'))
+            .map(localRect).filter((r) => r.r > r.l && r.b > r.t);
+          voices.get(key).push({ ax: noteAxis(g), glyphs });
+        });
+        voices.forEach((list) => {
+          list.sort((a, c) => a.ax - c.ax);
+          for (let i = 0; i + 1 < list.length; i++) {
+            const a = list[i], c = list[i + 1], dx = c.ax - a.ax;
+            if (dx <= 0.5) continue;
+            a.glyphs.forEach((ga) => c.glyphs.forEach((gc) => {
+              if (Math.min(ga.b, gc.b) - Math.max(ga.t, gc.t) <= 0 || ga.r > gc.l + 0.5) return;
+              const gap = Math.min(1.5 / Math.max(0.1, wm.a), gc.l - ga.r);
+              const need = ((ga.r - a.ax) - (gc.l - c.ax) + gap) / dx;
+              if (need > ratio) ratio = Math.min(1, need);
+            }));
+          }
+          const end = list[list.length - 1];
+          if (end && last.right - end.ax > 0.5) {
+            end.glyphs.forEach((ga) => {
+              const need = (ga.r - end.ax + 2) / (last.right - end.ax);
+              if (ga.r <= last.right && need > ratio) ratio = Math.min(1, need);
+            });
+          }
+        });
+      }
+    }
     const isGlyph = (el) => {
       const c = el.getAttribute('class') || '';
       return el.tagName === 'text' || /abcjs-notehead|abcjs-rest|abcjs-accidental|abcjs-dots|abcjs-decoration|abcjs-grace|rs-mark|abcjs-chord|abcjs-annotation|abcjs-triplet|abcjs-clef|abcjs-time-signature|abcjs-tempo|abcjs-bar-number/.test(c);
     };
-    const mapX = (x) => x0 + (x - x0) * s;
+    const mapX = (x) => x <= x0 ? x : x0 + (x - x0) * ratio;
     const walk = (el) => {
       for (const ch of [...el.children]) {
         const tag = ch.tagName.toLowerCase();
         if (tag === 'g' || tag === 'a') {
           // group: if it's a glyph container handle below; recurse always except glyph groups handled specially
           if (/abcjs-(note|rest)\b/.test(ch.getAttribute('class') || '') ) { handleNote(ch); continue; }
+          if (/abcjs-bar\b/.test(ch.getAttribute('class') || '')) {
+            const b = ch.getBBox();
+            shiftEl(ch, mapX(b.x + b.width / 2) - (b.x + b.width / 2));
+            continue;
+          }
           walk(ch); continue;
         }
         handleLeaf(ch);
@@ -4348,9 +4575,11 @@ function shrinkShortLastLine() {
         if (el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('abcjs-staff')) { shortenStaff(el); return; }
         if (el.closest('.abcjs-clef, .abcjs-time-signature, .abcjs-tempo, .abcjs-staff-extra')) { return; }
         if (isGlyph(el)) { let b; try { b = el.getBBox(); } catch (e) { return; } shiftEl(el, mapX(b.x) - b.x); return; }
+        if (bWidthRigid(el)) { const b = el.getBBox(); shiftEl(el, mapX(b.x + b.width / 2) - (b.x + b.width / 2)); return; }
         scalePathX(el); return;
       }
     };
+    const bWidthRigid = (el) => /^(rests\.|flags\.|articulations\.|ornaments\.)/.test(el.getAttribute('data-name') || '');
     const shortenStaff = (el) => {
       const d = el.getAttribute('d');
       if (d) {
@@ -4368,7 +4597,7 @@ function shrinkShortLastLine() {
         const nd = transformPath(d); el.setAttribute('d', nd); return;
       }
       if (tag === 'line') { el.setAttribute('x1', mapX(+el.getAttribute('x1'))); el.setAttribute('x2', mapX(+el.getAttribute('x2'))); return; }
-      if (tag === 'rect') { const x = +el.getAttribute('x'), w = +el.getAttribute('width'); el.setAttribute('x', mapX(x)); el.setAttribute('width', w * s); return; }
+      if (tag === 'rect') { const x = +el.getAttribute('x'), w = +el.getAttribute('width'); el.setAttribute('x', mapX(x)); el.setAttribute('width', w * ratio); return; }
     };
     const transformPath = (d) => {
       const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) || [];
@@ -4379,33 +4608,44 @@ function shrinkShortLastLine() {
         if (/[a-zA-Z]/.test(t)) { cmd = t; out.push(t); i++; continue; }
         const up = cmd.toUpperCase(); const rel = cmd !== up; const n = numsFor[up] ?? 2;
         const args = tokens.slice(i, i + n).map(Number);
-        if (up === 'H') { args[0] = rel ? args[0] * s : mapX(args[0]); }
+        if (up === 'H') { args[0] = rel ? args[0] * ratio : mapX(args[0]); }
         else if (up === 'V' || up === 'Z') { }
         else if (up === 'A') { args[0] *= s; if (!rel) args[5] = mapX(args[5]); else args[5] *= s; }
         else {
-          for (let k = 0; k < n; k += 2) { args[k] = rel ? args[k] * s : mapX(args[k]); }
+          for (let k = 0; k < n; k += 2) { args[k] = rel ? args[k] * ratio : mapX(args[k]); }
         }
         out.push(...args.map(v => Math.round(v * 1000) / 1000)); i += n;
       }
       return out.join(' ');
     };
+    const movedStems = [];
+    const originalBeams = [...last.w.querySelectorAll('.abcjs-beam-elem')]
+      .filter((el) => !el.closest('g.abcjs-note, g.abcjs-rest'))
+      .map((el) => ({ el, d: el.getAttribute('d'), b: el.getBBox(), transform: el.getAttribute('transform') || '' }));
     const handleNote = (g) => {
-      // move the whole note/rest group? scaling positions of children: glyphs keep size, stems/beams scaled
+      // 整個音符／休止符（含符桿、符尾、重音）一起平移，保留原本形狀。
       let b; try { b = g.getBBox(); } catch (e) { return; }
-      // anchor: use the notehead x if present else bbox left
-      const head = g.querySelector('.abcjs-notehead, .abcjs-rest');
-      let ax = b.x; if (head) { try { ax = head.getBBox().x; } catch (e) {} }
+      const ax = noteAxis(g);
       const dx = mapX(ax) - ax;
-      // children: glyphs shift by dx; stems/beams/others scale
-      for (const ch of [...g.children]) {
-        const c = ch.getAttribute('class') || '';
-        const tag = ch.tagName.toLowerCase();
-        if (tag === 'text' || /notehead|rest|accidental|dots|decoration|annotation/.test(c)) { shiftEl(ch, dx); if (tag==='text') {} }
-        else if (tag === 'g') { shiftEl(ch, dx); }
-        else { scalePathX(ch); }
-      }
+      g.querySelectorAll('.abcjs-stem').forEach((stem) => {
+        if (stem.closest('g.abcjs-note') !== g) return;
+        const sb = stem.getBBox();
+        movedStems.push({ x: sb.x + sb.width / 2, top: sb.y, bottom: sb.y + sb.height, dx });
+      });
+      shiftEl(g, dx);
     };
     walk(last.w);
+    // 符槓兩端跟著平移後的符桿，避免符槓脫離音符。
+    originalBeams.forEach(({ el, d, b, transform }) => {
+      const stems = movedStems.filter((st) => st.x >= b.x - 1.5 && st.x <= b.x + b.width + 1.5
+        && st.bottom >= b.y - 2 && st.top <= b.y + b.height + 2).sort((a, c) => a.x - c.x);
+      if (!stems.length) return;
+      const first = stems[0], end = stems[stems.length - 1];
+      const k = end.x - first.x > 0.5 ? (end.x + end.dx - first.x - first.dx) / (end.x - first.x) : 1;
+      const offset = first.x + first.dx - k * first.x;
+      if (d != null) el.setAttribute('d', d);
+      el.setAttribute('transform', ('translate(' + offset + ' 0) scale(' + k + ' 1) ' + transform).trim());
+    });
     report.push({ bars: last.bars, refBars: ref.bars, s });
   }
   return report;
@@ -7029,7 +7269,7 @@ function bindVocalMelody() {
     dotPress = null;
     const target = event.target;
     const current = $("vocalPitchPop"); // popup 在 app.js 之後，綁定時還不存在
-    const tag = target.closest && target.closest(".voice-pitch");
+    const tag = target.closest && target.closest(".voice-pitch, #sheet .vp-staff");
     if (tag) { event.stopPropagation(); return; }
     if (!current || current.hidden) return;
     const dot = voiceMode && target.closest && target.closest(".voice-dot");
@@ -7053,6 +7293,16 @@ function bindVocalMelody() {
     const tag = event.target.closest(".voice-pitch");
     const press = event.detail === 0 ? null : dotPress;
     dotPress = null;
+    const staffPitch = event.target.closest("#sheet .vp-staff");
+    if (staffPitch) {
+      event.preventDefault();
+      event.stopPropagation();
+      const i = Number(staffPitch.getAttribute("data-i"));
+      if (!state.groove.voiceMarks || !state.groove.voiceMarks[i]) return;
+      if (pitchPopIndex === i && current && !current.hidden) { closePitchPop(); return; }
+      openPitchPop(i, staffPitch);
+      return;
+    }
     if (!tag) {
       const dot = event.target.closest(".voice-dot");
       const open = current && !current.hidden;
@@ -7127,6 +7377,7 @@ function paintStaffPitches() {
     const staffTop = vb.y + (sr.top - box.top) * ky;
     const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
     t.setAttribute("class", "vp-staff");
+    t.setAttribute("data-i", String(i));
     t.setAttribute("x", String(x));
     t.setAttribute("y", String(staffTop - 4));
     t.setAttribute("text-anchor", "middle");

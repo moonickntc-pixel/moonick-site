@@ -21,8 +21,8 @@
     <meta name="twitter:title" id="twitter-title" content="板橋鼓譜編寫工具｜慕尼克音樂" />
     <meta name="twitter:description" id="twitter-description" content="板橋鼓譜編寫工具，在格子上寫下鼓的節奏、填上歌詞、聽一遍，再把連結傳給學生。這是慕尼克的線上譜面，不是教室首頁。寫完就可以把連結分享給學生。" />
     <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/groove/og-moonick.png" />
-    <link rel="stylesheet" href="css/app.css?v=20261229R26" />
-    <link rel="stylesheet" href="css/theme.css?v=20261229R26" />
+    <link rel="stylesheet" href="css/app.css?v=20261230R27" />
+    <link rel="stylesheet" href="css/theme.css?v=20261230R27" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
@@ -174,7 +174,7 @@ body.voice-mode #grid .col.loop-sel{background:rgba(37,99,235,.30)}
 /* 人聲框選中：拍點整欄與五線譜不讓捲動搶觸控，圓圈放大好點 */
 html.loop-armed body.voice-mode #grid .col,html.loop-armed body.voice-mode #grid .col *,html.loop-armed body.voice-mode #sheetWrap,html.loop-armed body.voice-mode #sheetWrap *{touch-action:none!important}
 html.loop-armed body.voice-mode #grid .col{cursor:pointer}
-html.loop-armed body.voice-mode .voice-dot span{width:min(30px,96%)}
+html.loop-armed:not(.voice-marking) body.voice-mode .voice-dot span{width:min(30px,96%)}
 /* 提示浮框只顯示、不擋手指：之前它蓋住中間拍點，點完起點馬上點終點會點在浮框上、框不起來 */
 #toast{pointer-events:none}
 @media(max-width:860px){
@@ -255,7 +255,7 @@ body.note-len-open #toast{bottom:124px}
 .gp-drag-rect{position:absolute;pointer-events:none;border:2px dashed #7cb3ea;background:rgba(96,165,250,.14);border-radius:6px;box-sizing:border-box;z-index:9}
 .gp-bar-warn{position:absolute;pointer-events:none;border:2.5px solid #dc2626;background:rgba(220,38,38,.07);border-radius:6px;box-sizing:border-box;z-index:5}
 .gp-bar-warn-badge{position:absolute;top:-24px;left:0;z-index:8;padding:2px 8px;border-radius:5px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25)}
-.gp-drum-cursor{position:absolute;left:-4px;right:-4px;height:12px;transform:translateY(-50%);pointer-events:none;border:1.5px solid #5b9fe0;background:rgba(96,165,250,.16);border-radius:999px;box-sizing:border-box;z-index:7;box-shadow:none}
+.gp-drum-cursor{position:absolute;left:0;right:0;height:12px;transform:translateY(-50%);pointer-events:none;border:1.5px solid #5b9fe0;background:rgba(96,165,250,.16);border-radius:999px;box-sizing:border-box;z-index:7;box-shadow:none}
 .gp-drum-cursor::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;background:#5b9fe0;transform:translate(-50%,-50%)}
 .gp-enter-btn{background:#ea580c!important;border-color:#c2410c!important;color:#fff!important;font-weight:900!important}
 .gp-enter-btn:hover{background:#c2410c!important}
@@ -429,6 +429,42 @@ body.voice-mode #vocalDrumsBtn{display:inline-flex;align-items:center;justify-co
  body.voice-mode #loopSelBar #vocalSoundWrap{order:-2;flex:1 1 calc(100% - 100px);min-width:0}
  body.voice-mode #loopSelBar #vocalDrumsBtn{order:-1;margin-left:auto;padding:0 8px}
 }
+    </style>
+    <style id="r27SelectionStyle">
+/* 20261230R27：選取範圍統一淡藍色，只用底色與內陰影，不改變格子大小。 */
+#grid .col.loop-sel,#grid .col.loop-sel.loop-sel-start,#grid .col.loop-sel.loop-sel-end,
+#grid .col.loop-sel.loop-sel-start.loop-sel-end,body.voice-mode #grid .col.loop-sel,
+#grid .col.loop-pending,#grid .col.loop-sel.now,body.voice-mode #grid .col.loop-sel.now,
+body.voice-mode #grid .col.loop-pending{
+ background:#dceefb!important;
+ box-shadow:inset 0 1.5px 0 #7cb3ea,inset 0 -1.5px 0 #7cb3ea!important;
+ opacity:1!important;
+}
+#grid .col.loop-sel.loop-sel-start,#grid .col.loop-pending{
+ box-shadow:inset 1.5px 0 0 #7cb3ea,inset 0 1.5px 0 #7cb3ea,inset 0 -1.5px 0 #7cb3ea!important;
+}
+#grid .col.loop-sel.loop-sel-end{
+ box-shadow:inset -1.5px 0 0 #7cb3ea,inset 0 1.5px 0 #7cb3ea,inset 0 -1.5px 0 #7cb3ea!important;
+}
+#grid .col.loop-sel.loop-sel-start.loop-sel-end,#grid .col.loop-pending{
+ box-shadow:inset 0 0 0 1.5px #7cb3ea!important;
+}
+#grid .col.loop-sel.now.now{box-shadow:inset 0 -4px 0 #1d9e75!important}
+#grid .cell.note-sel,#grid .cell.gp-grid-sel{box-shadow:inset 0 0 0 2px #7cb3ea;border-radius:8px}
+body.voice-mode #grid .col.loop-sel .voice-dot span{border-color:#7cb3ea}
+.sheet-loop-seg,.sheet-loop-seg.pending{background:rgba(124,179,234,.24);border:1.5px solid #7cb3ea}
+.sheet-loop-rect{background:rgba(124,179,234,.16);border:1.5px solid #7cb3ea}
+#grid .col.loop-pending::after{background:#5b9fe0}
+/* 鼓譜的框選提示改浮在下方，選取或取消時不再把譜面和格子上下推移。 */
+body:not(.voice-mode) #loopSelBar{
+ position:fixed;top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px));
+ left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);
+ box-sizing:border-box;border:1.5px solid #7cb3ea;border-radius:12px;background:#eaf3fd;color:#1d3429;z-index:55;
+}
+body:not(.voice-mode).note-len-open #loopSelBar{bottom:calc(78px + env(safe-area-inset-bottom,0px))}
+body:not(.voice-mode) #loopSelBar[hidden]{display:none}
+#sheet .vp-staff{cursor:pointer}
+@media screen and (max-width:860px){body:not(.voice-mode) #loopSelBar{top:auto}}
     </style>
 </head>
   <body>
@@ -706,10 +742,10 @@ body.voice-mode #vocalDrumsBtn{display:inline-flex;align-items:center;justify-co
     <div id="toast" hidden></div>
 
     <script src="js/vendor/abcjs-basic-min.js"></script>
-    <script src="js/model.js?v=20261229R26"></script>
-    <script src="js/audio.js?v=20261229R26"></script>
-    <script src="js/import.js?v=20261229R26"></script>
-    <script src="js/app.js?v=20261229R26-2"></script>
+    <script src="js/model.js?v=20261230R27"></script>
+    <script src="js/audio.js?v=20261230R27"></script>
+    <script src="js/import.js?v=20261230R27"></script>
+    <script src="js/app.js?v=20261230R27-2"></script>
       <div id="vocalPitchPop" class="noprint" role="dialog" aria-label="選簡譜音高" hidden></div>
   </body>
 </html>

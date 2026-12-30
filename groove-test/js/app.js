@@ -5082,6 +5082,8 @@ function playFollowLine(cursor) {
 function followPlaybackCursor(force = false) {
   if (!playFollow.active || !transport.playing) return;
   const now = performance.now();
+  // 手指離開時若原元素已重畫，可能收不到 touchend；超過暫停時間就解除。
+  if (playFollow.touching && now >= playFollow.pauseUntil) playFollow.touching = false;
   if (playFollow.touching || now < playFollow.pauseUntil) return;
   if (typeof sheetDrag !== "undefined" && sheetDrag && sheetDrag.active) return;
   if (pageScrollHold) return;
@@ -5225,7 +5227,15 @@ function pausePlayFollow() {
   playFollow.resumeTimer = setTimeout(() => {
     playFollow.resumeTimer = 0;
     if (!playFollow.active || !transport.playing) return;
-    if (playFollow.touching) return;
+    if (performance.now() < playFollow.pauseUntil) return;
+    playFollow.touching = false;
+    if (pageScrollHold || (typeof sheetDrag !== "undefined" && sheetDrag && sheetDrag.active)) {
+      playFollow.resumeTimer = setTimeout(() => {
+        playFollow.resumeTimer = 0;
+        try { followPlaybackCursor(true); } catch { /* 下一拍再處理 */ }
+      }, 400);
+      return;
+    }
     try { followPlaybackCursor(true); } catch { /* 譜面重畫中，下一拍再處理 */ }
   }, 3000);
 }

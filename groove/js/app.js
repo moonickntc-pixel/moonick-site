@@ -4923,6 +4923,324 @@ async function chooseKit(id) {
   paintChrome();
 }
 
+// 播放時譜面游標離開可見範圍，才平滑捲動到該行；桌機捲 body，手機捲整個頁面。
+const playFollow = { active: false, slot: -1, line: null, svg: null, pauseUntil: 0, touching: false, resumeTimer: 0, raf: 0, anims: [], checkAt: 0 };
+
+function playFollowPage() {
+  const b = document.body, d = document.documentElement;
+  if (b.scrollTop > 0) return b;
+  if (d.scrollTop > 0 || window.scrollY > 0) return d;
+  const oy = getComputedStyle(b).overflowY;
+  if ((oy === "auto" || oy === "scroll") && b.scrollHeight > b.clientHeight + 1) return b;
+  return d;
+}
+
+function cancelPlayFollowScroll() {
+  if (playFollow.raf) cancelAnimationFrame(playFollow.raf);
+  playFollow.raf = 0;
+  playFollow.anims = [];
+}
+
+function resetPlayFollow() {
+  cancelPlayFollowScroll();
+  clearTimeout(playFollow.resumeTimer);
+  playFollow.resumeTimer = 0;
+  playFollow.active = false;
+  playFollow.slot = -1;
+  playFollow.line = null;
+  playFollow.svg = null;
+  playFollow.pauseUntil = 0;
+  playFollow.touching = false;
+  playFollow.checkAt = 0;
+}
+
+function playFollowBounds(cursorRect) {
+  const vh = window.innerHeight;
+  let top = 0, bottom = vh;
+  const bars = [];
+  for (const id of ["brandbar", "top", "player", "loopSelBar", "noteLenBar", "toolbar", "barNow"]) {
+    const el = $(id);
+    if (!el || el.hidden) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position !== "fixed" && cs.position !== "sticky") continue;
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= vh) continue;
+    bars.push({ id, r });
+  }
+  // 固定列可能一層接一層排在上方，依序扣掉。
+  for (let pass = 0; pass < bars.length; pass++) {
+    for (const { id, r } of bars) {
+      if (id === "toolbar") continue;
+      if (r.top <= top + 12 && r.bottom > top && r.bottom < vh * 0.6) top = r.bottom;
+    }
+  }
+  const player = bars.find((b) => b.id === "player");
+  if (player && player.r.bottom <= top + 1) {
+    const playerH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--playerH")) || 0;
+    if (playerH > 0 && player.r.top + playerH < vh * 0.6) top = Math.max(top, player.r.top + playerH);
+  }
+  for (const { id, r } of bars) {
+    if (r.top > vh * 0.5 && r.bottom >= bottom - 12 && (id === "toolbar" || id === "noteLenBar" || id === "player")) {
+      bottom = Math.min(bottom, r.top);
+    }
+  }
+  return { top, bottom };
+}
+
+function playFollowLine(cursor) {
+  const sheet = $("sheet");
+  const cr = cursor.getBoundingClientRect();
+  let top = cr.top, bottom = cr.bottom, left = cr.left, right = cr.right;
+  const wrappers = [...sheet.querySelectorAll(".abcjs-staff-wrapper")].filter((w) => !w.parentElement.closest(".abcjs-staff-wrapper"));
+  let chosen = null, best = Infinity;
+  const cy = (cr.top + cr.bottom) / 2;
+  wrappers.forEach((w, i) => {
+    const st = w.querySelector(".abcjs-staff") || w;
+    const r = st.getBoundingClientRect();
+    const distance = Math.abs((r.top + r.bottom) / 2 - cy);
+    if (distance < best) { best = distance; chosen = i; }
+  });
+  if (chosen != null) {
+    const r = wrappers[chosen].getBoundingClientRect();
+    if (r.height > 0 && r.height < window.innerHeight) {
+      top = Math.min(top, r.top);
+      bottom = Math.max(bottom, r.bottom);
+    }
+  }
+  return { top, bottom, left, right, index: chosen, svg: sheet.querySelector("svg") };
+}
+
+function followPlaybackCursor(force = false) {
+  if (!playFollow.active || !transport.playing) return;
+  const now = performance.now();
+  // 手指離開時若原元素已重畫，可能收不到 touchend；超過暫停時間就解除。
+  if (playFollow.touching && now >= playFollow.pauseUntil) playFollow.touching = false;
+  if (playFollow.touching || now < playFollow.pauseUntil) return;
+  if (typeof sheetDrag !== "undefined" && sheetDrag && sheetDrag.active) return;
+  if (pageScrollHold) return;
+  const cursor = $("sheetPlayCursor");
+  if (!cursor || cursor.hidden || !cursor.getClientRects().length) return;
+
+  const cr = cursor.getBoundingClientRect();
+  if (!cr.height) return;
+  const line = playFollowLine(cursor);
+  const changed = force || line.index !== playFollow.line || line.svg !== playFollow.svg;
+  playFollow.line = line.index;
+  playFollow.svg = line.svg;
+  if (!changed && now - playFollow.checkAt < 250) return;
+  playFollow.checkAt = now;
+
+  // 動畫進行中，用動畫結束後的位置判斷新的一行是否還看得到。
+  let pendingY = 0;
+  for (const a of playFollow.anims) {
+    if (a.axis === "y") pendingY += a.to - a.get();
+  }
+  const bounds = playFollowBounds(cr);
+  let top = bounds.top, bottom = bounds.bottom;
+  const page = playFollowPage();
+  const chain = [];
+  for (let e = cursor.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+    const cs = getComputedStyle(e);
+    if (/(auto|scroll)/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1) chain.push(e);
+    if (/(auto|scroll)/.test(cs.overflowX) && e.scrollWidth > e.clientWidth + 1) chain.push(e);
+  }
+
+  let lineTop = line.top, lineBottom = line.bottom;
+  if (lineBottom - lineTop > bottom - top - 12) {
+    lineTop = cr.top;
+    lineBottom = cr.bottom;
+  }
+
+  const targets = [];
+  const innerY = chain.find((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1);
+  const existing = (el, axis) => playFollow.anims.find((a) => a.el === el && a.axis === axis);
+  const projectedY = (el) => { const a = existing(el, "y"); return a ? a.to : el.scrollTop; };
+
+  let visibleTop = top, visibleBottom = bottom;
+  if (innerY) {
+    const ir = innerY.getBoundingClientRect();
+    visibleTop = Math.max(visibleTop, ir.top);
+    visibleBottom = Math.min(visibleBottom, ir.bottom);
+  }
+
+  const out = lineTop - pendingY < visibleTop - 1 || lineBottom - pendingY > visibleBottom + 1;
+  if (out) {
+    // 手機剛開始往下捲時，預先算入捲動後才固定在上方的播放列與框選列。
+    let settledTop = Math.max(0, visibleTop);
+    const rootStyle = getComputedStyle(document.documentElement);
+    for (const id of ["player", "loopSelBar"]) {
+      const el = $(id);
+      if (!el || el.hidden) continue;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (cs.position !== "sticky" || cs.display === "none" || cs.visibility === "hidden" || !r.height) continue;
+      let stickyTop = parseFloat(cs.top);
+      if (!Number.isFinite(stickyTop)) continue;
+      const height = id === "player" ? Math.max(r.height, parseFloat(rootStyle.getPropertyValue("--playerH")) || 0) : r.height;
+      if (stickyTop + height < window.innerHeight * 0.6) settledTop = Math.max(settledTop, stickyTop + height);
+    }
+    const barNow = $("barNow");
+    if (barNow && window.innerWidth <= 520) {
+      const r = barNow.getBoundingClientRect();
+      const extra = settledTop + 6 + r.height;
+      if (r.height && extra < window.innerHeight * 0.6) settledTop = Math.max(settledTop, extra);
+    }
+    const availableTop = settledTop + 6;
+    let desired = Math.max(window.innerHeight * 0.25, availableTop);
+    if (desired + (lineBottom - lineTop) > visibleBottom - 6) {
+      desired = Math.max(availableTop, visibleBottom - 6 - (lineBottom - lineTop));
+    }
+    let delta = (lineTop - pendingY) - desired;
+    const containers = innerY ? [innerY, page] : [page];
+    for (const el of containers) {
+      const start = existing(el, "y");
+      if (Math.abs(delta) < 1 && !start) continue;
+      const base = projectedY(el);
+      const target = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, base + delta));
+      delta -= target - base;
+      targets.push({ el, axis: "y", to: target });
+    }
+  }
+
+  // 手機上譜面比螢幕寬時，游標橫向出框也跟著移動譜面。
+  const innerX = chain.find((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1);
+  if (innerX) {
+    const ir = innerX.getBoundingClientRect();
+    const a = existing(innerX, "x");
+    const pendingX = a ? a.to - innerX.scrollLeft : 0;
+    const left = Math.max(0, ir.left), right = Math.min(window.innerWidth, ir.right);
+    const x = (cr.left + cr.right) / 2 - pendingX;
+    if (x < left + 8 || x > right - 8) {
+      const base = a ? a.to : innerX.scrollLeft;
+      const target = Math.max(0, Math.min(innerX.scrollWidth - innerX.clientWidth, base + x - (left + (right - left) * 0.15)));
+      targets.push({ el: innerX, axis: "x", to: target });
+    }
+  }
+
+  const needed = targets.filter((t) => {
+    const a = existing(t.el, t.axis);
+    const current = a ? a.to : (t.axis === "x" ? t.el.scrollLeft : t.el.scrollTop);
+    return Math.abs(t.to - current) >= 2;
+  });
+  if (!needed.length) return;
+
+  const preserved = playFollow.anims.filter((a) => !needed.some((t) => t.el === a.el && t.axis === a.axis))
+    .map((a) => ({ el: a.el, axis: a.axis, to: a.to }));
+  cancelPlayFollowScroll();
+  const started = performance.now();
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const duration = reduced ? 0 : 320;
+  playFollow.anims = [...preserved, ...needed].map((t) => {
+    const get = () => t.axis === "x" ? t.el.scrollLeft : t.el.scrollTop;
+    return { ...t, from: get(), get };
+  });
+  const step = (time) => {
+    playFollow.raf = 0;
+    if (!playFollow.active || !transport.playing) { playFollow.anims = []; return; }
+    const p = duration ? Math.min(1, Math.max(0, (time - started) / duration)) : 1;
+    const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    for (const a of playFollow.anims) {
+      const value = a.from + (a.to - a.from) * ease;
+      if (a.axis === "x") a.el.scrollLeft = value;
+      else a.el.scrollTop = value;
+    }
+    if (p < 1) playFollow.raf = requestAnimationFrame(step);
+    else playFollow.anims = [];
+  };
+  playFollow.raf = requestAnimationFrame(step);
+}
+
+function pausePlayFollow() {
+  if (!playFollow.active || !transport.playing) return;
+  cancelPlayFollowScroll();
+  playFollow.pauseUntil = performance.now() + 3000;
+  clearTimeout(playFollow.resumeTimer);
+  playFollow.resumeTimer = setTimeout(() => {
+    playFollow.resumeTimer = 0;
+    if (!playFollow.active || !transport.playing) return;
+    if (performance.now() < playFollow.pauseUntil) return;
+    playFollow.touching = false;
+    if (pageScrollHold || (typeof sheetDrag !== "undefined" && sheetDrag && sheetDrag.active)) {
+      playFollow.resumeTimer = setTimeout(() => {
+        playFollow.resumeTimer = 0;
+        try { followPlaybackCursor(true); } catch { /* 下一拍再處理 */ }
+      }, 400);
+      return;
+    }
+    try { followPlaybackCursor(true); } catch { /* 譜面重畫中，下一拍再處理 */ }
+  }, 3000);
+}
+
+function updatePlayFollow(playing, slot) {
+  if (!playing) {
+    if (playFollow.active || playFollow.raf || playFollow.resumeTimer) resetPlayFollow();
+    return;
+  }
+  playFollow.active = true;
+  if (slot == null || slot < 0) return;
+  const wrapped = playFollow.slot >= 0 && slot < playFollow.slot;
+  const moved = slot !== playFollow.slot;
+  playFollow.slot = slot;
+  if (moved || wrapped) followPlaybackCursor(wrapped);
+}
+
+{
+  const opts = { capture: true, passive: true };
+  window.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) || Math.abs(e.deltaY)) pausePlayFollow(); }, opts);
+  let touchStart = null;
+  window.addEventListener("touchstart", (e) => {
+    const t = e.touches && e.touches[0];
+    touchStart = t ? { x: t.clientX, y: t.clientY } : null;
+  }, opts);
+  window.addEventListener("touchmove", (e) => {
+    const t = e.touches && e.touches[0];
+    if (!touchStart || !t) return;
+    if (Math.abs(t.clientX - touchStart.x) > 6 || Math.abs(t.clientY - touchStart.y) > 6) {
+      if (playFollow.active && transport.playing) {
+        playFollow.touching = true;
+        pausePlayFollow();
+      }
+    }
+  }, opts);
+  const endTouch = (e) => {
+    if (e.touches && e.touches.length) return;
+    touchStart = null;
+    if (playFollow.touching) {
+      playFollow.touching = false;
+      pausePlayFollow();
+    }
+  };
+  window.addEventListener("touchend", endTouch, opts);
+  window.addEventListener("touchcancel", endTouch, opts);
+  window.addEventListener("keydown", (e) => {
+    if (!["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    const t = e.target;
+    if (t && t.closest && t.closest("input,textarea,select,[contenteditable='true']")) return;
+    pausePlayFollow();
+  }, opts);
+  // 拖曳頁面捲軸：只在實際按到捲軸區域時暫停跟隨。
+  let scrollbarPointer = false;
+  window.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const target = e.target;
+    const onPageBar = (target === document.documentElement || target === document.body)
+      && e.clientX >= Math.min(document.documentElement.clientWidth, document.body.clientWidth);
+    const onInnerBar = target && ["sheet", "sheetWrap"].includes(target.id) && (() => {
+      const r = target.getBoundingClientRect();
+      return e.clientX >= r.left + target.clientLeft + target.clientWidth || e.clientY >= r.top + target.clientTop + target.clientHeight;
+    })();
+    if (onPageBar || onInnerBar) {
+      scrollbarPointer = true;
+      pausePlayFollow();
+    }
+  }, opts);
+  const onScrollbarScroll = () => { if (scrollbarPointer) pausePlayFollow(); };
+  document.addEventListener("scroll", onScrollbarScroll, opts);
+  window.addEventListener("pointerup", () => { if (scrollbarPointer) { scrollbarPointer = false; pausePlayFollow(); } }, opts);
+  window.addEventListener("pointercancel", () => { scrollbarPointer = false; }, opts);
+}
+
 let lastFrame = null;
 transport.onFrame(({ playing, slot, local, countIn, loopDur }) => {
   lastFrame = playing
@@ -4950,6 +5268,7 @@ transport.onFrame(({ playing, slot, local, countIn, loopDur }) => {
   }
   // 五線譜游標跟格子高亮同一拍位（一般／Vocal 模式都畫；停止或預備拍 slot<0 自動隱藏）。
   try { paintSheetCursor(playing && sameGrid ? slot : -1); } catch { /* 譜面還沒畫好就先不畫游標 */ }
+  try { updatePlayFollow(playing, sameGrid ? slot : -1); } catch { /* 譜面還沒畫好就先不捲動 */ }
   if (playing && sameGrid) { try { singleFollowPlaySlot(slot); } catch { /* ignore */ } }
   // 20261225R18：自動加速不必等到下一圈開頭才變快；每累積滿 1 BPM 就立刻套用新速度並更新畫面。
   if (playing && state.speed.on && speedClockStart != null && kit.context) {

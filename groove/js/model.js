@@ -400,8 +400,56 @@ function notesPerMeasureOf(g) {
   return storedTicksPerBeat(g) * g.top;
 }
 
+/** 20261230 半拍三連音：beatDivs 用 1BT 編碼（B＝直格半拍沿用的格子 2／4／8，T＝1 前半、2 後半、3 兩半都是 16 分三連音）。 */
+function halfTripInfo(v) {
+  if (!Number.isInteger(v) || v < 100 || v > 199) return null;
+  const mask = v % 10;
+  const base = Math.floor((v % 100) / 10);
+  if (![1, 2, 3].includes(mask) || ![2, 4, 8].includes(base)) return null;
+  return { base, first: mask === 1 || mask === 3, second: mask === 2 || mask === 3 };
+}
+
+function halfTripCode(base, first, second) {
+  const b = [2, 4, 8].includes(base) ? base : 4;
+  const mask = (first ? 1 : 0) + (second ? 2 : 0);
+  if (!mask) return null;
+  return 100 + b * 10 + mask;
+}
+
+function straightBaseForBeat(g, globalBeat) {
+  const custom = g.beatDivs && g.beatDivs[globalBeat];
+  const info = halfTripInfo(custom);
+  if (info) return info.base;
+  const cells = custom || defaultCellsPerBeat(g);
+  if (cells === 2 || cells === 4 || cells === 8) return cells;
+  const def = defaultCellsPerBeat(g);
+  return def === 2 || def === 8 ? def : 4;
+}
+
+/** 這一拍每個可見格子在拍內的位置。半拍三連音的拍格子不等距。 */
+function beatTickOffsets(g, globalBeat) {
+  const custom = g.beatDivs && g.beatDivs[globalBeat];
+  const info = halfTripInfo(custom);
+  if (info && (hasBeatDivs(g) || isTickGrid(g))) {
+    const base = [];
+    const step = TICKS_PER_BEAT / info.base;
+    for (let c = 0; c < info.base; c++) base.push(Math.round(c * step));
+    const out = [];
+    if (info.first) out.push(0, 4, 8);
+    else out.push(...base.filter((t) => t < 12));
+    if (info.second) out.push(12, 16, 20);
+    else out.push(...base.filter((t) => t >= 12));
+    return out;
+  }
+  const tpb = storedTicksPerBeat(g);
+  const cells = custom || defaultCellsPerBeat(g);
+  const step = tpb / cells;
+  return Array.from({ length: cells }, (_, c) => c * step);
+}
+
 function cellsPerBeatAt(g, globalBeat) {
   const custom = g.beatDivs && g.beatDivs[globalBeat];
+  if (halfTripInfo(custom)) return beatTickOffsets(g, globalBeat).length;
   return custom || defaultCellsPerBeat(g);
 }
 
@@ -422,6 +470,12 @@ function visibleCellsInMeasure(g, measureIndex) {
 /** Stored array index of visible cell `cell` in a beat. */
 function tickIndex(g, measureIndex, beatInMeasure, cell) {
   const tpb = storedTicksPerBeat(g);
+  const globalBeat = measureIndex * g.top + beatInMeasure;
+  if (halfTripInfo(g.beatDivs && g.beatDivs[globalBeat])) {
+    const offsets = beatTickOffsets(g, globalBeat);
+    const off = offsets[Math.max(0, Math.min(offsets.length - 1, cell))] || 0;
+    return measureIndex * tpb * g.top + beatInMeasure * tpb + off;
+  }
   const cells = cellsPerBeat(g, measureIndex, beatInMeasure);
   const step = tpb / cells;
   return measureIndex * tpb * g.top + beatInMeasure * tpb + cell * step;
@@ -436,6 +490,13 @@ function displayIndex(g, index) {
   const local = index - measure * npm;
   const beat = Math.floor(local / tpb);
   const tick = local % tpb;
+  const globalBeat = measure * g.top + beat;
+  if (halfTripInfo(g.beatDivs && g.beatDivs[globalBeat])) {
+    const offsets = beatTickOffsets(g, globalBeat);
+    let cell = 0;
+    for (let c = 0; c < offsets.length; c++) if (offsets[c] <= tick) cell = c;
+    return tickIndex(g, measure, beat, cell);
+  }
   const cells = cellsPerBeat(g, measure, beat);
   const step = tpb / cells;
   const cell = Math.floor(tick / step);
@@ -527,6 +588,24 @@ function collapseGrooveIfUniform(g) {
   return next;
 }
 
+/** 半拍三連音：保留新格子位置上的音；落在被拿掉位置的音移到同一半拍內最近的新格子（該格已有音就不移）。 */
+function resampleBeatOffsets(arr, start, oldOffsets, newOffsets, empty) {
+  const src = arr.slice(start, start + TICKS_PER_BEAT);
+  const dest = fill(TICKS_PER_BEAT, empty);
+  const has = (v) => !(v == null || v === "");
+  for (const t of oldOffsets) {
+    if (!has(src[t])) continue;
+    if (newOffsets.includes(t)) { dest[t] = src[t]; continue; }
+    let best = null;
+    for (const n of newOffsets) {
+      if ((n < 12) !== (t < 12)) continue;
+      if (best == null || Math.abs(n - t) < Math.abs(best - t) || (Math.abs(n - t) === Math.abs(best - t) && n > best)) best = n;
+    }
+    if (best != null && !has(dest[best])) dest[best] = src[t];
+  }
+  for (let i = 0; i < TICKS_PER_BEAT; i++) arr[start + i] = dest[i];
+}
+
 function resampleBeatTicks(arr, start, oldCells, newCells, empty) {
   const tpb = TICKS_PER_BEAT;
   const src = arr.slice(start, start + tpb);
@@ -551,7 +630,7 @@ function setBeatSubdiv(g, measureIndex, beatInMeasure, cells) {
   const b = clampInt(beatInMeasure, 0, g.top - 1, 0);
   const def = defaultCellsPerBeat(g);
   let want = cells == null || cells === "" || cells === "default" ? null : Number(cells);
-  if (want != null && !BEAT_SUBDIV_OPTIONS.some(([n]) => n === want)) return g;
+  if (want != null && !BEAT_SUBDIV_OPTIONS.some(([n]) => n === want) && !halfTripInfo(want)) return g;
   if (want === def) want = null;
   const global = m * g.top + b;
   const current = (g.beatDivs && g.beatDivs[global]) || null;
@@ -562,7 +641,17 @@ function setBeatSubdiv(g, measureIndex, beatInMeasure, cells) {
   const newCells = want || def;
   const tpb = TICKS_PER_BEAT;
   const start = m * tpb * g.top + b * tpb;
-  if (oldCells !== newCells) {
+  const oldHalf = halfTripInfo((g.beatDivs && g.beatDivs[global]) || null);
+  const newHalf = halfTripInfo(want);
+  if (oldHalf || newHalf) {
+    const oldOffsets = beatTickOffsets(next, global);
+    next.beatDivs[global] = want;
+    const newOffsets = beatTickOffsets(next, global);
+    for (const key of INSTRUMENTS) {
+      const empty = TEXT_KEYS.has(key) ? "" : null;
+      resampleBeatOffsets(next[key], start, oldOffsets, newOffsets, empty);
+    }
+  } else if (oldCells !== newCells) {
     for (const key of INSTRUMENTS) {
       const empty = TEXT_KEYS.has(key) ? "" : null;
       resampleBeatTicks(next[key], start, oldCells, newCells, empty);
@@ -588,7 +677,7 @@ function parseBeatDivs(text, beatCount) {
   for (const part of String(text).split(",")) {
     if (!part) continue;
     const [i, v] = part.split(":").map((n) => parseInt(n, 10));
-    if (Number.isInteger(i) && i >= 0 && i < beatCount && BEAT_SUBDIV_OPTIONS.some(([n]) => n === v)) out[i] = v;
+    if (Number.isInteger(i) && i >= 0 && i < beatCount && (BEAT_SUBDIV_OPTIONS.some(([n]) => n === v) || halfTripInfo(v))) out[i] = v;
   }
   return out;
 }
@@ -623,6 +712,14 @@ function swingExtraAt(g, measure, beat, tick, tpb) {
   const p = (g.swing || 0) / 100;
   if (p <= 0) return 0;
   if (!hasBeatDivs(g)) return swingExtraQuarters(measure * notesPerMeasure(g.division, g.top, g.bottom) + beat * tpb + tick, g.division, g.swing);
+  const half = halfTripInfo(g.beatDivs && g.beatDivs[measure * g.top + beat]);
+  if (half) {
+    const inFirst = tick < tpb / 2;
+    if (inFirst ? half.first : half.second) return 0;
+    if (half.base === 2) return tick >= tpb / 2 ? 0.5 * p : 0;
+    const pos = Math.floor(tick / (tpb / half.base));
+    return pos % 2 === 1 ? 0.25 * p : 0;
+  }
   const cells = cellsPerBeat(g, measure, beat);
   if (isTupletCells(cells)) return 0;
   if (cells === 8) {
@@ -2697,11 +2794,41 @@ function layoutMixedBar(g, m, unit, voice, ctx) {
       caps.push(Number.isInteger(cap) && cap >= 1 ? cap : null);
     }
     all.push(...tokens);
-    beats.push(layoutCustomBeat(tokens, cells, unit, caps.some((c) => c != null) ? caps : null));
+    const halfInfo = halfTripInfo(g.beatDivs && g.beatDivs[m * g.top + b]);
+    if (halfInfo) beats.push(layoutHalfTripBeat(tokens, beatTickOffsets(g, m * g.top + b), halfInfo, unit));
+    else beats.push(layoutCustomBeat(tokens, cells, unit, caps.some((c) => c != null) ? caps : null));
   }
   const whole = wholeBarRest(all, g, unit);
   if (whole) return whole;
   return beats.join(" ");
+}
+
+/** 半拍三連音：三連音的半拍寫成 16 分音符（雙符槓）加 (3:2:3，只框那半拍；另一半拍照直格寫。 */
+function layoutHalfTripBeat(tokens, offsets, info, unit) {
+  if (!tokens.length) return "";
+  const quarterUnits = unit / 4;
+  if (tokens.every(isRestToken)) {
+    const kind = restKindOf(tokens, 0, tokens.length);
+    return quarterUnits === 1 ? kind : kind + quarterUnits;
+  }
+  const six = unit / 16;
+  const firstCount = offsets.filter((t) => t < 12).length;
+  const halves = [
+    { trip: info.first, tokens: tokens.slice(0, firstCount) },
+    { trip: info.second, tokens: tokens.slice(firstCount) },
+  ];
+  let out = "";
+  for (const h of halves) {
+    if (!h.tokens.length) continue;
+    if (h.trip) {
+      const body = h.tokens.slice(0, 3);
+      while (body.length < 3) body.push("z");
+      out += "(3:2:3" + tupletStartFix(body.map((t) => lengthenToken(t, six)).join(""));
+    } else {
+      out += layoutSmartBeat(h.tokens, h.tokens.length, unit, 0.5, null);
+    }
+  }
+  return out;
 }
 
 function layoutCustomBeat(tokens, cells, unit, caps = null) {
@@ -3803,6 +3930,12 @@ function gpSplitRestTicks(span, startTick, beatTicks) {
 // 游標所在的拍若是 3／6 連音，回傳一格連音的 tick 數；否則回傳 0。
 function tupletCellTicksAt(g, m, tick, beatTicks) {
   if (!hasBeatDivs(g)) return 0;
+  const halfBeat = Math.max(0, Math.min(g.top - 1, Math.floor(tick / beatTicks)));
+  const half = halfTripInfo(g.beatDivs && g.beatDivs[m * g.top + halfBeat]);
+  if (half) {
+    const inFirst = tick % beatTicks < beatTicks / 2;
+    return (inFirst ? half.first : half.second) ? 4 : 0;
+  }
   const beat = Math.max(0, Math.min(g.top - 1, Math.floor(tick / beatTicks)));
   const cells = cellsPerBeat(g, m, beat);
   if (!isTupletCells(cells)) return 0;
@@ -3874,7 +4007,9 @@ function measureToGpBeats(g, m) {
     // 最後一顆音符後面若還有空拍，不要把空白併進這顆音符（格子點出來的音沒有自己的時值）。
     // 時值沿用前一顆「音符」；沒有前一顆就用一拍。這樣第 4 拍會留下可選的休止符，方向鍵右才走得進去。
     // 前面緊接的是休止符時，往前找最近一顆音符的時值，不要沿用休止符的長度。
-    if (k === events.length - 1 && cursor < cap && !(cursor % beatTicks === 0 && !tupletCell)) {
+    const halfHere = hasBeatDivs(g) ? halfTripInfo(g.beatDivs && g.beatDivs[m * g.top + Math.max(0, Math.min(g.top - 1, Math.floor(cursor / beatTicks)))]) : null;
+    const straightHalfStart = !!halfHere && ((cursor % beatTicks === 0 && !halfHere.first) || (cursor % beatTicks === 12 && !halfHere.second));
+    if (k === events.length - 1 && cursor < cap && !(cursor % beatTicks === 0 && !tupletCell) && !straightHalfStart) {
       let unit = beatTicks;
       for (let j = beats.length - 1; j >= 0; j--) {
         const bj = beats[j];
@@ -3944,6 +4079,166 @@ function syncGpMeasureToGrid(g, m) {
     }
     curTick += beat.dur || 0;
   }
+}
+
+
+// ---- 20261230 半拍三連音（GP 式編輯）----
+function gpEventStarts(arr) {
+  const starts = [];
+  let t = 0;
+  for (const b of arr) { starts.push(t); t += Number(b.dur) || 0; }
+  return starts;
+}
+
+/** 半拍 [hs, hs+12) 是否剛好由完整落在裡面的拍點組成。 */
+function gpHalfSlice(arr, hs) {
+  const starts = gpEventStarts(arr);
+  const idx = [];
+  for (let i = 0; i < arr.length; i++) {
+    const st = starts[i];
+    const en = st + (Number(arr[i].dur) || 0);
+    if (en <= hs || st >= hs + 12) continue;
+    if (st < hs || en > hs + 12) return null; // 有跨過半拍邊界的長音
+    idx.push(i);
+  }
+  if (!idx.length || starts[idx[0]] !== hs) return null;
+  const sum = idx.reduce((a, i) => a + (Number(arr[i].dur) || 0), 0);
+  if (sum !== 12) return null;
+  return idx;
+}
+
+function gpHalfIsTriplet(arr, idx) {
+  return idx.length === 3 && idx.every((i) => arr[i].dur === 4);
+}
+
+function gpCloneBeatSafe(b) {
+  return { dur: b.dur, notes: { ...(b.notes || {}) }, lyric: b.lyric || "" };
+}
+
+/** 把半拍改成三顆 16 分三連音（各 4）。原本的音依起點放進所在的三連音格。 */
+function gpHalfToTriplet(arr, hs, idx) {
+  const starts = gpEventStarts(arr);
+  const out = [0, 1, 2].map(() => ({ dur: 4, notes: {}, lyric: "" }));
+  for (const i of idx) {
+    const slot = Math.min(2, Math.floor((starts[i] - hs) / 4));
+    const src = arr[i];
+    if (src.notes && Object.keys(src.notes).length) Object.assign(out[slot].notes, src.notes);
+    if (src.lyric && !out[slot].lyric) out[slot].lyric = src.lyric;
+  }
+  arr.splice(idx[0], idx.length, ...out);
+}
+
+/** 把半拍三連音改回直格：原本半拍是一個 8 分就還原成 8 分，否則還原成兩個 16 分。 */
+function gpHalfToStraight(arr, hs, idx, base) {
+  const starts = gpEventStarts(arr);
+  const slots = base === 2 ? [0] : base === 8 ? [0, 3, 6, 9] : [0, 6];
+  const dur = 12 / slots.length;
+  const out = slots.map(() => ({ dur, notes: {}, lyric: "" }));
+  for (const i of idx) {
+    const rel = starts[i] - hs;
+    let k = 0;
+    if (slots.length === 2) k = rel >= 4 ? 1 : 0;
+    else for (let s = 0; s < slots.length; s++) if (slots[s] <= rel) k = s;
+    // 三連音第 2 顆（+4）放回後半個直格時，若後半格已被佔，保留先放的。
+    const src = arr[i];
+    if (src.notes && Object.keys(src.notes).length && !Object.keys(out[k].notes).length) Object.assign(out[k].notes, src.notes);
+    if (src.lyric && !out[k].lyric) out[k].lyric = src.lyric;
+  }
+  arr.splice(idx[0], idx.length, ...out);
+}
+
+/** 依 GP 拍點內容更新這一小節各拍的半拍三連音標記，讓下方格子與播放對到三連音位置。 */
+function syncHalfTripFlagsFromGp(g, m) {
+  const arr = g.gpMeasures && g.gpMeasures[m];
+  if (!Array.isArray(arr)) return;
+  const beatTicks = gpBeatTicks(g);
+  for (let b = 0; b < g.top; b++) {
+    const bs = b * beatTicks;
+    const f = gpHalfSlice(arr, bs);
+    const s = gpHalfSlice(arr, bs + 12);
+    const ft = !!(f && gpHalfIsTriplet(arr, f));
+    const st = !!(s && gpHalfIsTriplet(arr, s));
+    const global = m * g.top + b;
+    const cur = (g.beatDivs && g.beatDivs[global]) || null;
+    const curHalf = halfTripInfo(cur);
+    if (!ft && !st) {
+      if (curHalf) {
+        const back = curHalf.base === defaultCellsPerBeat(g) ? null : curHalf.base;
+        g.beatDivs[global] = back;
+      }
+      continue;
+    }
+    // 整拍六連音（原本就是 6 連音格）維持 6 連音，不改成兩組半拍三連音。
+    if (ft && st && cur === 6) continue;
+    const base = straightBaseForBeat(g, global);
+    const code = halfTripCode(base, ft, st);
+    if (cur !== code) {
+      if (!hasBeatDivs(g)) {
+        const expanded = expandGrooveToTicks(g);
+        for (const key of INSTRUMENTS) g[key] = expanded[key];
+        g.beatDivs = expanded.beatDivs;
+        ensureBeatDivs(g);
+      }
+      ensureBeatDivs(g);
+      g.beatDivs[global] = code;
+    }
+  }
+}
+
+/**
+ * GP 式編輯按三連音鍵：
+ * - 選到的是 16 分音符（時值 6）：把所在半拍改成 16 分三連音（三顆），半拍長度不變。
+ * - 選到的是半拍三連音裡的一顆（時值 4，且該半拍剛好是三顆）：把那半拍改回直格。
+ * 其他情況回傳 false，沿用原本逐顆切換三連音。
+ */
+function gpHalfTripletSelected(g, items) {
+  if (!items || !items.length) return false;
+  const beatTicks = gpBeatTicks(g);
+  const plans = [];
+  for (const { m, b } of items) {
+    const arr = g.gpMeasures && g.gpMeasures[m];
+    if (!arr || !arr[b]) return false;
+    const starts = gpEventStarts(arr);
+    const st = starts[b];
+    const dur = arr[b].dur;
+    const hs = Math.floor(st / beatTicks) * beatTicks + (st % beatTicks >= 12 ? 12 : 0);
+    const idx = gpHalfSlice(arr, hs);
+    if (!idx || !idx.includes(b)) return false;
+    const beatNo = Math.floor(st / beatTicks);
+    const curDiv = (g.beatDivs && g.beatDivs[m * g.top + beatNo]) || null;
+    if (curDiv === 6 || curDiv === 3) return false; // 原本的 3／6 連音拍沿用原本的三連音切換
+    if (dur === 6) {
+      if (gpHalfIsTriplet(arr, idx)) return false;
+      plans.push({ m, hs, on: true });
+    } else if (dur === 4 && gpHalfIsTriplet(arr, idx)) {
+      plans.push({ m, hs, on: false });
+    } else return false;
+  }
+  // 由後往前改，索引才不會互相影響；同一半拍只處理一次。
+  const seen = new Set();
+  const uniq = plans.filter((p) => { const k = p.m + ":" + p.hs; if (seen.has(k)) return false; seen.add(k); return true; });
+  uniq.sort((a, b) => b.m - a.m || b.hs - a.hs);
+  const touched = new Set();
+  for (const p of uniq) {
+    const arr = g.gpMeasures[p.m];
+    const idx = gpHalfSlice(arr, p.hs);
+    if (!idx) continue;
+    if (p.on) gpHalfToTriplet(arr, p.hs, idx);
+    else {
+      const beat = Math.floor(p.hs / beatTicks);
+      const global = p.m * g.top + beat;
+      const info = halfTripInfo(g.beatDivs && g.beatDivs[global]);
+      let base = info ? info.base : straightBaseForBeat(g, global);
+      // 半拍裡原本只有一個 8 分（或 8 分休止）時，直格半拍用 8 分。
+      gpHalfToStraight(arr, p.hs, idx, base);
+    }
+    touched.add(p.m);
+  }
+  for (const m of touched) {
+    syncHalfTripFlagsFromGp(g, m);
+    syncGpMeasureToGrid(g, m);
+  }
+  return touched.size > 0;
 }
 
 function gpBeatPitchToken(beat) {
@@ -4161,5 +4456,5 @@ function loadPreset(query) {
   return fromQuery(query.startsWith("?") ? query : `?${query}`);
 }
 
-return { MAX_MEASURES, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, DIVISIONS, LEGACY_DIVISIONS, HH_ARTICULATIONS, SNARE_ARTICULATIONS, KICK_ARTICULATIONS, TOM_ARTICULATIONS, STICK_ARTICULATIONS, STICK_FILL_PATTERNS, stickPatternFits, stickingFillOptions, PERM_SECTIONS, isTripletDivision, notesPerMeasure, canUseDivision, groupSize, minCellWidthForCount, minCellWidth, measureMinWidth, groupGapWidth, wrapLayout, measuresPerRow, emptyGroove, cloneGroove, defaultGroove, stepCount, notesPerBeat, BEAT_SUBDIV_OPTIONS, TICKS_PER_BEAT, hasBeatDivs, defaultCellsPerBeat, isTickGrid, storedTicksPerBeat, notesPerMeasureOf, cellsPerBeatAt, cellsPerBeat, isTupletCells, visibleCellsInMeasure, tickIndex, displayIndex, isVisibleIndex, forEachVisible, setBeatSubdiv, encodeBeatDivs, parseBeatDivs, cellDurationQuarters, slotTimeQuarters, scaleNotes, setDivision, setTimeSignature, addMeasure, insertMeasureBefore, removeMeasure, clearNotes, measureRange, fillMeasure, isBeatDownbeat, isBeatEighthUp, eighthSlots, hasEighths, toggleEighths, CYMBAL_FILL_SOUNDS, CYMBAL_FILL_PATTERNS, patternSlots, isExactSixteenth, fillCymbal, CYMBAL_FILL_COMBOS, fillCymbalCombo, CYMBAL_FILL_DYNAMICS, CYMBAL_ACCENT_KINDS, downUpPair, fillCymbalDownUp, fillDoubleShuffle, FOOT_FILLS, fillFeet, toggleMute, cycleSticking, reverseStickings, toQuery, lyricsToParam, lyricsFromParam, tokenizeLyrics, lyricAlignSlots, applyLyricsToSlots, alignPastedLyrics, VOCAL_KEYS, VOCAL_KEY_LABELS, normalizePitch, pitchToMidi, pitchToFreq, tokenizePitches, applyPitchesToVoiceMarks, setPitchAt, clearPitches, ensurePitches, queryHasGroove, breakList, hasBreakAfter, toggleBreak, fromQuery, toCompact, fromCompact, countSyllable, writtenNoteLen, adjustNoteLen, abcHeader, barWeight, planSystems, toAbc, abcUnit, abcUnitFor, staffMarks, swingExtraQuarters, hitsForGroove, VOX_SYLLABLES, voxFor, metronomeHits, voiceMarkHits, offsetChoices, offsetShiftSlots, nextRotateOffset, encodeMidi, buildPermutation, GP_DUR_LADDER, GP_DUR_LABELS, GP_DRUM_KEYS, cloneGpBeat, cloneGpMeasures, gpBarCapacity, gpBeatTicks, gpHasAny, gpMeasureSum, gpMeasureStatus, gpDurLabel, gpStepDur, gpToggleDot, gpToggleTriplet, gpSplitRestTicks, measureToGpBeats, ensureGpMeasures, syncGpMeasureToGrid, PRESETS, loadPreset };
+return { MAX_MEASURES, DEFAULT_TEMPO, MIN_TEMPO, MAX_TEMPO, DIVISIONS, LEGACY_DIVISIONS, HH_ARTICULATIONS, SNARE_ARTICULATIONS, KICK_ARTICULATIONS, TOM_ARTICULATIONS, STICK_ARTICULATIONS, STICK_FILL_PATTERNS, stickPatternFits, stickingFillOptions, PERM_SECTIONS, isTripletDivision, notesPerMeasure, canUseDivision, groupSize, minCellWidthForCount, minCellWidth, measureMinWidth, groupGapWidth, wrapLayout, measuresPerRow, emptyGroove, cloneGroove, defaultGroove, stepCount, notesPerBeat, BEAT_SUBDIV_OPTIONS, TICKS_PER_BEAT, hasBeatDivs, defaultCellsPerBeat, isTickGrid, storedTicksPerBeat, notesPerMeasureOf, cellsPerBeatAt, cellsPerBeat, isTupletCells, visibleCellsInMeasure, tickIndex, displayIndex, isVisibleIndex, forEachVisible, setBeatSubdiv, encodeBeatDivs, parseBeatDivs, halfTripInfo, halfTripCode, straightBaseForBeat, beatTickOffsets, cellDurationQuarters, slotTimeQuarters, scaleNotes, setDivision, setTimeSignature, addMeasure, insertMeasureBefore, removeMeasure, clearNotes, measureRange, fillMeasure, isBeatDownbeat, isBeatEighthUp, eighthSlots, hasEighths, toggleEighths, CYMBAL_FILL_SOUNDS, CYMBAL_FILL_PATTERNS, patternSlots, isExactSixteenth, fillCymbal, CYMBAL_FILL_COMBOS, fillCymbalCombo, CYMBAL_FILL_DYNAMICS, CYMBAL_ACCENT_KINDS, downUpPair, fillCymbalDownUp, fillDoubleShuffle, FOOT_FILLS, fillFeet, toggleMute, cycleSticking, reverseStickings, toQuery, lyricsToParam, lyricsFromParam, tokenizeLyrics, lyricAlignSlots, applyLyricsToSlots, alignPastedLyrics, VOCAL_KEYS, VOCAL_KEY_LABELS, normalizePitch, pitchToMidi, pitchToFreq, tokenizePitches, applyPitchesToVoiceMarks, setPitchAt, clearPitches, ensurePitches, queryHasGroove, breakList, hasBreakAfter, toggleBreak, fromQuery, toCompact, fromCompact, countSyllable, writtenNoteLen, adjustNoteLen, abcHeader, barWeight, planSystems, toAbc, abcUnit, abcUnitFor, staffMarks, swingExtraQuarters, hitsForGroove, VOX_SYLLABLES, voxFor, metronomeHits, voiceMarkHits, offsetChoices, offsetShiftSlots, nextRotateOffset, encodeMidi, buildPermutation, GP_DUR_LADDER, GP_DUR_LABELS, GP_DRUM_KEYS, cloneGpBeat, cloneGpMeasures, gpBarCapacity, gpBeatTicks, gpHasAny, gpMeasureSum, gpMeasureStatus, gpDurLabel, gpStepDur, gpToggleDot, gpToggleTriplet, gpHalfTripletSelected, syncHalfTripFlagsFromGp, gpSplitRestTicks, measureToGpBeats, ensureGpMeasures, syncGpMeasureToGrid, PRESETS, loadPreset };
 })();

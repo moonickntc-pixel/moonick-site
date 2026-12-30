@@ -722,7 +722,8 @@ function paintGrid() {
         const lyric = escapeAttr((g.lyrics && g.lyrics[i]) || "");
         let cells = `<input class="lyric" data-i="${i}" value="${lyric}" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lyric ${i + 1}" />`;
         if (c === 0) {
-          const tag = custom ? `<abbr class="sub-tag" title="這一拍是 ${beatCells === 3 ? "3連音" : beatCells === 6 ? "6連音" : beatCells === 8 ? "8連音" : beatCells === 2 ? "8分" : "16分"}">${beatCells === 3 ? "3" : beatCells === 6 ? "6" : beatCells === 8 ? "8" : beatCells === 2 ? "8分" : "16分"}</abbr>` : "";
+          const halfTag = M.halfTripInfo(g.beatDivs && g.beatDivs[m * g.top + b]);
+          const tag = halfTag ? `<abbr class="sub-tag" title="這一拍有半拍 16 分三連音">半3</abbr>` : custom ? `<abbr class="sub-tag" title="這一拍是 ${beatCells === 3 ? "3連音" : beatCells === 6 ? "6連音" : beatCells === 8 ? "8連音" : beatCells === 2 ? "8分" : "16分"}">${beatCells === 3 ? "3" : beatCells === 6 ? "6" : beatCells === 8 ? "8" : beatCells === 2 ? "8分" : "16分"}</abbr>` : "";
           cells += `<button type="button" class="beat-no beat-subdiv${custom ? " custom" : ""}" data-action="beat-subdiv-menu" data-m="${m}" data-b="${b}" title="點這裡可把這一拍改成 3、6 或 8 連音" aria-label="第 ${b + 1} 拍的格子${custom ? "，目前是自訂連音" : ""}">${b + 1}${tag}</button>`;
         } else {
           cells += `<div class="beat-no"></div>`;
@@ -3665,6 +3666,12 @@ function gpToggleTripletSelected() {
   const range = gpSelRange(g);
   if (!range) return false;
   const next = M.ensureGpMeasures(g);
+  // 20261230 半拍三連音：16 分音符時值按三連音鍵，只把所在半拍改成 16 分三連音；再按一次改回。
+  if (M.gpHalfTripletSelected(next, range.items)) {
+    commit(next);
+    toast("已切換所在半拍的 16 分三連音", 2000);
+    return true;
+  }
   const touched = new Set();
   for (const { m, b } of range.items) {
     const beat = next.gpMeasures[m] && next.gpMeasures[m][b];
@@ -5601,7 +5608,14 @@ function openBeatSubdivMenu(button, event) {
     const on = current === cells ? " on" : "";
     return `<button type="button" class="${on}" data-action="beat-subdiv" data-m="${m}" data-b="${b}" data-cells="${cells}">${label}</button>`;
   }).join("");
-  const html = `<p class="beat-menu-title">第 ${b + 1} 拍的格子</p>${items}<button type="button" data-action="beat-subdiv" data-m="${m}" data-b="${b}" data-cells="default"${isCustom ? "" : " class=\"on\""}>還原</button><button type="button" data-action="close-float">cancel</button>`;
+  const halfNow = M.halfTripInfo(state.groove.beatDivs && state.groove.beatDivs[m * state.groove.top + b]);
+  const halfBase = M.straightBaseForBeat(state.groove, m * state.groove.top + b);
+  const halfItems = [[true, false, "前半16分三連音"], [false, true, "後半16分三連音"], [true, true, "兩半16分三連音"]].map(([f, s2, label]) => {
+    const code = M.halfTripCode(halfBase, f, s2);
+    const on = halfNow && halfNow.first === f && halfNow.second === s2 ? " on" : "";
+    return `<button type="button" class="${on.trim()}" data-action="beat-subdiv" data-m="${m}" data-b="${b}" data-cells="${code}">${label}</button>`;
+  }).join("");
+  const html = `<p class="beat-menu-title">第 ${b + 1} 拍的格子</p>${items}${halfItems}<button type="button" data-action="beat-subdiv" data-m="${m}" data-b="${b}" data-cells="default"${isCustom ? "" : " class=\"on\""}>還原</button><button type="button" data-action="close-float">cancel</button>`;
   menu.classList.remove("cymbal-menu");
   menu.classList.add("beat-menu");
   openMenu(html, event.clientX, event.clientY);
@@ -6172,6 +6186,10 @@ function handleAction(el, event) {
     openBeatSubdivMenu(el, event);
   } else if (action === "beat-subdiv") {
     const next = M.setBeatSubdiv(state.groove, Number(el.dataset.m), Number(el.dataset.b), el.dataset.cells === "default" ? null : Number(el.dataset.cells));
+    if (M.gpHasAny(next)) {
+      const mm = Number(el.dataset.m);
+      next.gpMeasures[mm] = M.measureToGpBeats(next, mm);
+    }
     closeFloaters();
     commit(next);
   } else if (action === "double-shuffle") {

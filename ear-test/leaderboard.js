@@ -2,7 +2,7 @@
   if (window.__lbLoaded) return;
   window.__lbLoaded = true;
 
-  var API = window.LB_API || "";
+  var API = window.LB_API || "https://www.musicdance.com.tw/wp-json/grokbot-lb/v1/board";
   try {
     var qapi = new URLSearchParams(location.search).get("lbapi");
     if (!qapi) {

@@ -1,0 +1,19 @@
+.lb-root{max-width:720px;margin:16px auto 28px;padding:0 12px;font-family:"Noto Sans TC",sans-serif;color:#1d1d22}
+.lb-toggle{width:100%;min-height:48px;border:2px solid #d7d2c8;border-radius:14px;background:#fff;font-size:18px;font-weight:800;cursor:pointer}
+.lb-body{display:none;margin-top:10px;padding:14px;border:2px solid #e6e1d8;border-radius:16px;background:#fffdf8}
+.lb-root[data-open="1"] .lb-body{display:block}
+.lb-tabs{display:flex;gap:8px}
+.lb-tab,.lb-send{min-height:44px;border-radius:12px;border:2px solid #d7d2c8;background:#fff;font-size:16px;font-weight:800;padding:0 14px;cursor:pointer}
+.lb-tab.is-on,.lb-send{background:#1f4e46;color:#fff;border-color:#1f4e46}
+.lb-rhythm .lb-tab.is-on,.lb-rhythm .lb-send{background:#b4532a;border-color:#b4532a}
+.lb-mode,.lb-rule,.lb-note,.lb-status,.lb-score{margin:8px 0;font-size:15px;line-height:1.5}
+.lb-rule{color:#3f3f50}
+.lb-form{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.lb-nick{flex:1 1 160px;min-height:44px;border:2px solid #d7d2c8;border-radius:12px;padding:0 12px;font-size:16px}
+.lb-list{margin:8px 0 0;padding-left:1.2em;font-size:17px;line-height:1.7}
+.lb-empty{list-style:none;margin-left:-1.2em;color:#555}
+@media (max-width:640px){
+  .lb-root{margin:12px auto 20px}
+  .lb-toggle{font-size:17px}
+  .lb-list{font-size:16px}
+}

@@ -1,44 +1,70 @@
 <!DOCTYPE html>
-<!-- ear-test 20261204i -->
+<!-- ear-test leaderboard 20261209a -->
 <html lang="zh-Hant" data-school="moonick">
   <head>
+<meta name="robots" content="noindex,nofollow">
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#111111" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="音感訓練｜慕尼克" />
-    <meta name="description" content="音程、和絃、節奏、旋律、兩聲部、和聲、找錯音與音堆。" />
-    <link rel="canonical" href="https://moonickmusic.com/ear-test/" />
-    <meta name="robots" content="noindex,nofollow" />
-    <meta property="og:title" content="音感訓練｜慕尼克" />
-    <meta property="og:description" content="音程、和絃、節奏、旋律、兩聲部、和聲、找錯音與音堆。" />
-    <meta property="og:image" content="https://moonickmusic.com/ear-test/og-moonick.png" />
-    <meta property="og:image:alt" content="音感訓練" />
+    <meta name="apple-mobile-web-app-title" content="板橋音感訓練｜慕尼克音樂" />
+    <meta name="description" content="板橋音感訓練，可以練音程、和絃、節奏、旋律、兩聲部與和聲，也能找錯音、聽音堆。這是慕尼克的線上練習，回家打開就能練。題目可以反覆聽、再送出答案。" />
+    <link rel="canonical" href="https://moonickmusic.com/ear/" />
+    <meta property="og:site_name" content="慕尼克音樂 新北板橋校區">
+<meta property="og:title" id="og-title" content="板橋音感訓練｜慕尼克音樂" />
+    <meta property="og:description" id="og-description" content="板橋音感訓練，可以練音程、和絃、節奏、旋律、兩聲部與和聲，也能找錯音、聽音堆。這是慕尼克的線上練習，回家打開就能練。題目可以反覆聽、再送出答案。" />
+    <meta property="og:image" id="og-image" content="https://moonickmusic.com/ear/og-moonick.png" />
+    <meta property="og:image:alt" id="og-image-alt" content="音感訓練" />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://moonickmusic.com/ear-test/" />
+    <meta property="og:url" id="og-url" content="https://moonickmusic.com/ear/" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="音感訓練｜慕尼克" />
-    <link rel="icon" href="./favicon-moonick.png" type="image/png" />
-    <link rel="apple-touch-icon" href="./apple-touch-moonick.png" />
+    <meta name="twitter:title" id="twitter-title" content="板橋音感訓練｜慕尼克音樂" />
+    <meta name="twitter:description" id="twitter-description" content="板橋音感訓練，可以練音程、和絃、節奏、旋律、兩聲部與和聲，也能找錯音、聽音堆。這是慕尼克的線上練習，回家打開就能練。題目可以反覆聽、再送出答案。" />
+    <meta name="twitter:image" id="twitter-image" content="https://moonickmusic.com/ear/og-moonick.png" />
+    <link rel="icon" id="favicon" href="./favicon-moonick.png" type="image/png" />
+    <link rel="apple-touch-icon" id="appleIcon" href="./apple-touch-moonick.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700&family=Playfair+Display:wght@700&family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet" />
-    <title>音感訓練｜慕尼克</title>
-    <script type="module" crossorigin src="./assets/index-CngN3L2t.js?v=20261204i"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-C1rLlWnF.css?v=20261204i">
+    <title>板橋音感訓練｜慕尼克音樂</title>
+    <script type="module" crossorigin src="./assets/index-CngN3L2t.js?v=20261209a"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-C1rLlWnF.css?v=20261209a">
     <style>
       body{display:flex;flex-direction:column;min-height:100dvh}
       .site-home-bar{flex:none;background:#111;display:flex;align-items:center;padding:8px 12px;padding-top:calc(8px + env(safe-area-inset-top))}
       .site-home{display:inline-block;padding:8px 16px;border-radius:999px;background:#B7804C;color:#111;font-family:"Noto Sans TC",sans-serif;font-weight:700;font-size:.9rem;line-height:1.2;text-decoration:none}
+      .site-home-bar{gap:8px;flex-wrap:wrap}
+      .site-learn{display:inline-block;padding:8px 16px;border-radius:999px;background:transparent;border:1px solid #B7804C;color:#E6E3DC;font-family:"Noto Sans TC",sans-serif;font-weight:700;font-size:.9rem;line-height:1.2;text-decoration:none}
+      .site-learn-foot{flex:none;background:#111;display:flex;justify-content:center;padding:14px 12px;padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+      .earrn{display:inline-flex;align-items:center;gap:2px;font-weight:800;white-space:nowrap;flex-wrap:wrap;justify-content:center}
+      .fig1{font-size:.82em;font-weight:800;margin-left:1px;align-self:flex-start}
+      .fig2{display:inline-flex;flex-direction:column;align-items:center;line-height:.95;font-size:.8em;font-weight:800;margin-left:1px}
+      .earrn.big .fig1,.earrn.big .fig2{font-size:1.05em;align-self:center}
+      .figname{font-size:.62em;font-weight:500;opacity:.75;margin-left:4px}
+      .invsub{display:block;font-size:.66em;font-weight:500;opacity:.8;width:100%;text-align:center}
+      .earline{line-height:2}.earchord{display:inline-block;margin-right:12px;padding:2px 8px;border-radius:10px;background:#fff;border:1px solid #e4ddd2}
+      .slot-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:8px}
+      .slot{min-height:68px;border:1px solid #e4ddd2;background:#fff;border-radius:14px;padding:6px 4px;font:inherit;font-weight:800;font-size:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+      .slot.is-next{border:2px dashed #B7804C}
+      .slot.is-on{background:#3a4256;color:#fff}.slot .slot-n{font-size:11px;font-weight:500;opacity:.7}
+      .chord-btn{min-height:56px}.inv-btn{min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2}
+      .solfa-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}.solfa-deg{min-height:60px;font-size:24px}
+      .solfa-banner{border-left:4px solid #B7804C}
+      .solfa-panel .segment button{white-space:nowrap;padding-left:2px;padding-right:2px;font-size:15px;min-height:48px}
+      .inv-btn,.chord-btn{font-size:17px}
       #app{flex:1 1 auto;min-height:0}
       .app{min-height:100%}
     </style>
   </head>
   <body>
-    <div class="site-home-bar"><a class="site-home" href="https://moonickmusic.com/">返回官網</a></div>
+    <div class="site-home-bar"><a class="site-learn" href="https://moonickmusic.com/learn/">← 返回學習資源</a><a class="site-home" href="https://moonickmusic.com/">返回官網</a></div>
     <div id="app"></div>
+    <div class="site-learn-foot"><a class="site-learn" href="https://moonickmusic.com/learn/">← 返回學習資源</a></div>
     <noscript>請開啟瀏覽器的 JavaScript，才能使用音感訓練。</noscript>
-  </body>
+  <link rel="stylesheet" href="./leaderboard.css?v=20261231a">
+<script>window.LB_API=window.LB_API||"";</script>
+<script src="./leaderboard.js?v=20261231a" defer></script>
+</body>
 </html>

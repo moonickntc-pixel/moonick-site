@@ -113,6 +113,8 @@ html.loop-dragging #sheetWrap #sheet svg,html.loop-dragging #sheetWrap #sheet sv
 .sheet-note-flag{display:none;position:absolute;top:2px;left:2px;background:#e07a3d;color:#fff;font-size:12px;font-weight:900;line-height:1.3;padding:2px 8px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 html:not(.loop-armed) #sheetWrap{cursor:pointer}
 #sheetLoopOverlay{position:absolute;inset:0;z-index:6;pointer-events:none}
+/* 20261231：框選與播放游標超出譜面時，不再讓電腦版譜面長出捲軸而縮放抖動 */
+@media screen and (min-width:521px){#sheetLoopOverlay{overflow:clip}}
 .sheet-loop-seg{position:absolute;background:rgba(37,99,235,.16);border:2px solid rgba(37,99,235,.65);border-radius:6px;box-sizing:border-box}
 .sheet-loop-seg.pending{background:rgba(37,99,235,.30);border:3px solid #2563eb}
 .sheet-loop-flag{position:absolute;top:2px;left:2px;background:#2563eb;color:#fff;font-size:12px;font-weight:900;line-height:1.3;padding:2px 8px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.3)}

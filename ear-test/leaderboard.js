@@ -5,6 +5,11 @@
   var API = window.LB_API || "";
   try {
     var qapi = new URLSearchParams(location.search).get("lbapi");
+    if (!qapi) {
+      try {
+        if (window.parent && window.parent !== window) qapi = new URLSearchParams(window.parent.location.search).get("lbapi");
+      } catch (e) {}
+    }
     if (qapi) API = qapi;
   } catch (e) {}
   var ROUND = 10;

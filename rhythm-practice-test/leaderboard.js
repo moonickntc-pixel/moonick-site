@@ -299,7 +299,7 @@
     pendingEl.hidden = false;
     pendingEl.querySelector(".lb-score") && pendingEl.querySelector(".lb-score").remove();
     var line = el("p", {class:"lb-score"});
-    line.textContent = "這一輪：" + p.correct + "／" + p.total + "，用時 " + fmtTime(p.timeMs) + "。輸入暱稱即可上榜。";
+    line.textContent = "這一輪：" + p.correct + "／" + p.total + "，用時 " + fmtTime(p.timeMs) + "。";
     pendingEl.insertBefore(line, formEl);
     state.open = true;
     root.setAttribute("data-open", "1");

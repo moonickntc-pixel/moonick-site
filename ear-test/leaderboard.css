@@ -34,3 +34,19 @@
  #lb-root .lb-body{padding:0 14px 14px}
 }
 #lb-root.lb-tool-rhythm.lb-moonick .lb-tab.is-on,#lb-root.lb-tool-rhythm.lb-moonick .lb-send{background:#3a4256;color:#fff;border-color:#3a4256}
+
+/* 桌機練習區固定為一個視窗高度，排行榜展開時讓頁面自然向下延伸 */
+@media (min-width:1024px){
+ html:has([data-testid="play"]) .mx-auto.flex.min-h-dvh:has(#lb-root){
+   height:auto;
+   min-height:100dvh;
+ }
+ html:has([data-testid="play"]) main.flex.flex-col:has(> #lb-root){
+   flex:1 0 auto;
+   min-height:min-content;
+ }
+ html:has([data-testid="play"]) main > section.flex.flex-col:not(#lb-root){
+   flex:1 0 auto;
+   min-height:max-content;
+ }
+}

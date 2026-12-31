@@ -579,14 +579,14 @@
       }
       if (!state.open && frameExpanded) {
         html.classList.remove("lb-fit-frame");
-        frame.style.height = frameOriginal;
+        frame.style.minHeight = frameOriginal;
         frameExpanded = false;
         frameOriginal = null;
       }
       var bottom = contentBottom();
       if (!frameExpanded && bottom <= frame.clientHeight + 2) return;
       if (!frameExpanded) {
-        frameOriginal = frame.style.height;
+        frameOriginal = frame.style.minHeight;
         frameExpanded = true;
         html.classList.add("lb-fit-frame");
       }
@@ -597,7 +597,7 @@
         var extra = cs.boxSizing === "border-box" ?
           parseFloat(cs.borderTopWidth || 0) + parseFloat(cs.borderBottomWidth || 0) +
           parseFloat(cs.paddingTop || 0) + parseFloat(cs.paddingBottom || 0) : 0;
-        frame.style.height = Math.ceil(wanted + extra) + "px";
+        frame.style.minHeight = Math.ceil(wanted + extra) + "px";
         if (window.scrollY) window.scrollTo(0,0);
       }
     } catch (e) {}

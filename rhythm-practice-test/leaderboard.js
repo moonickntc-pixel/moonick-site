@@ -107,9 +107,70 @@
 
   var root, body, listEl, statusEl, formEl, nickEl, pendingEl, ruleEl, modeEl, toggleBtn;
 
+  function nextAfter(n) {
+    var x = n.nextElementSibling;
+    if (x && x === root) x = x.nextElementSibling;
+    return x || null;
+  }
+
+  function placement() {
+    if (TOOL === "ear") {
+      var main = document.querySelector("#app main.screen") || document.querySelector("#app main");
+      if (!main) return null;
+      var hero = main.querySelector(".score-hero");
+      if (hero) return {parent:hero.parentNode, before:nextAfter(hero)};
+      if (main.classList.contains("menu-screen")) {
+        for (var i = 0; i < main.children.length; i++) {
+          if (main.children[i].classList.contains("card-grid")) {
+            return {parent:main, before:nextAfter(main.children[i])};
+          }
+        }
+      }
+      for (var j = 0; j < main.children.length; j++) {
+        if (main.children[j].classList.contains("footer-note")) return {parent:main, before:main.children[j]};
+      }
+      return {parent:main, before:null};
+    }
+    var app = document.querySelector('[data-testid="app"]');
+    if (!app) return null;
+    var footer = app.querySelector('[data-testid="school-footer"]');
+    var container = footer && footer.parentElement;
+    var practice = null;
+    if (container) {
+      for (var k = 0; k < container.children.length; k++) {
+        if (container.children[k].tagName === "MAIN") practice = container.children[k];
+      }
+    }
+    if (!practice) practice = app.querySelector("main");
+    if (!practice || practice.textContent.trim() === "載入練習") return null;
+    // 等 React 完成初次載入，避免插入正在比對的畫面。
+    var hydrated = Object.keys(app).some(function (key) { return key.indexOf("__reactFiber") === 0 || key.indexOf("__reactProps") === 0; });
+    if (!hydrated && document.readyState !== "complete") return null;
+    if (state.pending && state.rp.done) {
+      var result = practice.querySelector('[data-testid="result-status"]');
+      if (result && result === state.rp.seen) return {parent:result.parentNode, before:nextAfter(result)};
+    }
+    return {parent:practice, before:null};
+  }
+
+  function placeRoot() {
+    if (!root) return;
+    var dest = placement();
+    if (!dest) return;
+    var next = dest.before === root ? root.nextElementSibling : dest.before;
+    if (root.parentNode === dest.parent && (root.nextElementSibling || null) === (next || null)) return;
+    var active = document.activeElement;
+    var hadFocus = active && root.contains(active);
+    dest.parent.insertBefore(root, dest.before === root ? null : dest.before);
+    if (hadFocus && active.focus) {
+      try { active.focus({preventScroll:true}); } catch (e) {}
+    }
+  }
+
   function mount() {
-    if (document.getElementById("lb-root")) return;
-    root = el("section", {id:"lb-root", class:"lb-root lb-" + SCHOOL, "data-open":"0"});
+    if (root) { placeRoot(); return; }
+    if (!placement()) return;
+    root = el("section", {id:"lb-root", class:"lb-root lb-" + SCHOOL + " lb-tool-" + (TOOL === "ear" ? "ear" : "rhythm"), "data-open":"0"});
     toggleBtn = el("button", {type:"button", class:"lb-toggle", "aria-expanded":"false"});
     toggleBtn.textContent = "線上排行榜 ▾";
     toggleBtn.addEventListener("click", function () {
@@ -146,16 +207,16 @@
     statusEl = el("p", {class:"lb-status", role:"status"});
     listEl = el("ol", {class:"lb-list"});
     var note = el("p", {class:"lb-note", text:"本週從台北時間週一 00:00 重新計算。不需登入，也不收姓名或電話。"});
+    body.appendChild(pendingEl);
+    body.appendChild(statusEl);
     body.appendChild(tabs);
     body.appendChild(modeEl);
     body.appendChild(ruleEl);
-    body.appendChild(pendingEl);
-    body.appendChild(statusEl);
     body.appendChild(listEl);
     body.appendChild(note);
     root.appendChild(toggleBtn);
     root.appendChild(body);
-    document.body.appendChild(root);
+    placeRoot();
   }
 
   function rememberMode(mode, label) {
@@ -173,19 +234,89 @@
     } catch (e) {}
   }
 
+  function topPosition(node) {
+    var r = node.getBoundingClientRect();
+    var top = r.top, bottom = r.bottom;
+    var left = r.left + r.width / 2;
+    var w = window;
+    while (w !== w.parent) {
+      try {
+        var frame = w.frameElement;
+        if (!frame) break;
+        var fr = frame.getBoundingClientRect();
+        top += fr.top + frame.clientTop;
+        bottom += fr.top + frame.clientTop;
+        left += fr.left + frame.clientLeft;
+        w = w.parent;
+      } catch (e) { break; }
+    }
+    return {top:top, bottom:bottom, x:left, win:w};
+  }
+
+  function submissionVisible() {
+    if (!root || !root.isConnected || pendingEl.hidden) return false;
+    var a = topPosition(root);
+    var send = root.querySelector(".lb-send");
+    var b = topPosition(send);
+    var h = b.win.innerHeight;
+    if (b.top < 0 || b.bottom > h - 8) return false;
+    try {
+      var doc = b.win.document;
+      var hit = doc.elementFromPoint(b.x, (b.top + b.bottom) / 2);
+      if (b.win === window) {
+        if (!hit || !root.contains(hit)) return false;
+      } else if (hit !== window.frameElement && !(hit && hit.contains && hit.contains(window.frameElement))) {
+        return false;
+      }
+      var input = topPosition(nickEl);
+      if (input.top < 0) return false;
+    } catch (e) {}
+    return true;
+  }
+
+  function revealSubmission(pending) {
+    if (state.pending !== pending) return;
+    mount();
+    if (!root || !root.isConnected) return;
+    var pos = topPosition(root);
+    var w = pos.win;
+    var margin = w !== window || TOOL !== "ear" ? 90 : 16;
+    try {
+      if (w !== window) margin = 84;
+    } catch (e) {}
+    // 先讓內嵌頁本身回到合適位置，再移動外層視窗。
+    w.scrollBy({top:pos.top - margin, left:0, behavior:"instant"});
+    if (!submissionVisible()) {
+      var b = topPosition(root.querySelector(".lb-send"));
+      var delta = b.bottom - (w.innerHeight - 110);
+      if (delta > 0) w.scrollBy({top:delta, left:0, behavior:"instant"});
+    }
+  }
+
   function showPending(p) {
     state.pending = p;
     rememberMode(p.mode, p.label);
     pendingEl.hidden = false;
     pendingEl.querySelector(".lb-score") && pendingEl.querySelector(".lb-score").remove();
     var line = el("p", {class:"lb-score"});
-    line.textContent = "這一輪：" + p.correct + "／" + p.total + "，用時 " + fmtTime(p.timeMs) + "。輸入暱稱就可以上榜。";
+    line.textContent = "這一輪：" + p.correct + "／" + p.total + "，用時 " + fmtTime(p.timeMs) + "。輸入暱稱即可上榜。";
     pendingEl.insertBefore(line, formEl);
     state.open = true;
     root.setAttribute("data-open", "1");
     toggleBtn.setAttribute("aria-expanded", "true");
     toggleBtn.textContent = "線上排行榜 ▴";
+    statusEl.textContent = "";
+    placeRoot();
     refresh();
+    setTimeout(function () {
+      if (state.pending === p && !submissionVisible()) revealSubmission(p);
+      else if (state.pending === p) {
+        // 已看得到送出欄位時，仍盡量讓整張卡片的開頭出現在畫面內。
+      }
+    }, 300);
+    setTimeout(function () {
+      if (state.pending === p && !submissionVisible()) revealSubmission(p);
+    }, 1000);
   }
 
   function onSubmit(ev) {
@@ -237,13 +368,16 @@
     return map[err] || "這筆分數沒有被接受。";
   }
 
+  var refreshSeq = 0;
   function refresh() {
+    var seq = ++refreshSeq;
     modeEl.textContent = state.modeLabel ? ("目前榜單：" + state.modeLabel) : "完成一輪測驗後，這裡會顯示同一模式的排名。";
     if (!state.mode) {
       listEl.innerHTML = "";
       return;
     }
     api({action:"list", school:SCHOOL, scope:SCOPE, tool:TOOL, mode:state.mode, period:state.period}).then(function (res) {
+      if (seq !== refreshSeq) return;
       listEl.innerHTML = "";
       if (!res || !res.ok) {
         statusEl.textContent = explain(res && res.error);
@@ -260,7 +394,7 @@
         listEl.appendChild(li);
       });
     }).catch(function () {
-      statusEl.textContent = "榜單讀取失敗。";
+      if (seq === refreshSeq) statusEl.textContent = "榜單讀取失敗。";
     });
   }
 
@@ -409,16 +543,21 @@
   function start() {
     restoreMode();
     mount();
-    var obs = new MutationObserver(function () {
-      if (!document.getElementById("lb-root")) mount();
+    var scheduled = false;
+    function run() {
+      scheduled = false;
+      mount();
       tick();
+    }
+    var obs = new MutationObserver(function () {
+      if (!scheduled) {
+        scheduled = true;
+        setTimeout(run, 0);
+      }
     });
     obs.observe(document.documentElement, {childList:true, subtree:true, attributes:true, attributeFilter:["aria-pressed","data-correct"]});
-    setInterval(function () {
-      if (!document.getElementById("lb-root")) mount();
-      tick();
-    }, 800);
-    tick();
+    setInterval(run, 800);
+    run();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

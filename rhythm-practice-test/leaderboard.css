@@ -50,3 +50,16 @@
    min-height:max-content;
  }
 }
+
+@media (min-width:1024px){
+ html.lb-fit-frame:has([data-testid="play"]) .mx-auto.flex.min-h-dvh:has(#lb-root){
+   height:auto;
+   min-height:0;
+ }
+ html.lb-fit-frame:has([data-testid="play"]) main.flex.flex-col:has(> #lb-root){
+   flex:0 0 auto;
+ }
+ html.lb-fit-frame:has([data-testid="play"]) main > section.flex.flex-col:not(#lb-root){
+   flex:0 0 auto;
+ }
+}

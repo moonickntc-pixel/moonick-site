@@ -179,6 +179,7 @@
       toggleBtn.setAttribute("aria-expanded", state.open ? "true" : "false");
       toggleBtn.textContent = state.open ? "線上排行榜 ▴" : "線上排行榜 ▾";
       if (state.open) refresh();
+      syncFrame();
     });
     body = el("div", {class:"lb-body"});
     var tabs = el("div", {class:"lb-tabs"});
@@ -540,6 +541,68 @@
     else watchRhythm();
   }
 
+  var frameOriginal = null;
+  var frameExpanded = false;
+  function syncFrame() {
+    if (TOOL === "ear") return;
+    try {
+      var frame = window.frameElement;
+      if (!frame || !root || !root.isConnected) return;
+      var html = document.documentElement;
+      function contentBottom() {
+        var max = 0;
+        var nodes = [root];
+        var main = document.querySelector('[data-testid="app"] main');
+        if (main) Array.prototype.forEach.call(main.children, function (n) { nodes.push(n); });
+        var footer = document.querySelector('[data-testid="school-footer"]');
+        if (footer) nodes.push(footer);
+        nodes.forEach(function (n) {
+          var r = n.getBoundingClientRect();
+          if (r.height > 0) max = Math.max(max, r.bottom + window.scrollY);
+        });
+        return Math.ceil(max + 28);
+      }
+      if (window.parent.innerWidth < 1000 || window.innerWidth < 1024) {
+        if (frameExpanded) {
+          html.classList.remove("lb-fit-frame");
+          frameExpanded = false;
+          frameOriginal = null;
+        }
+        if (window.parent.innerWidth < 1000) {
+          // 手機外框原本只量題目內容；排行榜位於練習區末端時補足高度。
+          var mobileBottom = Math.ceil(root.getBoundingClientRect().bottom + window.scrollY + 24);
+          var ft = document.querySelector('[data-testid="school-footer"]');
+          if (ft && ft.offsetHeight > 0) mobileBottom += ft.offsetHeight + 32;
+          if (mobileBottom > frame.clientHeight + 2) frame.style.height = mobileBottom + "px";
+        }
+        return;
+      }
+      if (!state.open && frameExpanded) {
+        html.classList.remove("lb-fit-frame");
+        frame.style.height = frameOriginal;
+        frameExpanded = false;
+        frameOriginal = null;
+      }
+      var bottom = contentBottom();
+      if (!frameExpanded && bottom <= frame.clientHeight + 2) return;
+      if (!frameExpanded) {
+        frameOriginal = frame.style.height;
+        frameExpanded = true;
+        html.classList.add("lb-fit-frame");
+      }
+      bottom = contentBottom();
+      var wanted = Math.max(600, bottom);
+      if (Math.abs(frame.clientHeight - wanted) > 2) {
+        var cs = window.parent.getComputedStyle(frame);
+        var extra = cs.boxSizing === "border-box" ?
+          parseFloat(cs.borderTopWidth || 0) + parseFloat(cs.borderBottomWidth || 0) +
+          parseFloat(cs.paddingTop || 0) + parseFloat(cs.paddingBottom || 0) : 0;
+        frame.style.height = Math.ceil(wanted + extra) + "px";
+        if (window.scrollY) window.scrollTo(0,0);
+      }
+    } catch (e) {}
+  }
+
   function start() {
     restoreMode();
     mount();
@@ -548,6 +611,7 @@
       scheduled = false;
       mount();
       tick();
+      syncFrame();
     }
     var obs = new MutationObserver(function () {
       if (!scheduled) {

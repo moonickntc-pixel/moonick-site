@@ -95,7 +95,7 @@
   }
 
   function ruleText() {
-    if (TOOL === "ear") return "排名只比同一項目、同一程度。分數是測驗裡一次就答對的題數，同分時用時較短的排前面。";
+    if (TOOL === "ear") return "排名只比同一項目、同一程度；和絃辨認也依轉位設定分開排名。分數是測驗裡一次就答對的題數，同分時用時較短的排前面。";
     return "排名只比測驗模式、同一組設定。一輪固定 10 題，分數是答對題數，同分時用時較短的排前面。";
   }
 
@@ -480,7 +480,38 @@
     return n ? (n.textContent || "").trim() : "";
   }
 
+  var INV_NAMES = {root:"只有原位", first:"原位＋第一轉位", all:"全部轉位"};
+  function invValid(v) { return Object.prototype.hasOwnProperty.call(INV_NAMES, v) ? v : "root"; }
+  var lastChordSetup = "";
+  function syncChordBoard() {
+    var setup = document.querySelector("[data-chord-setup]");
+    var hero = document.querySelector(".score-hero[data-chord-inversion]");
+    var diff, inv;
+    if (setup) {
+      diff = setup.getAttribute("data-chord-difficulty") || "basic";
+      inv = invValid(setup.getAttribute("data-chord-setup"));
+    } else if (hero) {
+      // The completed test supplies its own fixed setting.
+      return;
+    } else {
+      lastChordSetup = "";
+      return;
+    }
+    var key = diff + ":" + inv;
+    var mode = "chord:" + diff + ":inv-" + inv;
+    if (lastChordSetup === key) return;
+    lastChordSetup = key;
+    var diffName = Object.keys(DIFF).filter(function(k){return DIFF[k]===diff;})[0] || "基礎";
+    state.mode = mode;
+    state.modeLabel = "和絃辨認・測驗・" + diffName + "・" + INV_NAMES[inv];
+    if (root) {
+      listEl.innerHTML = "";
+      refresh();
+    }
+  }
+
   function watchEar() {
+    syncChordBoard();
     var status = "";
     var lines = document.querySelectorAll(".status-line");
     for (var i = 0; i < lines.length; i++) {
@@ -494,6 +525,8 @@
         state.ear.offered = "";
       }
       state.ear.lastStatus = status;
+      var invLine = document.querySelector(".status-line[data-chord-inversion]");
+      state.ear.inversion = invLine ? invLine.getAttribute("data-chord-inversion") : "";
     }
     var heads = document.querySelectorAll("h1, h2, .screen h1");
     var result = false;
@@ -521,6 +554,13 @@
         if (ids && ids.length) extra = ":iv" + hash(ids.slice().sort().join(","));
       } catch (e) {}
     }
+    var invLabel = "";
+    if (trainer === "chord") {
+      var invHero = document.querySelector(".score-hero[data-chord-inversion]");
+      var invMode = invValid(invHero ? invHero.getAttribute("data-chord-inversion") : (state.ear.inversion || "root"));
+      extra = ":inv-" + invMode;
+      invLabel = "・" + INV_NAMES[invMode];
+    }
     var mode = trainer + ":" + diff + extra;
     var key = mode + "|" + score + "|" + state.ear.start;
     if (state.ear.offered === key) return;
@@ -528,7 +568,7 @@
     var elapsed = state.ear.start ? Date.now() - state.ear.start : 0;
     showPending({
       mode: mode,
-      label: trainerName + "・測驗・" + diffName,
+      label: trainerName + "・測驗・" + diffName + invLabel,
       correct: Number(m[1]),
       total: Number(m[2]),
       timeMs: elapsed

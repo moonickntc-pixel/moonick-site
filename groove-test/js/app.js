@@ -499,6 +499,14 @@ function scrollAnchorRef() {
 function holdPageScroll() {
   if (typeof printing !== "undefined" && printing) return;
   if (!pageScrollHold) {
+    const watch = () => {
+      if (!pageScrollHold) return;
+      anchorPageScrollNow();
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  }
+  if (!pageScrollHold) {
     const ref = scrollAnchorRef();
     pageScrollHold = {
       body: document.body.scrollTop || 0,
@@ -507,13 +515,18 @@ function holdPageScroll() {
       locked: [],
     };
   }
-  for (const id of ["sheet", "grid"]) {
+  if (!pageScrollHold.sized) pageScrollHold.sized = [];
+  for (const id of ["sheet", "sheetWrap", "grid"]) {
     const el = $(id);
     if (!el || pageScrollHold.locked.includes(el)) continue;
     const h = el.offsetHeight;
     if (h > 0) {
       el.style.minHeight = `${h}px`;
       pageScrollHold.locked.push(el);
+      pageScrollHold.sized.push({ el, height: el.style.height, maxHeight: el.style.maxHeight, overflow: el.style.overflow });
+      el.style.height = `${h}px`;
+      el.style.maxHeight = `${h}px`;
+      el.style.overflow = "hidden";
     }
   }
   const seq = ++pageScrollHoldSeq;
@@ -540,11 +553,47 @@ function ensureScrollSpacer(extra) {
   const cur = sp.offsetHeight || 0;
   sp.style.height = (Math.ceil(cur + extra)) + "px";
 }
+function anchorPageScrollNow() {
+  const hold = pageScrollHold;
+  if (!hold || !hold.ref) return;
+  const refEl = hold.ref.kind === "measure"
+    ? document.querySelectorAll("#grid .measure")[hold.ref.index]
+    : $("grid");
+  if (!refEl || !refEl.isConnected || refEl.getBoundingClientRect().height <= 0) return;
+  const delta = refEl.getBoundingClientRect().top - hold.ref.top;
+  if (Math.abs(delta) <= 0.5) return;
+  const page = document.body;
+  const max = Math.max(0, page.scrollHeight - page.clientHeight);
+  const want = pageScrollTopNow() + delta;
+  if (want > max + 0.5) ensureScrollSpacer(want - max);
+  setPageScrollTop(want);
+}
 function releasePageScroll() {
   const hold = pageScrollHold;
   if (!hold) return;
   pageScrollHold = null;
+  // 先在最小高度還鎖住時把參考點放回，再解除鎖定並立刻再放一次，避免中間那一格被畫出來。
+  const refEl0 = !hold.ref ? null : hold.ref.kind === "measure"
+    ? document.querySelectorAll("#grid .measure")[hold.ref.index]
+    : $("grid");
+  if (refEl0 && refEl0.isConnected && refEl0.getBoundingClientRect().height > 0) {
+    const d0 = refEl0.getBoundingClientRect().top - hold.ref.top;
+    if (Math.abs(d0) > 0.5) setPageScrollTop(pageScrollTopNow() + d0);
+  }
   for (const el of hold.locked) el.style.minHeight = "";
+  for (const s of hold.sized || []) {
+    s.el.style.height = s.height;
+    s.el.style.maxHeight = s.maxHeight;
+    s.el.style.overflow = s.overflow;
+  }
+  const gridAfter = $("grid");
+  if (gridAfter) {
+    if (document.body.classList.contains("voice-mode") && voiceGridMin > 0) gridAfter.style.minHeight = voiceGridMin + "px";
+    else if (!document.body.classList.contains("voice-mode")) {
+      voiceGridMin = 0;
+      gridAfter.style.minHeight = "";
+    }
+  }
   const refEl = !hold.ref ? null : hold.ref.kind === "measure"
     ? document.querySelectorAll("#grid .measure")[hold.ref.index]
     : $("grid");
@@ -576,6 +625,7 @@ function paint() {
   paintBanner();
   scheduleNotation();
   try { paintGridFold(); } catch (e) { console.warn(e); }
+  anchorPageScrollNow();
 }
 
 function paintChrome() {
@@ -2852,8 +2902,10 @@ function applySheetGridSplit() {
   if (!stage || !sheet || !grid) return;
   stage.style.height = "";
   sheet.style.flex = "";
-  sheet.style.height = "";
-  sheet.style.maxHeight = "";
+  if (!(pageScrollHold && pageScrollHold.locked.includes(sheet))) {
+    sheet.style.height = "";
+    sheet.style.maxHeight = "";
+  }
   if (!(pageScrollHold && pageScrollHold.locked.includes(grid))) grid.style.minHeight = "";
   if (handle) handle.hidden = true;
 }
@@ -3994,6 +4046,7 @@ function scheduleNotation() {
 let phoneBarsPerLine = 1;
 
 function renderNotation() {
+  anchorPageScrollNow();
   if ($("grid") && state.groove) applyGridWrap();
   const g = sourceGroove();
   const text = state.abcDirty ? $("abc").value : "";
@@ -4086,6 +4139,7 @@ function renderNotation() {
   try { paintSheetNoteSel(); paintGpOverlays(); } catch { /* 對位失敗就不畫橘框，格子上的選取仍在 */ }
   requestAnimationFrame(() => {
     fitWritingArea();
+    anchorPageScrollNow();
     // 20270102：五線譜畫完、格子尺寸也調完後，在同一個影格內把參考點放回原位，
     // 不要等到 80ms 後才修正，否則中間那幾格畫面會先上下跳再彈回。
     if (pageScrollHold) releasePageScroll();
@@ -4830,9 +4884,9 @@ function revealStaffTop(svg) {
   // fit above rescales the svg. That fixed height was shorter than the svg and cut
   // off the lower half of the chart. Size the box from the real svg and scroll only
   // when the sheet pane itself is shorter.
-  sheet.style.height = "auto";
+  if (!(pageScrollHold && pageScrollHold.locked.includes(sheet))) sheet.style.height = "auto";
   // 2026-12-11：譜面不再有自己的上下捲軸，高度跟著行數長高，由整頁捲軸負責。
-  sheet.style.maxHeight = "";
+  if (!(pageScrollHold && pageScrollHold.locked.includes(sheet))) sheet.style.maxHeight = "";
   sheet.style.overflowY = "visible";
 }
 
@@ -5172,7 +5226,8 @@ function followPlaybackCursor(force = false) {
     visibleBottom = Math.min(visibleBottom, ir.bottom);
   }
 
-  const out = lineTop - pendingY < visibleTop - 1 || lineBottom - pendingY > visibleBottom + 1;
+  // 只看播放游標線本身是否離開可見範圍；整行譜的外框常比游標線高出一截，不能拿來判斷。
+  const out = cr.top - pendingY < visibleTop - 1 || cr.bottom - pendingY > visibleBottom + 1;
   if (out) {
     // 手機剛開始往下捲時，預先算入捲動後才固定在上方的播放列與框選列。
     let settledTop = Math.max(0, visibleTop);
@@ -5900,9 +5955,14 @@ function paintVoiceBtn() {
   btn.setAttribute("aria-pressed", voiceMode ? "true" : "false");
   btn.textContent = voiceMode ? "🎤 Vocal 模式：開" : "🎤 Vocal 模式：關";
 }
+let voiceGridMin = 0;
 function setVoiceMode(on, { keepVoice = false, quiet = false, preserveMetronome = false } = {}) {
   if (on === voiceMode) { paintVoiceBtn(); return; }
   holdPageScroll(); // 切換 Vocal 前先記住位置，class 一改格子高度就變
+  const gridBeforeVoice = $("grid");
+  if (on && gridBeforeVoice && !document.body.classList.contains("voice-mode")) {
+    voiceGridMin = Math.max(voiceGridMin, gridBeforeVoice.offsetHeight || 0);
+  }
   if (sheetDrag) cancelSheetDrag(false);
   const fromKey = voiceMode ? "vocal" : "drum";
   const toKey = on ? "vocal" : "drum";
@@ -5926,6 +5986,7 @@ function setVoiceMode(on, { keepVoice = false, quiet = false, preserveMetronome 
     voicePrev = { metronome: state.groove.metronome };
     voiceMode = true;
     document.body.classList.add("voice-mode");
+    anchorPageScrollNow();
     if (!state.groove.metronome || state.groove.viewMode) {
       const next = M.cloneGroove(state.groove);
       if (!next.metronome && !preserveMetronome) next.metronome = 16;
@@ -5941,6 +6002,7 @@ function setVoiceMode(on, { keepVoice = false, quiet = false, preserveMetronome 
     voiceMode = false;
     voicePrev = null;
     document.body.classList.remove("voice-mode");
+    anchorPageScrollNow();
     // 20261223e：手機／平板關閉 Vocal 模式後回到預設「收起圓圈圈」，不突然展開全部格子
     if (isTouchCompact()) {
       gridFold = "none";

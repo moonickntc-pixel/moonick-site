@@ -523,6 +523,22 @@ function holdPageScroll() {
     }));
   }, 80);
 }
+function ensureScrollSpacer(extra) {
+  let sp = document.getElementById("grooveScrollSpacer");
+  if (extra <= 0.5) {
+    if (sp) sp.style.height = "0px";
+    return;
+  }
+  if (!sp) {
+    sp = document.createElement("div");
+    sp.id = "grooveScrollSpacer";
+    sp.setAttribute("aria-hidden", "true");
+    sp.style.cssText = "display:block;width:1px;pointer-events:none;flex:none;";
+    document.body.appendChild(sp);
+  }
+  const cur = sp.offsetHeight || 0;
+  sp.style.height = (Math.ceil(cur + extra)) + "px";
+}
 function releasePageScroll() {
   const hold = pageScrollHold;
   if (!hold) return;
@@ -531,12 +547,20 @@ function releasePageScroll() {
   const refEl = !hold.ref ? null : hold.ref.kind === "measure"
     ? document.querySelectorAll("#grid .measure")[hold.ref.index]
     : $("grid");
+  const applyDelta = (delta) => {
+    if (Math.abs(delta) <= 0.5) return;
+    const page = document.body;
+    const max = Math.max(0, page.scrollHeight - page.clientHeight);
+    const want = pageScrollTopNow() + delta;
+    if (want > max + 0.5) ensureScrollSpacer(want - max);
+    setPageScrollTop(want);
+  };
   if (refEl && refEl.isConnected && refEl.getBoundingClientRect().height > 0) {
     const now = refEl.getBoundingClientRect().top;
-    const delta = now - hold.ref.top;
-    if (Math.abs(delta) > 0.5) setPageScrollTop(pageScrollTopNow() + delta);
+    applyDelta(now - hold.ref.top);
   } else {
-    setPageScrollTop(hold.body || hold.doc);
+    const want = hold.body || hold.doc;
+    applyDelta(want - pageScrollTopNow());
   }
 }
 
@@ -5810,6 +5834,7 @@ function paintVoiceBtn() {
 }
 function setVoiceMode(on, { keepVoice = false, quiet = false, preserveMetronome = false } = {}) {
   if (on === voiceMode) { paintVoiceBtn(); return; }
+  holdPageScroll(); // 切換 Vocal 前先記住位置，class 一改格子高度就變
   if (sheetDrag) cancelSheetDrag(false);
   const fromKey = voiceMode ? "vocal" : "drum";
   const toKey = on ? "vocal" : "drum";

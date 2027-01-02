@@ -4831,6 +4831,7 @@ let speedClockStart = null;
 // 20261229R21：編輯音符模式下沒有框選循環時，按播放從五線譜游標那一拍開始，
 // 播到最後一圈結束後照原本整首循環回第 1 小節。有框選循環時仍只循環框選段。
 let playFromQ = 0;
+let playRestartFromStart = false;
 let playFromPending = false;
 let playFromLoop = null; // 從游標開始的那一圈：{ start, end } 音訊時間
 function gpCursorStartQ(g) {
@@ -4962,6 +4963,7 @@ async function togglePlay() {
   if (transport.playing) {
     transport.stop();
     stopMp3Sync();
+    playRestartFromStart = true;
     paintChrome();
     paintLoopSel();
     return;
@@ -4980,7 +4982,9 @@ async function togglePlay() {
     playFromQ = 0;
     playFromPending = false;
     playFromLoop = null;
-    if (!(state.perm.kind === "none" && normalizedLoopSel())) {
+    const restartFromStart = playRestartFromStart;
+    playRestartFromStart = false;
+    if (!restartFromStart && !(state.perm.kind === "none" && normalizedLoopSel())) {
       const cq = gpCursorStartQ(state.groove);
       if (cq > 0) { playFromQ = cq; playFromPending = true; }
     }

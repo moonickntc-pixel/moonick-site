@@ -7248,6 +7248,7 @@ function setTempo(value) {
   state.groove.tempo = tempo;
   state.speed.base = null;
   state.abcDirty = false;
+  holdPageScroll();
   paintChrome();
   scheduleNotation();
   writeUrl();

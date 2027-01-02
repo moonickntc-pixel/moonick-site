@@ -483,14 +483,9 @@ function setPageScrollTop(y) {
   if (document.documentElement.scrollTop !== y) document.documentElement.scrollTop = y;
 }
 function scrollAnchorRef() {
-  // 以格子區裡目前看得到的第一個小節當參考點；看不到格子就用格子區本身。
+  // 以格子區本身當參考點。Vocal 切換會改變小節高度，若改抓裡面某一小節，格子區頂端仍會上下移。
   const grid = $("grid");
   if (grid) {
-    const list = grid.querySelectorAll(".measure");
-    for (let i = 0; i < list.length; i++) {
-      const r = list[i].getBoundingClientRect();
-      if (r.height > 0 && r.bottom > 0 && r.top < window.innerHeight) return { kind: "measure", index: i, top: r.top };
-    }
     const gr = grid.getBoundingClientRect();
     if (gr.height > 0) return { kind: "grid", top: gr.top };
   }

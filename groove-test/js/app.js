@@ -2160,6 +2160,7 @@ function bindSheetLoopSelect() {
       return false;
     }
     sheetDrag.active = true;
+    try { pausePlayFollow(); } catch (e) { /* 播放跟隨尚未初始化 */ }
     sheetDrag.anchors = anchors;
     document.documentElement.classList.add("loop-dragging");
     if (sheetDrag.pointerId != null) {
@@ -2541,6 +2542,9 @@ function bindSheetLoopSelect() {
 
   // ---- Pointer events（桌機滑鼠＋支援的手機瀏覽器）----
   wrap.addEventListener("pointerdown", (event) => {
+    // 20270102：播放中在五線譜上按下／拖曳框選時，先停掉自動跟隨捲動，避免畫面上下跳。
+    // 拍點圓圈是 button，也要先停，不能被下面的 excluded 提早返回。
+    try { pausePlayFollow(); } catch (e) { /* 播放跟隨尚未初始化 */ }
     if (excluded(event.target)) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (!event.isPrimary) return;
@@ -2826,7 +2830,7 @@ function applySheetGridSplit() {
   sheet.style.flex = "";
   sheet.style.height = "";
   sheet.style.maxHeight = "";
-  grid.style.minHeight = "";
+  if (!(pageScrollHold && pageScrollHold.locked.includes(grid))) grid.style.minHeight = "";
   if (handle) handle.hidden = true;
 }
 
@@ -4056,7 +4060,12 @@ function renderNotation() {
   layoutAllStaffText();
   try { paintSheetLoopSel(state.perm.kind === "none" ? loopPending || normalizedLoopSel() : null, null, true); } catch { /* 對位失敗就不畫藍底，格子上的框選仍在 */ }
   try { paintSheetNoteSel(); paintGpOverlays(); } catch { /* 對位失敗就不畫橘框，格子上的選取仍在 */ }
-  requestAnimationFrame(fitWritingArea);
+  requestAnimationFrame(() => {
+    fitWritingArea();
+    // 20270102：五線譜畫完、格子尺寸也調完後，在同一個影格內把參考點放回原位，
+    // 不要等到 80ms 後才修正，否則中間那幾格畫面會先上下跳再彈回。
+    if (pageScrollHold) releasePageScroll();
+  });
   scheduleBarNow();
 }
 
@@ -4792,7 +4801,7 @@ function revealStaffTop(svg) {
   svg.style.aspectRatio = `${nextW} / ${nextH}`;
   // Let the sheet pane scroll if the engraving is taller than the reserved height,
   // so a three-system 32nd-note staff cannot squeeze the grid away.
-  sheet.style.minHeight = "";
+  if (!(pageScrollHold && pageScrollHold.locked.includes(sheet))) sheet.style.minHeight = "";
   // abcjs sets an inline height and overflow:hidden from the engraving before the
   // fit above rescales the svg. That fixed height was shorter than the svg and cut
   // off the lower half of the chart. Size the box from the real svg and scroll only
@@ -5213,6 +5222,7 @@ function followPlaybackCursor(force = false) {
   const step = (time) => {
     playFollow.raf = 0;
     if (!playFollow.active || !transport.playing) { playFollow.anims = []; return; }
+    if (performance.now() < playFollow.pauseUntil || (typeof sheetDrag !== "undefined" && sheetDrag && sheetDrag.active)) { playFollow.anims = []; return; }
     const p = duration ? Math.min(1, Math.max(0, (time - started) / duration)) : 1;
     const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     for (const a of playFollow.anims) {
